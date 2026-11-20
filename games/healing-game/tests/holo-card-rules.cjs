@@ -19,21 +19,26 @@ R.cards.forEach((c, i) => {
   // no magenta placeholder rims
   assert.ok(c.rim.every(h => !/^#ff00ff$/i.test(h)));
 });
-assert.deepEqual(R.cards.filter(c => c.live).map(c => c.n), [1, 2, 3, 6], 'levels 1-3 and 6 are hooked; 4-5 wait for their item');
+assert.deepEqual(R.cards.filter(c => c.live).map(c => c.n), [1, 2, 3, 4, 5, 6], 'all six levels are hooked');
 assert.ok(R.card(6).faceAt > 30 && R.card(6).faceAt < 43.5, 'L6 face is a film frame before the title');
 // Levels 1-3: a film frame from the heart of each film (before its title beat), their own rim palette, eyebrow,
 // back mark and a tinted reveal cue; short single-line labels.
-const titleAt = { 1: 43, 2: 50, 3: 43.5 };
-for (const n of [1, 2, 3]) {
+const titleAt = { 1: 43, 2: 50, 3: 43.5, 4: 43.5, 5: 43.5 };
+for (const n of [1, 2, 3, 4, 5]) {
   const c = R.card(n);
   assert.ok(c.faceAt > 15 && c.faceAt + 3 < titleAt[n], 'L' + n + ' face frame inside the film, before the title');
   assert.ok(c.eyebrow && c.eyebrow.length <= 9 && c.mark, 'L' + n + ' eyebrow + back mark');
   assert.notEqual(c.sound, 'snowWaltz', 'L' + n + ' has its own tinted cue');
 }
-assert.equal(new Set(R.cards.filter(c => c.live).map(c => c.sound)).size, 4, 'four distinct cues');
-assert.equal(new Set(R.cards.slice(0, 3).map(c => c.rim.join())).size, 3, 'three distinct rims');
-// Levels 4-5 are not hooked yet (item 9).
-assert.ok(!R.card(4).live && !R.card(5).live);
+assert.equal(new Set(R.cards.map(c => c.sound)).size, 6, 'six distinct cues');
+assert.equal(new Set(R.cards.map(c => c.rim.join())).size, 6, 'six distinct rims');
+assert.equal(new Set(R.cards.map(c => c.foil.join())).size, 6, 'six distinct foil palettes');
+assert.equal(new Set(R.cards.map(c => c.mark)).size, 6, 'six distinct back marks');
+assert.equal(new Set(R.cards.map(c => c.eyebrow)).size, 6, 'six distinct eyebrows');
+// Theme tints: L4 morning sage + pale gold + sky blue; L5 moonlight silver + lotus pink + teal.
+const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+{ const [a, b, c] = R.card(4).rim.map(hx); assert.ok(a[0] > 230 && a[1] > 240, 'L4 pale'); assert.ok(b[0] > b[2] + 60, 'L4 gold'); assert.ok(c[2] > c[0] + 40, 'L4 sky blue'); }
+{ const [a, b, c] = R.card(5).rim.map(hx); assert.ok(a.every(v => v > 235), 'L5 silver'); assert.ok(b[0] > b[1] + 40 && b[2] > b[1], 'L5 lotus pink'); assert.ok(c[1] > c[0] + 60 && c[2] > c[0] + 60, 'L5 teal'); }
 assert.equal(R.card(0), null); assert.equal(R.card(7), null); assert.equal(R.card('x'), null); assert.equal(R.card(2.5), null);
 
 // Normalisation: an old save has no field; garbage becomes an empty album; good values survive, ordered, unique.
@@ -71,7 +76,10 @@ if (fs.existsSync(site)) {
   assert.ok(html.includes("var kitCard = showCard; showCard = function () { if (window.__holoCards && window.__holoCards.reveal(2, kitCard)) return; kitCard(); };"), 'L2 card wrapped');
   assert.ok(html.includes("var starCard0 = showEnding; showEnding = function () { if (window.__holoCards && window.__holoCards.reveal(3, starCard0)) return; starCard0(); }; // __holoCards\n  var starCard = showEnding;"), 'L3 card wrapped under the film');
   assert.ok(html.indexOf('window.__l1Cutscene.play({ source: \'level1\', onContinue: showCard })') > html.indexOf('var bfCard = showCard'), 'L1 film hands back the wrapped card');
-  assert.ok(!/__holoCards\.reveal\((4|5)\b/.test(html), 'levels 4-5 not hooked yet');
+  // Levels 4-5: one added line each, after the level's own showEnding (L5 also after its film's startFinale wrap).
+  assert.ok(html.includes("var chimeCard0 = showEnding; showEnding = function () { if (!active) return; if (window.__holoCards && window.__holoCards.reveal(4, chimeCard0)) return; chimeCard0(); }; // __holoCards"), 'L4 card wrapped');
+  assert.ok(html.includes("l5Finale();}; // for __l5Cutscene\n  var lotusCard0=showEnding;showEnding=function(){if(window.__holoCards&&window.__holoCards.reveal(5,lotusCard0))return;lotusCard0();}; // __holoCards"), 'L5 card wrapped under the film');
+  for (const n of [1, 2, 3, 4, 5]) assert.equal(html.split('__holoCards.reveal(' + n + ',').length, 2, 'L' + n + ' revealed from exactly one hook');
 }
 if (fs.existsSync(base)) assert.ok(!fs.readFileSync(base, 'utf8').includes('__holoCards'), 'frozen V9.5 untouched');
 console.log('holo-card-rules: PASS');

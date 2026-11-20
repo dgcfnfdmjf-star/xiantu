@@ -1,7 +1,7 @@
 """Holographic keepsake cards (V9.6 working build only), applied after the V9.5 release HTML is frozen and after the
 level-6 chapter, cutscene and polish hooks. Uses the strict replace() of build.py (each old string occurs exactly once).
 Shared system: src/holo-card-data.js (six cards + save rules), src/holo-card.js/.css (reveal, viewer, album).
-Wired for levels 1-3 and 6; levels 4-5 keep their data and locked album slots until their hooks exist."""
+Wired for all six levels (1-3 and 6 in items 7-8, 4-5 in item 9)."""
 
 # Journey save: S.holo (owned card numbers) with safe defaults; an old save simply gains an empty album.
 replace("lotus: window.LotusRules.normalize(null), snow: window.SnowRules.normalize(null) };",
@@ -50,3 +50,16 @@ replace("  function showEnding() { setModal('starEnding', true); }\n  var starCa
         "  function showEnding() { setModal('starEnding', true); }\n"
         "  var starCard0 = showEnding; showEnding = function () { if (window.__holoCards && window.__holoCards.reveal(3, starCard0)) return; starCard0(); }; // __holoCards\n"
         "  var starCard = showEnding;")
+
+# Level 4: one added line right after the chime chapter's showEnding. The film's onContinue (end / 跳过 / 轻触继续,
+# l4-cutscene-v96.py passes showEnding by name, so it reads the wrapped binding at call time), ?l4cutscene=0's 3.2 s
+# finale and its 跳过演出 (bound when the dock is built, after this line ran), and reduced motion all reveal the card
+# first; 收下 then runs the original showEnding (#chimeEnding) exactly once.
+replace("    lastFocus = document.activeElement; $('chimeEnding').hidden = false; $('chimeStay').focus(); render();\n  }\n",
+        "    lastFocus = document.activeElement; $('chimeEnding').hidden = false; $('chimeStay').focus(); render();\n  }\n"
+        "  var chimeCard0 = showEnding; showEnding = function () { if (!active) return; if (window.__holoCards && window.__holoCards.reveal(4, chimeCard0)) return; chimeCard0(); }; // __holoCards\n")
+# Level 5: one added line after the l5 cutscene's startFinale wrap. The film's onContinue:showEnding, ?l5cutscene=0's
+# 7 s finale / #lotusSkip, reduced motion and 「重看月汐归航」 all reach the wrapped showEnding; 收下 opens #lotusEnding once.
+replace("window.__l5Cutscene.play({source:'level5',onContinue:showEnding});return;}l5Finale();}; // for __l5Cutscene\n",
+        "window.__l5Cutscene.play({source:'level5',onContinue:showEnding});return;}l5Finale();}; // for __l5Cutscene\n"
+        "  var lotusCard0=showEnding;showEnding=function(){if(window.__holoCards&&window.__holoCards.reveal(5,lotusCard0))return;lotusCard0();}; // __holoCards\n")

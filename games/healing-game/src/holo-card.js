@@ -101,7 +101,7 @@
   /* ------------------------------ sound ----------------------------- */
   // 「雪窗信笺」: a new four-bar phrase in Ab major, 3/4 (beat 0.42 s): the felt piano rises C-Eb-Ab, leans on G, turns
   // up to C6 over Db (IV add9) and settles on Ab; the level-3 celesta answers high. Not a quote of any level's tune.
-  // Levels 1-3 each get a tinted four-bar phrase of their own (new material, same felt piano + celesta, no quotes):
+  // Levels 1-5 each get a tinted four-bar phrase of their own (new material, same felt piano + celesta, no quotes):
   // 「晚霞来信」 F major, a rising sixth that floats down like a wing; 「午睡猫」 C major, lazy and low with a yawn
   // on the sixth; 「星灯归舟」 D minor turning to F, a lantern lifted up the fifth.
   var CUES = {
@@ -122,6 +122,20 @@
       felt: [[0, 62, 0.15], [0.5, 69, 0.16], [1, 74, 0.19], [2, 72, 0.15], [3, 69, 0.16], [3.5, 72, 0.15], [4, 77, 0.19], [5, 76, 0.15], [6, 74, 0.2]],
       left: [[0, 38, 0.1], [0.05, 57, 0.05], [3, 46, 0.1], [3.05, 53, 0.06], [6, 41, 0.1], [6.05, 57, 0.06], [6.1, 62, 0.05]],
       bells: [[1, 86, 0.05], [4, 89, 0.045], [6, 93, 0.05], [6.5, 98, 0.035]]
+    },
+    // 「晨铃早安」 G major, bright and airy: the piano climbs a sixth like a chime swinging up, the celesta rings back
+    // a fifth above; 「莲湾月光」 Eb major, slow and rocking, a lotus-pink major seventh that settles on a held third.
+    morningChime: {
+      beat: 0.36,
+      felt: [[0, 67, 0.15], [0.5, 71, 0.15], [1, 76, 0.19], [2, 74, 0.14], [2.5, 72, 0.14], [3, 74, 0.17], [4, 79, 0.18], [4.5, 78, 0.13], [5, 79, 0.2]],
+      left: [[0, 43, 0.1], [0.05, 62, 0.05], [3, 48, 0.1], [3.05, 64, 0.05], [5, 43, 0.1], [5.05, 59, 0.06], [5.1, 62, 0.05]],
+      bells: [[1, 88, 0.05], [2.5, 91, 0.04], [5, 95, 0.05], [5.5, 98, 0.035]]
+    },
+    moonLotus: {
+      beat: 0.5,
+      felt: [[0, 63, 0.15], [1, 70, 0.17], [1.5, 74, 0.15], [2, 72, 0.15], [3, 67, 0.16], [4, 65, 0.14], [4.5, 70, 0.15], [5, 67, 0.19]],
+      left: [[0, 39, 0.1], [0.05, 58, 0.05], [2, 44, 0.1], [2.05, 60, 0.05], [4, 46, 0.1], [4.05, 62, 0.05], [5, 39, 0.1], [5.05, 55, 0.06]],
+      bells: [[1, 86, 0.045], [2, 91, 0.04], [5, 94, 0.045], [5.5, 98, 0.03]]
     },
     snowWaltz: {
       beat: 0.42,
@@ -287,10 +301,25 @@
     }
     return lut;
   })();
+  // Per-card iridescence (idea from HammasT1/holo_card's palette foil, MIT: the band phase walks a small themed palette
+  // instead of the whole spectrum): the card's three foil hues, smoothly cycled, mixed 60/40 with the plain rainbow so
+  // every card still reads as holographic but each chapter keeps its own colour (sage/gold/sky for 4, pink/teal for 5).
+  var LUTS = {};
+  function lutFor(c) {
+    if (LUTS[c.n]) return LUTS[c.n];
+    var lut = new Uint8Array(256 * 3), hs = c.foil || [0, 120, 240], m = hs.length, i, j;
+    function hsv(h, sat) { h = ((h % 360) + 360) % 360 / 60; return [0, 4, 2].map(function (n) { var v = Math.abs(((h + n) % 6) - 3) - 1; v = v < 0 ? 0 : v > 1 ? 1 : v; return 255 * (1 - sat + sat * v); }); }
+    for (i = 0; i < 256; i++) {
+      var x = i / 256 * m, k = Math.floor(x), f = x - k, sm = f * f * (3 - 2 * f);
+      var a = hsv(hs[k % m], 0.72), b = hsv(hs[(k + 1) % m], 0.72);
+      for (j = 0; j < 3; j++) lut[i * 3 + j] = Math.round((a[j] + (b[j] - a[j]) * sm) * 0.6 + HUE[i * 3 + j] * 0.4);
+    }
+    return (LUTS[c.n] = lut);
+  }
   // The holo "shader": one pass over the 120x168 masks, screened over the face.
   function shade(time, lx, ly, sweep) {
     if (!A || !foilImg) return;
-    var o = foilImg.data, N = AW * AH, tint = cur.tint, i, x, y, amp = reduced ? 0.6 : 1;
+    var o = foilImg.data, N = AW * AH, tint = cur.tint, HUE = lutFor(cur), i, x, y, amp = reduced ? 0.6 : 1;
     var lnx = lx * 0.8 + 0.25, lny = ly * 0.8 - 0.5, shift = lx * 0.32 + ly * 0.22 + time * 0.025;
     for (y = 0; y < AH; y++) {
       var v = y / AH;
@@ -443,9 +472,9 @@
     var s = state(), n = s.owned.length, h = '<p class="jr-note">每一关的过场之后会得到一张闪卡 · 已收 ' + n + ' / ' + R.count + '</p><div class="hc-album">';
     R.cards.forEach(function (c) {
       var got = R.owned(s, c.n);
-      if (got) h += '<button class="hc-slot owned" type="button" data-holo-card="' + c.n + '" style="--hc-r2:' + c.rim[1] + '" aria-label="查看闪卡 ' + esc(c.title) + '">' +
-        (faces[c.n] ? '<img alt="" src="' + faces[c.n] + '">' : '<i></i>') + '<span>' + esc(c.title) + '<small>No.' + c.no + ' · ' + c.rarity + '</small></span></button>';
-      else h += '<div class="hc-slot locked" aria-label="未获得 ' + esc(c.title) + '"><div class="hc-sil">' + (c.n === 6 ? '❄' : '✧') + '</div><span>' + esc(c.title) + '<small>No.' + c.no + ' · 未获得</small></span></div>';
+      if (got) h += '<button class="hc-slot owned" type="button" data-holo-card="' + c.n + '" style="--hc-r1:' + c.rim[0] + ';--hc-r2:' + c.rim[1] + '" aria-label="查看闪卡 ' + esc(c.title) + '">' +
+        (faces[c.n] ? '<img alt="" src="' + faces[c.n] + '">' : '<i>' + esc(c.mark || '✦') + '</i>') + '<span>' + esc(c.title) + '<small>No.' + c.no + ' · ' + c.rarity + '</small></span></button>';
+      else h += '<div class="hc-slot locked" aria-label="未获得 ' + esc(c.title) + '"><div class="hc-sil">' + esc(c.mark || '✧') + '</div><span>' + esc(c.title) + '<small>No.' + c.no + ' · 未获得</small></span></div>';
     });
     return h + '</div>';
   }
