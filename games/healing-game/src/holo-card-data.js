@@ -3,22 +3,22 @@
  * Save shape (journey save, field S.holo): { owned: [card numbers 1..6, ascending, unique] }. Anything else normalises
  * to an empty album; granting is idempotent, so a replayed reveal never adds a second copy.
  * Per card: title / number / rarity, the rim + foil palette the reveal shader uses, the reveal sound cue (all six share
- * the level-6 cue for now; later items may tint it per level), and where its face comes from (a still of that level's
- * clear cutscene, captured in-game; `live` is false until that level's hook exists). */
+ * a felt-piano + celesta cue; levels 1-3 have their own tinted phrase), and where its face comes from (a still of that level's
+ * clear cutscene, captured in-game; `live` is false until that level's hook exists: 1-3 and 6 are hooked). */
 (function (root) {
   'use strict';
   var CARDS = [
-    { n: 1, title: '蝴蝶来信', no: '001', rarity: 'SAR', theme: 'butterflies', live: false, film: 'l1', faceAt: 0,
-      rim: ['#fff4d6', '#e8b866', '#9b6a34'], foil: [28, 12, 290], tint: [255, 214, 170], glow: 'rgba(255,186,150,.5)', sound: 'snowWaltz' },
-    { n: 2, title: '猫咪午后', no: '002', rarity: 'SAR', theme: 'ginger fur', live: false, film: 'l2', faceAt: 0,
-      rim: ['#fff6e2', '#e9b877', '#a06a35'], foil: [32, 22, 44], tint: [255, 222, 176], glow: 'rgba(255,200,140,.5)', sound: 'snowWaltz' },
-    { n: 3, title: '星灯夜航', no: '003', rarity: 'SAR', theme: 'fireflies', live: false, film: 'l3', faceAt: 0,
-      rim: ['#fff1c4', '#d9a94c', '#5a4a8a'], foil: [48, 230, 60], tint: [255, 220, 140], glow: 'rgba(150,140,255,.5)', sound: 'snowWaltz' },
+    { n: 1, title: '蝴蝶来信', no: '001', rarity: 'SAR', theme: 'butterflies', live: true, film: 'l1', faceAt: 26, eyebrow: '晚霞纪念 · 闪卡', mark: '✿',
+      rim: ['#fff1d8', '#eaa978', '#9c72b4'], foil: [24, 340, 280], tint: [255, 208, 182], glow: 'rgba(255,168,150,.5)', sound: 'duskLetter' },
+    { n: 2, title: '猫咪午后', no: '002', rarity: 'SAR', theme: 'ginger fur', live: true, film: 'l2', faceAt: 30, eyebrow: '午后纪念 · 闪卡', mark: '☀',
+      rim: ['#fff8e6', '#f0bd6c', '#c8702e'], foil: [32, 22, 44], tint: [255, 224, 178], glow: 'rgba(255,196,128,.5)', sound: 'kittenNap' },
+    { n: 3, title: '星灯夜航', no: '003', rarity: 'SAR', theme: 'fireflies', live: true, film: 'l3', faceAt: 36, eyebrow: '星夜纪念 · 闪卡', mark: '✦',
+      rim: ['#ffe8a6', '#d8a443', '#2f3172'], foil: [48, 235, 250], tint: [255, 218, 136], glow: 'rgba(130,128,255,.5)', sound: 'starLantern' },
     { n: 4, title: '晨风铃谷', no: '004', rarity: 'SAR', theme: 'sky chimes', live: false, film: 'l4', faceAt: 0,
       rim: ['#fbf8e4', '#cdbf80', '#7a9a86'], foil: [200, 50, 110], tint: [230, 240, 210], glow: 'rgba(170,220,255,.5)', sound: 'snowWaltz' },
     { n: 5, title: '月汐莲湾', no: '005', rarity: 'SAR', theme: 'moon lotus', live: false, film: 'l5', faceAt: 0,
       rim: ['#f7f8fc', '#c5cad8', '#8a8fa8'], foil: [175, 330, 200], tint: [236, 228, 248], glow: 'rgba(160,230,230,.5)', sound: 'snowWaltz' },
-    { n: 6, title: '雪灯归林', no: '006', rarity: 'SAR', theme: 'snow lanterns', live: true, film: 'l6', faceAt: 37.5,
+    { n: 6, title: '雪灯归林', no: '006', rarity: 'SAR', theme: 'snow lanterns', live: true, film: 'l6', faceAt: 37.5, eyebrow: '雪夜纪念 · 闪卡', mark: '❄',
       rim: ['#f8fbff', '#dcc58e', '#8fa4c6'], foil: [205, 42, 225], tint: [236, 242, 255], glow: 'rgba(196,216,255,.55)', sound: 'snowWaltz' }
   ];
   var NUMS = CARDS.map(function (c) { return c.n; });

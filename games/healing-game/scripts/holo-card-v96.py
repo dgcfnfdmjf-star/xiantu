@@ -1,7 +1,7 @@
 """Holographic keepsake cards (V9.6 working build only), applied after the V9.5 release HTML is frozen and after the
 level-6 chapter, cutscene and polish hooks. Uses the strict replace() of build.py (each old string occurs exactly once).
 Shared system: src/holo-card-data.js (six cards + save rules), src/holo-card.js/.css (reveal, viewer, album).
-Wired for level 6 only in this step; levels 1-5 have their data and locked album slots."""
+Wired for levels 1-3 and 6; levels 4-5 keep their data and locked album slots until their hooks exist."""
 
 # Journey save: S.holo (owned card numbers) with safe defaults; an old save simply gains an empty album.
 replace("lotus: window.LotusRules.normalize(null), snow: window.SnowRules.normalize(null) };",
@@ -34,3 +34,19 @@ replace("  function showEnding(){finale=0;elapsed=FIN;render();lastFocus=documen
 # reads window.HoloRules (it chains GardenPlay.update after the films).
 replace('<script>/* kittens.js',
         '<style>\n' + (ROOT / 'src/holo-card.css').read_text() + '\n</style>\n<script>\n' + (ROOT / 'src/holo-card-data.js').read_text() + '\n' + (ROOT / 'src/holo-card.js').read_text() + '\n</script>\n<script>/* kittens.js')
+
+# Levels 1-3: each hook is ONE added line naming __holoCards right after that level's existing completion-card function
+# (no released or cutscene line is edited). The film's onContinue (end / 跳过 / 轻触继续) and the ?lNcutscene=0 /
+# reduced-motion timers all call that function, so every path reveals the level's card first and 收下 then shows the
+# original #bfEnding / #kitEnding / #starEnding exactly once. A replayed clear re-shows the reveal; granting is idempotent.
+replace("    var showCard = function () { $('bfEnding').classList.remove('hidden'); };\n",
+        "    var showCard = function () { $('bfEnding').classList.remove('hidden'); };\n"
+        "    var bfCard = showCard; showCard = function () { if (window.__holoCards && window.__holoCards.reveal(1, bfCard)) return; bfCard(); }; // __holoCards\n")
+replace("    var showCard = function () { $('kitEnding').classList.remove('hidden'); };\n",
+        "    var showCard = function () { $('kitEnding').classList.remove('hidden'); };\n"
+        "    var kitCard = showCard; showCard = function () { if (window.__holoCards && window.__holoCards.reveal(2, kitCard)) return; kitCard(); }; // __holoCards\n")
+# Level 3: wrapped between the original showEnding and the cutscene's wrapper, so the film plays first, then the card.
+replace("  function showEnding() { setModal('starEnding', true); }\n  var starCard = showEnding;",
+        "  function showEnding() { setModal('starEnding', true); }\n"
+        "  var starCard0 = showEnding; showEnding = function () { if (window.__holoCards && window.__holoCards.reveal(3, starCard0)) return; starCard0(); }; // __holoCards\n"
+        "  var starCard = showEnding;")

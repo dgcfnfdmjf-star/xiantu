@@ -69,12 +69,18 @@
     };
   }
   // Called once per game frame (after the film's own stage update): asks for a still when the film is on the frame.
+  // Every hooked card (live) names its film (l1 -> window.__l1Cutscene); only the film that is on stage is watched.
+  // A ?cutscene= preview is a film only: it never captures (and so never writes localStorage).
+  var preview = !!query('cutscene');
   function watch() {
     wrapRenderer();
-    var cs = root.__l6Cutscene, c = R.card(6);
-    if (want || !cs || !cs.staged || !cs.staged() || faceSrc[6] === 'film') return;
-    var t = cs.time();
-    if ((t >= c.faceAt && t < c.faceAt + 3) || cs.state() === 'ended') want = { n: 6, src: 'film' };
+    if (want || preview) return;
+    for (var i = 0; i < R.cards.length; i++) {
+      var c = R.cards[i], cs = c.live && c.film ? root['__' + c.film + 'Cutscene'] : null;
+      if (!cs || !cs.staged || !cs.staged() || faceSrc[c.n] === 'film') continue;
+      var t = cs.time();
+      if ((t >= c.faceAt && t < c.faceAt + 3) || cs.state() === 'ended') { want = { n: c.n, src: 'film' }; return; }
+    }
   }
   var GP = root.GardenPlay;
   if (GP) {
@@ -95,7 +101,28 @@
   /* ------------------------------ sound ----------------------------- */
   // 「雪窗信笺」: a new four-bar phrase in Ab major, 3/4 (beat 0.42 s): the felt piano rises C-Eb-Ab, leans on G, turns
   // up to C6 over Db (IV add9) and settles on Ab; the level-3 celesta answers high. Not a quote of any level's tune.
+  // Levels 1-3 each get a tinted four-bar phrase of their own (new material, same felt piano + celesta, no quotes):
+  // 「晚霞来信」 F major, a rising sixth that floats down like a wing; 「午睡猫」 C major, lazy and low with a yawn
+  // on the sixth; 「星灯归舟」 D minor turning to F, a lantern lifted up the fifth.
   var CUES = {
+    duskLetter: {
+      beat: 0.38,
+      felt: [[0, 69, 0.16], [0.5, 72, 0.15], [1, 77, 0.2], [2, 76, 0.15], [2.5, 74, 0.14], [3, 72, 0.17], [4, 74, 0.15], [4.5, 77, 0.17], [5, 81, 0.2]],
+      left: [[0, 41, 0.1], [0.05, 60, 0.05], [3, 46, 0.1], [3.05, 62, 0.05], [5, 41, 0.1], [5.05, 57, 0.06], [5.1, 60, 0.05]],
+      bells: [[1, 89, 0.05], [3, 84, 0.04], [5, 93, 0.05], [5.5, 96, 0.03]]
+    },
+    kittenNap: {
+      beat: 0.46,
+      felt: [[0, 67, 0.16], [1, 72, 0.18], [1.5, 71, 0.12], [2, 69, 0.15], [3, 72, 0.16], [3.5, 76, 0.17], [4, 74, 0.14], [5, 72, 0.19]],
+      left: [[0, 48, 0.1], [0.05, 55, 0.06], [2, 45, 0.1], [2.05, 52, 0.06], [3, 41, 0.1], [3.05, 57, 0.05], [5, 48, 0.1], [5.05, 64, 0.05]],
+      bells: [[1, 84, 0.04], [3.5, 88, 0.04], [5, 91, 0.045], [5.5, 96, 0.03]]
+    },
+    starLantern: {
+      beat: 0.42,
+      felt: [[0, 62, 0.15], [0.5, 69, 0.16], [1, 74, 0.19], [2, 72, 0.15], [3, 69, 0.16], [3.5, 72, 0.15], [4, 77, 0.19], [5, 76, 0.15], [6, 74, 0.2]],
+      left: [[0, 38, 0.1], [0.05, 57, 0.05], [3, 46, 0.1], [3.05, 53, 0.06], [6, 41, 0.1], [6.05, 57, 0.06], [6.1, 62, 0.05]],
+      bells: [[1, 86, 0.05], [4, 89, 0.045], [6, 93, 0.05], [6.5, 98, 0.035]]
+    },
     snowWaltz: {
       beat: 0.42,
       felt: [[0, 72, 0.17], [0.5, 75, 0.15], [1, 80, 0.21], [2.5, 79, 0.15], [3, 80, 0.17], [3.5, 82, 0.16], [4, 84, 0.2], [5.5, 82, 0.12], [6, 80, 0.19]],
@@ -150,13 +177,13 @@
     for (var i = 1; i <= 8; i++) slices += '<div class="hc-slice" style="transform:translateZ(' + (-i * 0.7).toFixed(1) + 'px)"></div>';
     ov.innerHTML = '<div class="hc-aura"></div><div class="hc-eyebrow" id="holoEyebrow"></div><div class="hc-head" id="holoHead"></div>' +
       '<div class="hc-stage"><div class="hc-shadow"></div><canvas class="hc-pb"></canvas><div class="hc-fly"><div class="hc-card">' + slices +
-      '<div class="hc-back">❄</div><div class="hc-front"><div class="hc-win"><canvas class="hc-face"></canvas><canvas class="hc-foil"></canvas>' +
+      '<div class="hc-back"></div><div class="hc-front"><div class="hc-win"><canvas class="hc-face"></canvas><canvas class="hc-foil"></canvas>' +
       '<canvas class="hc-spark"></canvas><div class="hc-sweep"></div><div class="hc-glare"></div><div class="hc-band"><div class="hc-title"></div></div>' +
       '<div class="hc-no"></div></div></div></div></div><canvas class="hc-pf"></canvas></div>' +
       '<div class="hc-note" id="holoNote"></div><button class="hc-take" id="holoTake" type="button"></button>';
     doc.body.appendChild(ov);
     ['Eyebrow', 'Head', 'Note', 'Take'].forEach(function (k) { el[k] = doc.getElementById('holo' + k); });
-    ['stage', 'fly', 'card', 'front', 'face', 'foil', 'spark', 'title', 'no', 'pb', 'pf', 'shadow'].forEach(function (k) { el[k] = ov.querySelector('.hc-' + k); });
+    ['stage', 'fly', 'card', 'back', 'front', 'face', 'foil', 'spark', 'title', 'no', 'pb', 'pf', 'shadow'].forEach(function (k) { el[k] = ov.querySelector('.hc-' + k); });
     el.Take.addEventListener('click', function (e) { e.stopPropagation(); take(); });
     // The overlay is an input shield: nothing underneath reacts while a card is up.
     ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'click'].forEach(function (k) {
@@ -205,6 +232,7 @@
     ov.style.setProperty('--hc-glow', c.glow);
     el.title.innerHTML = c.title + ' · <b>' + c.rarity + '</b>';
     el.no.textContent = 'No.' + c.no;
+    el.back.textContent = c.mark || '✦';
   }
 
   /* --------------------------- face analysis ------------------------ */
@@ -212,7 +240,7 @@
     var gr = g.createLinearGradient(0, 0, FW, FH);
     gr.addColorStop(0, '#3c4f86'); gr.addColorStop(0.6, '#1f2a58'); gr.addColorStop(1, '#141c3c');
     g.fillStyle = gr; g.fillRect(0, 0, FW, FH);
-    g.fillStyle = 'rgba(255,240,210,.85)'; g.font = '64px serif'; g.textAlign = 'center'; g.fillText('❄', FW / 2, FH * 0.48);
+    g.fillStyle = 'rgba(255,240,210,.85)'; g.font = '64px serif'; g.textAlign = 'center'; g.fillText(c.mark || '✦', FW / 2, FH * 0.48);
   }
   function loadFace() {
     var c = cur, g = el.face.getContext('2d');
@@ -351,7 +379,7 @@
     build();
     cur = R.card(n); mode = how; open = true; doneOnce = false;
     var s = layout(); theme(cur);
-    el.Eyebrow.textContent = how === 'reveal' ? '雪夜纪念 · 闪卡' : '浮岛卡册';
+    el.Eyebrow.textContent = how === 'reveal' ? (cur.eyebrow || '浮岛纪念 · 闪卡') : '浮岛卡册';
     el.Head.textContent = how === 'reveal' ? '获得一张闪卡' : cur.title;
     el.Note.textContent = '拖动卡片，看看光';
     el.Take.textContent = how === 'reveal' ? '收下' : '放回';
@@ -439,7 +467,7 @@
     faceSource: function (n) { return faceSrc[n] || null; },
     openAlbum: function () { if (hooks && hooks.open) { hooks.open('cards'); return true; } return false; },
     albumHTML: albumHTML,
-    cards: function () { return R.cards.map(function (c) { return { n: c.n, title: c.title, no: c.no, rarity: c.rarity, live: c.live }; }); },
-    state: function () { return { open: open, mode: mode, level: cur ? cur.n : 0, tilt: { rx: +tilt.rx.toFixed(2), ry: +tilt.ry.toFixed(2), rz: +tilt.rz.toFixed(2) }, drag: dragT.w, owned: state().owned.slice(), face: cur ? faceSrc[cur.n] || null : null, cue: !!cue, reduced: reduced, pr: pr, anchors: anchors.length }; }
+    cards: function () { return R.cards.map(function (c) { return { n: c.n, title: c.title, no: c.no, rarity: c.rarity, live: c.live, sound: c.sound }; }); },
+    state: function () { return { open: open, mode: mode, level: cur ? cur.n : 0, tilt: { rx: +tilt.rx.toFixed(2), ry: +tilt.ry.toFixed(2), rz: +tilt.rz.toFixed(2) }, drag: dragT.w, owned: state().owned.slice(), sound: cur ? cur.sound : '', face: cur ? faceSrc[cur.n] || null : null, cue: !!cue, reduced: reduced, pr: pr, anchors: anchors.length }; }
   };
 })(window, document);
