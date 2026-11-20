@@ -49,8 +49,8 @@ class Package(unittest.TestCase):
         scripts = re.findall(r'<script[^>]*>([\s\S]*?)</script>', self.site.decode())
         # V9.5's 19, the five films and their five scores, the working
         # player's focus, persistence, instrument worker and target controls,
-        # and the level-6 chapter, cutscene and its score.
-        self.assertEqual(len(scripts), 36)
+        # and the level-6 chapter, cutscene and its score, and the holo keepsake cards.
+        self.assertEqual(len(scripts), 37)
         with tempfile.TemporaryDirectory() as tmp:
             for i, script in enumerate(scripts):
                 path = Path(tmp) / f'{i}.js'
@@ -117,7 +117,11 @@ class Package(unittest.TestCase):
         self.assertNotIn(b'garden-working', self.html)
         # Level 6 (雪灯归林) lives only in the working site.
         # The level-6 cutscene hook adds one line (naming __l6Cutscene) inside the chapter; without it the chapter is verbatim.
-        self.assertIn((ROOT / 'src/snow-chapter.js').read_bytes(), b'\n'.join(l for l in self.site.split(b'\n') if b'__l6Cutscene' not in l))
+        # The holo-card hook (holo-card-v96.py) wraps showEnding in one line naming __holoCards and renames the original showEnding0.
+        self.assertIn((ROOT / 'src/snow-chapter.js').read_bytes(), b'\n'.join(l for l in self.site.split(b'\n') if b'__l6Cutscene' not in l and b'__holoCards' not in l).replace(b'function showEnding0(', b'function showEnding('))
+        self.assertIn((ROOT / 'src/holo-card.js').read_bytes(), self.site)
+        self.assertNotIn(b'__holoCards', self.html)
+        self.assertNotIn(b'HoloRules', self.html)
         self.assertIn((ROOT / 'src/l6-cutscene.js').read_bytes(), self.site)
         self.assertEqual(self.site.count(b"if (query('cutscene') !== 'l6') return;"), 1)
         self.assertNotIn(b'__l6', self.html)

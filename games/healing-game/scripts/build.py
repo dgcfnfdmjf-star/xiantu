@@ -240,6 +240,7 @@ cutscene_html = html
 exec((ROOT / 'scripts/l6-chapter-v96.py').read_text())
 exec((ROOT / 'scripts/l6-cutscene-v96.py').read_text())
 exec((ROOT / 'scripts/l6-polish-v96.py').read_text())
+exec((ROOT / 'scripts/holo-card-v96.py').read_text())
 for hook in ('audit-saves.py', 'audit-paper.py', 'audit-first-audio.py', 'audit-focus.py', 'audit-targets.py'):
     exec((ROOT / 'scripts' / hook).read_text())
 exec((ROOT / 'scripts/codex-ui.py').read_text())

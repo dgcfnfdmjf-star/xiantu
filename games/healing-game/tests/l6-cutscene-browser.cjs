@@ -67,6 +67,13 @@ const SAVES = {
     await page.waitForTimeout(300);
   };
   const cardShown = page => page.evaluate(() => !document.getElementById('snowEnding').hidden);
+  // Since the holo keepsake cards (holo-card-v96.py): the 雪灯归林 card is revealed first; 收下 opens #snowEnding.
+  const takeCard = async page => {
+    await page.waitForSelector('#holoOv:not([hidden])', { timeout: 4000 });
+    assert.equal(await cardShown(page), false, 'the holo card comes before #snowEnding');
+    await page.locator('#holoTake').click();
+    assert.equal(await page.evaluate(() => window.__holoCards.playing()), false);
+  };
   const opens = page => page.evaluate(() => new Promise(r => setTimeout(() => r(window.__cardOpens), 50)));
   const progress = page => page.evaluate(key => { const d = JSON.parse(localStorage.getItem(key)); return JSON.stringify({ snow: d.snow, completed: d.completed }); }, KEY);
   const csState = page => page.evaluate(() => window.__l6Cutscene.state());
@@ -80,6 +87,7 @@ const SAVES = {
     assert(JSON.parse(savedA).completed.includes(6) && JSON.parse(savedA).snow.home.length === 4, 'completion saved');
     assert.equal(await page.locator('#snowSkip').isVisible(), true, '?l6cutscene=0: the old 7 s finale runs');
     await page.locator('#snowSkip').click();
+    await takeCard(page);
     assert.equal(await cardShown(page), true); assert.equal(await csState(page), 'idle'); assert.equal(await opens(page), 1);
     await context.close();
 
@@ -110,6 +118,7 @@ const SAVES = {
     assert.deepEqual(guard, ['ended', 'ended'], 'the tap that skipped cannot also continue');
     await page.screenshot({ path: path.join(OUT, 'l6-ingame-end.png') });
     await page.waitForTimeout(700); await page.locator('#l6csGo').click();
+    await takeCard(page);
     assert.equal(await csState(page), 'closed'); assert.equal(await cardShown(page), true); assert.equal(await opens(page), 1, '#snowEnding exactly once');
     const back = await page.evaluate(() => { const W = GardenClip.world, g = W.island.getObjectByName('l6cs-stage'), d = SnowChapter.debug();
       return { stage: g.visible, set: d.visible, active: d.active, body: document.body.classList.contains('l6cs-on'), kittens: ['orange', 'calico', 'black', 'tabby'].every(id => W.island.getObjectByName('snow-kitten-' + id).visible) }; });
@@ -128,6 +137,7 @@ const SAVES = {
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => document.getElementById('snowSkip').hidden), true, 'replay does not run the old finale');
     await page.locator('#l6csSkip').click(); await page.waitForTimeout(700); await page.locator('#l6csGo').click();
+    await takeCard(page);
     assert.equal(await opens(page), 2); assert.equal(await page.evaluate(() => __journey.state().xp), xpA, 'replay cannot award twice');
     await page.locator('#snowStay').click();
     await context.close();
@@ -136,7 +146,8 @@ const SAVES = {
     ({ context, page } = await fresh(null, { reducedMotion: 'reduce' }));
     await page.goto(url + '?level=6');
     await clear(page);
-    assert.equal(await cardShown(page), true, 'reduced motion: card at once');
+    await takeCard(page);
+    assert.equal(await cardShown(page), true, 'reduced motion: card at once (after the holo card)');
     assert.equal(await csState(page), 'idle');
     await context.close();
 

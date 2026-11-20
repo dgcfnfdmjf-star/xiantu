@@ -1,0 +1,36 @@
+"""Holographic keepsake cards (V9.6 working build only), applied after the V9.5 release HTML is frozen and after the
+level-6 chapter, cutscene and polish hooks. Uses the strict replace() of build.py (each old string occurs exactly once).
+Shared system: src/holo-card-data.js (six cards + save rules), src/holo-card.js/.css (reveal, viewer, album).
+Wired for level 6 only in this step; levels 1-5 have their data and locked album slots."""
+
+# Journey save: S.holo (owned card numbers) with safe defaults; an old save simply gains an empty album.
+replace("lotus: window.LotusRules.normalize(null), snow: window.SnowRules.normalize(null) };",
+        "lotus: window.LotusRules.normalize(null), snow: window.SnowRules.normalize(null), holo: window.HoloRules.normalize(null) };")
+replace("    S.snow = window.SnowRules.normalize(d.snow);\n",
+        "    S.snow = window.SnowRules.normalize(d.snow);\n    S.holo = window.HoloRules.normalize(d.holo);\n")
+# The card module writes through the journey save (its own grant is debounced; pagehide flushes S as before).
+replace("    API.ready = true; onLevel(level());\n",
+        "    if (window.__holoCards) window.__holoCards.attach({ progress: S, save: function () { save(); if (!$('journeyPanel').hidden) render(); }, open: open });\n"
+        "    API.ready = true; onLevel(level());\n")
+# While a card is up it counts as an open dialog.
+replace("    if (window.__l6Cutscene && window.__l6Cutscene.busy()) return true;\n",
+        "    if (window.__l6Cutscene && window.__l6Cutscene.busy()) return true;\n"
+        "    if (window.__holoCards && window.__holoCards.playing()) return true;\n")
+# 浮岛手账 gains a 卡册 tab (the album), and the 收藏 tab (also where 📖 雪灯 lands) opens with a clear entry to it.
+replace('<button role="tab" data-jr-tab="collection">收藏</button>',
+        '<button role="tab" data-jr-tab="collection">收藏</button><button role="tab" data-jr-tab="cards">卡册</button>')
+replace("    } else if (tab === 'collection') {\n      var books = [\n",
+        "    } else if (tab === 'cards') {\n"
+        "      body = window.__holoCards ? window.__holoCards.albumHTML() : '';\n"
+        "    } else if (tab === 'collection') {\n"
+        "      if (window.__holoCards) body = '<button class=\"jr-holo-entry\" type=\"button\" data-jr-tab=\"cards\">✦ 闪卡卡册 · ' + S.holo.owned.length + ' / 6</button>';\n"
+        "      var books = [\n")
+# Level 6: every path to the 雪灯归林 completion card (the film's end / 跳过 / 轻触继续, ?l6cutscene=0's 7 s finale and its
+# 跳过, reduced motion, 重看) first reveals the card; 收下 then runs the original showEnding exactly once.
+replace("  function showEnding(){finale=0;elapsed=FIN;render();lastFocus=document.activeElement;$('snowEnding').hidden=false;$('snowStay').focus();}\n",
+        "  function showEnding(){finale=0;elapsed=FIN;render();if(window.__holoCards&&window.__holoCards.reveal(6,showEnding0))return;showEnding0();}\n"
+        "  function showEnding0(){finale=0;elapsed=FIN;render();lastFocus=document.activeElement;$('snowEnding').hidden=false;$('snowStay').focus();}\n")
+# Styles, the card data/rules and the module load beside the other cutscenes, before kittens.js and before journey.js
+# reads window.HoloRules (it chains GardenPlay.update after the films).
+replace('<script>/* kittens.js',
+        '<style>\n' + (ROOT / 'src/holo-card.css').read_text() + '\n</style>\n<script>\n' + (ROOT / 'src/holo-card-data.js').read_text() + '\n' + (ROOT / 'src/holo-card.js').read_text() + '\n</script>\n<script>/* kittens.js')

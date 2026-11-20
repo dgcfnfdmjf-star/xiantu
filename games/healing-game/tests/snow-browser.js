@@ -57,6 +57,12 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     const x = (v.x + 1) * innerWidth / 2, y = (1 - v.y) * innerHeight / 2, el = document.elementFromPoint(x, y);
     return { x, y, tag: el && el.tagName };
   }, [kind, i]);
+  // Since the holo keepsake cards (holo-card-v96.py) the 雪灯归林 card comes first; 收下 then opens #snowEnding.
+  const holoTake = async (page, timeout) => {
+    await page.waitForSelector('#holoOv:not([hidden])', { timeout: timeout || 9000 });
+    assert.equal(await page.isVisible('#snowEnding'), false, 'holo card before #snowEnding');
+    await page.click('#holoTake');
+  };
   const tap = async (page, kind, i) => {
     const p = await point(page, kind, i);
     assert.equal(p.tag, 'CANVAS', kind + ' ' + i + ' is not covered by UI at ' + Math.round(p.x) + ',' + Math.round(p.y));
@@ -98,7 +104,8 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     assert.match(await toast(page), /虎斑回到小木屋了/);
     assert.ok((await dbg(page)).finale > 0, 'finale plays'); assert.equal(await page.isVisible('#snowSkip'), true);
     await page.waitForTimeout(3000); await page.screenshot({ path: path.join(OUT, 'snow-finale-390x844.png') });
-    await page.waitForSelector('#snowEnding:not([hidden])', { timeout: 9000 });
+    await holoTake(page);
+    await page.waitForSelector('#snowEnding:not([hidden])', { timeout: 2000 });
     assert.match(await page.textContent('#snowEnding'), /CHAPTER 06 · COMPLETE/);
     assert.match(await page.textContent('#snowEndTitle'), /雪灯把小猫们都送回了家/);
     await page.screenshot({ path: path.join(OUT, 'snow-card-390x844.png') });
@@ -108,7 +115,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     assert.equal(await page.isVisible('#snowEnding'), false, 'card shows once and stays closed');
     // 重看雪灯归林 replays the finale (skippable); 再走一程 is practice: progress shown fresh, save untouched.
     await page.click('#snowFinale'); await page.waitForTimeout(400); assert.ok((await dbg(page)).finale > 0);
-    await page.click('#snowSkip'); await page.waitForSelector('#snowEnding:not([hidden])', { timeout: 2000 }); await page.click('#snowStay');
+    await page.click('#snowSkip'); await holoTake(page, 2000); await page.waitForSelector('#snowEnding:not([hidden])', { timeout: 2000 }); await page.click('#snowStay');
     const before = JSON.stringify(await saved(page));
     await page.click('#snowReplay'); await page.waitForTimeout(400);
     d = await dbg(page); assert.equal(d.practice, true); assert.deepEqual(d.lit, [false, false, false, false, false, false]); assert.ok(d.kittens.every(k => k.marker));
@@ -130,6 +137,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     // ---- 2. Reduced motion: the last kitten goes home at once and the card shows without a finale.
     ({ context, page } = await open(base({ lit: [0, 1, 2, 3, 4, 5], home: ['orange', 'calico', 'black'] }), { reduced: true }));
     await tap(page, 'kitten', 'tabby');
+    await holoTake(page, 2000);
     assert.equal(await page.isVisible('#snowEnding'), true, 'reduced motion: card at once');
     assert.equal((await dbg(page)).finale, 0);
     await context.close();
@@ -139,6 +147,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     const prompt = await page.evaluate(() => { const e = document.getElementById('snowPrompt'); return { h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight) }; });
     assert.ok(prompt.h < prompt.lh * 1.5, 'dock prompt one line at 360px');
     await tap(page, 'kitten', 'tabby');
+    await holoTake(page, 2000);
     const card = await page.evaluate(() => ['snowEndTitle'].concat([...document.querySelectorAll('#snowEnding .jr-eyebrow, #snowEnding button')].map((e, i) => (e.id = e.id || 'snowCardPart' + i))).map(id => { const e = document.getElementById(id), r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { id, h: r.height, lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3, right: r.right, sw: e.scrollWidth, cw: e.clientWidth }; }));
     for (const c of card) { assert.ok(c.h < c.lh * 1.6 + 24, c.id + ' one line at 360px: ' + JSON.stringify(c)); assert.ok(c.right <= 360 && c.sw <= c.cw + 1, c.id + ' fits 360px'); }
     await page.screenshot({ path: path.join(OUT, 'snow-card-360x780.png') });
