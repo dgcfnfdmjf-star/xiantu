@@ -5,7 +5,8 @@ const S={renderer:null,scene:null,camera:null,canvas:null,ctx:null,loading:null,
 const K='xiantu_map_fx_v2868104';
 let seed=1041937;
 function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-function reduced(){return typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;}
+const motion=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
+function reduced(){return !!motion?.matches;}
 function preference(){try{return localStorage.getItem(K)||'auto';}catch(_){return 'auto';}}
 function desired(){const p=preference();return p==='off'||reduced()?'off':p==='high'?'high':p==='low'?'low':PERF_CONFIG.mobile||PERF_CONFIG.lowEnd?'low':'high';}
 function quality(){if(S.quality!==preference()){S.quality=preference();S.tier=desired();}if(reduced())return 'off';return S.tier||desired();}
@@ -179,6 +180,6 @@ function event(kind,success,owner,started){if(!['pill','breakthrough'].includes(
 function resetQuality(){pause(true);S.quality=preference();S.tier=desired();if(S.noGL&&S.tier!=='off')S.tier='lite';S.downgrades=0;}
 function stats(){return {preference:preference(),tier:quality(),backend:S.noGL?'canvas2d':S.renderer?'webgl':'waiting',calls:S.calls,points:S.points,triangles:S.triangles,frames:S.frames,width:S.width,height:S.height,dpr:S.dpr,event:!!S.burst,eventRaf:!!S.raf,downgrades:S.downgrades,reason:S.reason,theme:S.theme,interior:!!S.clip};}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true);});window.addEventListener('pagehide',()=>pause(true));
-const motion=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;if(motion?.addEventListener)motion.addEventListener('change',()=>pause(true));else motion?.addListener?.(()=>pause(true));
+if(motion?.addEventListener)motion.addEventListener('change',()=>pause(true));else motion?.addListener?.(()=>pause(true));
 window.XiantuMapFxV2868104={frame,event,pause,resetQuality,stats};
 })();

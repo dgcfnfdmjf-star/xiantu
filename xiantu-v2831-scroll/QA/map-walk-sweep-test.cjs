@@ -65,6 +65,8 @@ const result = fixture.run(`(() => {
 })()`);
 assert.deepEqual(Array.from(result.edge), [true, true, false, true, false, true, false]);
 const digest = createHash('sha256').update(JSON.stringify(result.trajectory)).digest('hex');
+// Full-precision coordinates of all five walkers at every time step on the original main.
+assert.equal(digest, '2fba54aa60c19b4c4b90cec62d59001ca3aad5e47ecf4eb4ac7a10ce1e7d502e');
 console.log('West, 480 steps at 30 Hz', JSON.stringify({monster: result.monster, npc: result.npc, trajectorySHA256: digest}));
 for (const [actor, {sweeps, distances}] of Object.entries({monster: result.monster, npc: result.npc})) {
   assert(sweeps > 100, `${actor} completed real walking steps`);

@@ -50,6 +50,10 @@ if(typeof window.startCombat==='function'){
 
 })();
 
+// MediaQueryList.matches stays live when the system preference changes.
+let aliveMotionV2893;
+try{aliveMotionV2893=window.matchMedia?.('(prefers-reduced-motion: reduce)');}catch(_){}
+
 // BEGIN SCENE25D_V2888
 'use strict';
 // V2888 · 2.5D map scenes. Pure canvas/CSS/inline SVG: no image files, no gameplay or save changes.
@@ -76,7 +80,7 @@ const S25_V2888={sprites:null,overlay:null,overlayKey:'',baked:new WeakSet(),fra
 // ------------------------------------------------------------------ switches ----
 let scene25dEnabledV2888=true;try{scene25dEnabledV2888=localStorage.getItem(SCENE25D_V2888.key)!=='off';}catch(_){}
 function scene25dOnV2888(){return scene25dEnabledV2888;}
-function scene25dCalmV2888(){try{return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}catch(_){return false;}}
+function scene25dCalmV2888(){return !!aliveMotionV2893?.matches;}
 function setScene25dV2888(on){
  on=!!on;scene25dEnabledV2888=on;s25StopMotionV2888();
  try{on?localStorage.removeItem(SCENE25D_V2888.key):localStorage.setItem(SCENE25D_V2888.key,'off');}catch(_){}
@@ -213,10 +217,10 @@ function s25OverlayV2888(vw,vh){
 }
 function s25ForegroundV2888(ctx,t,vw,vh){
  const ov=s25OverlayV2888(vw,vh);if(ov)ctx.drawImage(ov,0,0,vw,vh);
- const M=SCENE25D_V2888.mist,sp=s25SpritesV2888().mist,cam=FLAT_WORLD.camera,tt=scene25dCalmV2888()?0:t*.001,span=vw+520;
+ const M=SCENE25D_V2888.mist,sp=s25SpritesV2888().mist,cam=FLAT_WORLD.camera,calm=scene25dCalmV2888(),tt=calm?0:t*.001,span=vw+520;
  ctx.save();ctx.globalAlpha=M.alpha;
  for(let i=0;i<2;i++){const img=sp[i];if(!img)continue;
-  const x=((( -(scene25dCalmV2888()?0:cam.x)*M.parallax+tt*M.speed*(i?1.4:1)+i*span*.5)%span)+span)%span-260,y=vh*(i?.86:.74)-(scene25dCalmV2888()?0:cam.y)*.04%24;
+  const x=((( -(calm?0:cam.x)*M.parallax+tt*M.speed*(i?1.4:1)+i*span*.5)%span)+span)%span-260,y=vh*(i?.86:.74)-(calm?0:cam.y)*.04%24;
   ctx.drawImage(img,x,y,420,150);
  }
  ctx.restore();
@@ -1210,7 +1214,6 @@ let aliveSeedV2893=0x2893cafe;
 function aliveRandV2893(){aliveSeedV2893=(Math.imul(aliveSeedV2893,1664525)+1013904223)>>>0;return aliveSeedV2893/4294967296;}
 let aliveQualityV2893=null;
 try{const q=localStorage.getItem(MAP_ALIVE_V2893.quality.key);if(MAP_ALIVE_V2893.quality.order.includes(q))aliveQualityV2893=q;}catch(_){}
-const aliveMotionV2893=window.matchMedia?.('(prefers-reduced-motion: reduce)');
 aliveMotionV2893?.addEventListener?.('change',()=>resetMapAliveV2893());
 window.addEventListener('storage',e=>{if(e.key!==MAP_ALIVE_V2893.quality.key&&e.key!==null)return;aliveQualityV2893=MAP_ALIVE_V2893.quality.order.includes(e.newValue)?e.newValue:null;resetMapAliveV2893();syncMapAliveButtonV2893();});
 
@@ -2058,7 +2061,15 @@ function resolvePlayerMotionV2896(fromX,fromY,toX,toY,actorRadius=17){
  const skin=MAP_MOVEMENT_V2896.skin,colliders=FLAT_WORLD.colliders||[];
  let x=fromX,y=fromY,vx=toX-fromX,vy=toY-fromY;
  const valid=c=>Number.isFinite(c.x)&&Number.isFinite(c.y)&&Number.isFinite(c.radius)&&c.radius>=0;
- const overlaps=(px,py)=>colliders.some(c=>valid(c)&&Math.hypot(px-c.x,py-c.y)<c.radius+actorRadius-1e-5);
+ function overlaps(px,py){
+  for(const c of colliders){
+   if(!valid(c))continue;
+   const limit=c.radius+actorRadius-1e-5,dx=px-c.x,dy=py-c.y;
+   // An axis distance alone can exclude this circle. Keep the original radial test at the boundary.
+   if(Math.abs(dx)<limit&&Math.abs(dy)<limit&&Math.hypot(dx,dy)<limit)return true;
+  }
+  return false;
+ }
  // Recover an old/teleported overlap without carrying momentum across a map transition.
  if(overlaps(x,y)){
   const sceneSafe=(typeof wildSceneSafePointV286898==='function'&&wildSceneSafePointV286898(x,y,actorRadius))||(typeof sectSceneSafePointV286896==='function'&&sectSceneSafePointV286896(x,y,actorRadius));
@@ -2937,7 +2948,7 @@ if(typeof installBagViewV2905==='function')installBagViewV2905();
 // Optional atmosphere is outside the required 40-module boot sequence.
 const MAP_FX_HOST_V2868104={loading:null,failed:false,api:null,revision:0};
 function mapFxPreferenceV2868104(){try{const p=localStorage.getItem('xiantu_map_fx_v2868104');return ['off','low','high'].includes(p)?p:'auto';}catch(_){return 'auto';}}
-function mapFxReducedV2868104(){return typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;}
+function mapFxReducedV2868104(){return !!aliveMotionV2893?.matches;}
 function mapFxLoadV2868104(){
  const h=MAP_FX_HOST_V2868104;if(h.api)return Promise.resolve(h.api);if(h.failed)return Promise.resolve(null);if(h.loading)return h.loading;
  h.loading=new Promise(resolve=>{const s=document.createElement('script');let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);h.api=window.XiantuMapFxV2868104||null;h.failed=!h.api;resolve(h.api);};const timer=setTimeout(finish,10000);s.src='./xiantu-v2868104-map-fx.js?v='+encodeURIComponent(window.__xiantuBuildFilesV2814?.['xiantu-v28684-duel.js']||'28.68.116');s.onload=finish;s.onerror=finish;document.head.appendChild(s);});return h.loading;

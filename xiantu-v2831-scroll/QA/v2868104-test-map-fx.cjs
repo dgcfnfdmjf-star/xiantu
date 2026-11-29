@@ -1,6 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),a=require('node:assert/strict');
 const root=process.env.XIANTU_TEST_ROOT||path.resolve(__dirname,'..'),f=require('./v2858-dom-fixture.cjs')(root);
+const matchMedia=f.c.matchMedia,motion=matchMedia('(prefers-reduced-motion: reduce)');
+f.c.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?motion:matchMedia(query);
 for(const n of JSON.parse(fs.readFileSync(root+'/game-v2762.html','utf8').match(/var files=(\[[^;]+\]);/)[1]))f.load(n);
 f.run('startGame();tutorialState.active=false;closeWorldOverlay()');f.timers.clear();
 // No new mandatory boot module and no renderer download while effects are off.
@@ -34,5 +36,5 @@ f.run("showAlchemy();XiantuMapFxV2868104.event('pill',true,player,1000);fxTest.t
 f.run("XiantuMapFxV2868104.event('pill',true,player,1000);player={...player};fxTest.tickEvent(1100)");a.equal(f.run('XiantuMapFxV2868104.stats().event'),false);
 f.run("XiantuMapFxV2868104.event('pill',true,player,1000);gameState='combat';fxTest.tickEvent(1100)");a.equal(f.run('XiantuMapFxV2868104.stats().event'),false);
 f.run("gameState='alchemy';XiantuMapFxV2868104.event('pill',true,player,1000);document.hidden=true;fxTest.tickEvent(1100)");a.equal(f.run('XiantuMapFxV2868104.stats().event'),false);f.c.document.hidden=false;
-f.c.matchMedia=()=>({matches:true});a.equal(f.run('XiantuMapFxV2868104.stats().tier'),'off');f.run("XiantuMapFxV2868104.event('pill',true,player,1000)");a.equal(f.run('XiantuMapFxV2868104.stats().event'),false);
+motion.matches=true;a.equal(f.run('XiantuMapFxV2868104.stats().tier'),'off');f.run("XiantuMapFxV2868104.event('pill',true,player,1000)");a.equal(f.run('XiantuMapFxV2868104.stats().event'),false);
 console.log('PASS optional/off loading, raw-frame downgrade/no auto upgrade, pooled lightweight particle limits, module RNG/gameplay isolation, event TTL/owner/combat/visibility/reduced-motion cleanup');
