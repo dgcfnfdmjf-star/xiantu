@@ -25,13 +25,18 @@ if(typeof window.startCombat==='function'){
   function attach(duel){
    if(!duel||revision!==sceneRevision||player!==owner||currentEnemy!==foe||gameState!=='combat')return;
    const key=typeof scrollMonsterKeyV2853==='function'?scrollMonsterKeyV2853(foe.name):null;
-   scene=duel.create(document.getElementById('combatArena'),()=>({
-    ...duel.readCombatElements(foe,owner),targetToken:foe,
-    active:player===owner&&currentEnemy===foe&&(gameState==='combat'||gameState==='combat-ending'),
-    compact:!!document.getElementById('battleVitalsV286816'),pet:owner.activePet,
-    playerName:owner.name,enemyName:foe.name,playerHp:owner.hp,playerMax:getMaxHp(),enemyHp:foe.hp,enemyMax:foe.maxHp,
-    burnTurns:foe.burnTurns,burnDamage:foe.burnStacks,burnHealBlock:!!foe._burnHealBlockV286818
-   }),key);
+   scene=duel.create(document.getElementById('combatArena'),()=>{
+    const compact=!!document.getElementById('battleVitalsV286816');
+    return {
+     ...duel.readCombatElements(foe,owner),targetToken:foe,
+     active:player===owner&&currentEnemy===foe&&(gameState==='combat'||gameState==='combat-ending'),
+     compact,pet:owner.activePet,
+     // Only the fallback canvas HUD draws the player's maximum HP.
+     playerMax:compact?undefined:getMaxHp(),
+     playerName:owner.name,enemyName:foe.name,playerHp:owner.hp,enemyHp:foe.hp,enemyMax:foe.maxHp,
+     burnTurns:foe.burnTurns,burnDamage:foe.burnStacks,burnHealBlock:!!foe._burnHealBlockV286818
+    };
+   },key);
   }
   document.getElementById('inkFxNameV2854').textContent='术法招式';
   loadBattlePresentationV2868124(attach);
