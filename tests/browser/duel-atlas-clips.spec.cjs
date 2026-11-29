@@ -3,6 +3,13 @@ const {test, expect} = require('@playwright/test');
 
 test('monster atlas clips match the immediate path at every row and pose', async ({page}) => {
   await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+  // Optional frozen file for a direct comparison across Git revisions.
+  const referenceFile = process.env.XIANTU_ATLAS_REFERENCE;
+  let servedReferenceFile = false;
+  if (referenceFile) await page.route('**/xiantu-v2868124-duel-scene.js?reference', route => {
+    servedReferenceFile = true;
+    return route.fulfill({path: referenceFile, contentType: 'application/javascript'});
+  });
   await page.goto('/game-v2762.html');
   await page.setContent('<!doctype html><body></body>');
   const result = await page.evaluate(async () => {
@@ -21,7 +28,7 @@ test('monster atlas clips match the immediate path at every row and pose', async
       w.requestAnimationFrame = fn => { callback = fn; return 1; };
       w.cancelAnimationFrame = () => { callback = null; };
       const script = doc.createElement('script');
-      script.src = new URL('xiantu-v2868124-duel-scene.js', location.href);
+      script.src = new URL('xiantu-v2868124-duel-scene.js' + (nativePaths ? '' : '?reference'), location.href);
       await new Promise((resolve, reject) => {
         script.onload = resolve; script.onerror = reject; doc.head.append(script);
       });
@@ -79,7 +86,8 @@ test('monster atlas clips match the immediate path at every row and pose', async
     }
     return totals;
   });
-  console.log('duel atlas clip comparison', JSON.stringify(result));
+  console.log('duel atlas clip comparison', JSON.stringify({...result, servedReferenceFile}));
+  expect(servedReferenceFile).toBe(Boolean(referenceFile));
   expect(result.species).toBe(22);
   expect(result.differing).toBe(0);
   expect(result.warmPathLines).toBe(0);
