@@ -25,6 +25,26 @@ for(let i=0;i<500;i++){const colliders=Array.from({length:8},()=>({x:150+rng()*3
 // Rebuilding/changing maps never compounds the chosen speed and never scales interaction radii.
 fresh();run("applyWorldMapLayout('south',true)");const pois=run('JSON.stringify(FLAT_WORLD.pois)'),col=run('JSON.stringify(FLAT_WORLD.colliders)');run('toggleSwordFlightV2870();toggleSwordFlightV2870()');a.equal(run('JSON.stringify(FLAT_WORLD.pois)'),pois);a.equal(run('JSON.stringify(FLAT_WORLD.colliders)'),col);
 
+// Check ordinary idle and walking sweeps in the village against the real map footprint.
+const villageSweep = J(`(() => {
+  const start = {x: 783, y: 1015};
+  const distance = Math.hypot;
+  let calls = 0;
+  Math.hypot = (...args) => { calls++; return distance(...args); };
+  try {
+    let point = start;
+    for (let i = 0; i < 120; i++) {
+      const step = i < 60 ? 0 : (i % 2 ? -2 : 2);
+      point = resolvePlayerMotionV2896(point.x, point.y, point.x + step, point.y, 17);
+      if (point.x !== start.x + (i >= 60 && i % 2 === 0 ? 2 : 0) || point.y !== start.y) throw Error('village path changed');
+    }
+    return {sweeps: 120, colliders: FLAT_WORLD.colliders.length, exactDistances: calls};
+  } finally { Math.hypot = distance; }
+})()`);
+console.log('Player village sweep', JSON.stringify(villageSweep));
+a(villageSweep.colliders > 10);
+a(villageSweep.exactDistances < villageSweep.sweeps, 'distant village obstacles need no exact overlap distance');
+
 for(const n of [30,60,120]){fresh();run(`FLAT_WORLD.keys={joystick:{x:.3,y:.4}};for(let i=0;i<${n};i++)updateFlatWorld(1/${n})`);a(Math.abs(run('travel')-125)<1e-7);a(Math.abs(run('FLAT_WORLD.player.x')-575)<1e-7);a(Math.abs(run('FLAT_WORLD.player.y')-600)<1e-7);}
 fresh();run('FLAT_WORLD.keys={joystick:{x:3,y:4}};updateFlatWorld(.04)');a(Math.abs(run('travel')-10)<1e-7,'clamp malformed vector speed');
 run('resetWorldMovementV28686()');a.equal(run('FLAT_WORLD.keys.joystick'),undefined);
