@@ -153,14 +153,20 @@ function create(host,read,enemyKey='wolf'){
  function poly(c,pts,fill,stroke){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.stroke();}}
  function ellipse(c,x,y,rx,ry,fill){c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fillStyle=fill;c.fill();}
  function line(c,points,color,width=2){c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.lineJoin='round';c.stroke();}
- function backdrop(){
-  b.fillStyle='#c1b99b';b.fillRect(0,0,W,H);
-  if(landscapeReady){b.drawImage(landscape,0,0,W,H);paintedLandscape=true;}
+ function drawBackdropWash(){
   const shade=b.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#102c38dc');shade.addColorStop(.25,'#19342e18');shade.addColorStop(1,'#233e3555');b.fillStyle=shade;b.fillRect(0,0,W,H);
+ }
+ function drawArenaFloor(){
   ellipse(b,367,300,220,75,'#b6a47745');
   b.strokeStyle='#7c755735';b.lineWidth=1;b.beginPath();b.ellipse(367,300,212,70,0,0,Math.PI*2);b.stroke();
  }
 
+ function backdrop(){
+  b.fillStyle='#c1b99b';b.fillRect(0,0,W,H);
+  if(landscapeReady){b.drawImage(landscape,0,0,W,H);paintedLandscape=true;}
+  drawBackdropWash();
+  drawArenaFloor();
+ }
  backdrop();
  function illustratedActor(c,x,y,t,pose,fall,row){
   if(!artReady)return;
@@ -243,21 +249,42 @@ function create(host,read,enemyKey='wolf'){
   for(const h of thunderFloats.filter(h=>elapsed>=h.when))emitHit(h,null);
   thunderFloats=thunderFloats.filter(h=>elapsed<h.when);
   ctx.save();
+  applyImpactShake(fxSettings.light);
+  const motion=actorMotion();
+  const effects=collectEffects(data,motion,fxSettings);
+  // Share the destination: translucent and additive strokes blend against the layers below.
+  drawGroundEffects(effects);
+  petActor(data,motion.t);
+  drawFighters(data,motion,effects);
+  drawSkillEffects(motion,effects);
+  drawImpacts(motion);
+  drawDamageNumbers();
+  ctx.restore();
+  if(!data.compact)drawHud(data);
+  const nextLabel=`${data.playerName||"剑修"}气血${Math.ceil(data.playerHp)}，${data.enemyName||"野狼"}气血${Math.ceil(data.enemyHp)}`;if(label!==nextLabel){label=nextLabel;canvas.setAttribute("aria-label",label);}
+  raf=requestAnimationFrame(draw);
+ }
+ function ease(v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);}
+ function applyImpactShake(light){
   const heavyHit=[...hits].reverse().find(h=>h.crit&&elapsed-h.at<120);
-  if(heavyHit&&!reduced&&!fxSettings.light){const age=elapsed-heavyHit.at,amp=4*(1-age/120);ctx.translate(Math.sin(age*.17)*amp,Math.cos(age*.13)*amp*.55);}
+  if(heavyHit&&!reduced&&!light){const age=elapsed-heavyHit.at,amp=4*(1-age/120);ctx.translate(Math.sin(age*.17)*amp,Math.cos(age*.13)*amp*.55);}
+ }
+ function actorMotion(){
   const t=elapsed/1000,actionAge=attack?elapsed-attack.at:0;
   // Hold only the illustrated pose briefly on an acknowledged impact. Neither the
   // presentation clock nor combat timers are paused; hit numbers remain on time.
   const hold=attack?.holdAt!=null&&!reduced?Math.min(attack.holdMs||42,Math.max(0,actionAge-attack.holdAt)):0;
   const age=attack?(actionAge-hold)/620:0;
   const cast=attack&&attack.element!=='sword';
-  const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);};
   const contact=attack?contactTime(attack)/620:.25,recover=Math.min(.72,contact+.15);
   const travel=age<.12?-8*ease(age/.12):age<contact?-8+143*ease((age-.12)/(contact-.12)):135*(1-ease((age-recover)/(1-recover)));
   const motionScale={heavy:.5,slither:.65,scuttle:.75,human:.8,pounce:1,hop:1,fly:1,float:.55}[profile.motion];
   const move=attack&&!cast&&!reduced?travel*(attack.side==='enemy'?motionScale:1):0;
   const pose=attack?(age<.16?1:age<.58?2:age<.8?1:0):0;
   const px=242+(attack?.side==='player'?move:0),ex=493-(attack?.side==='enemy'?move:0);
+  return {t,age,cast,pose,px,ex};
+ }
+ function collectEffects(data,{px,ex},fxSettings){
   const ink=window.InkSkillFxV2854,fxJobs=[];
   tails=tails.filter(a=>elapsed-a.at<(ink?.authoredDuration?.(a.name)||900));
   if(ink?.draw&&ink?.profile){
@@ -286,9 +313,52 @@ function create(host,read,enemyKey='wolf'){
    a.thunderGround??={x:493,y:enemyFoot};
    return {profile:ink.profile(name),from:{x:px+8,y:205},to:{x:ex,y:enemyFoot-profile.height*(profile.motion==='human'?.58:.43)},fromGround:{x:px,y:305},toGround:a.thunderGround,width:W,clipBottom:355,scale:1.05,light:fxSettings.light,reduced,arriveAt:contactTime(a)};
   })||[];
+  return {ink,fxJobs,thunderJobs,light:fxSettings.light};
+ }
+ function drawGroundEffects({ink,fxJobs}){
   for(const {action:a,job} of fxJobs)ink.drawGround?.(ctx,job,elapsed-a.at);
-  petActor(data,t);
-  const iceRecords=ice?.collect()||[],swordRecords=sword?.collect()||[];
+ }
+ function drawActorStatuses(side,x,foot,data,{ink,fxJobs,light},{iceRecords,swordRecords}){
+  if(side==='player'&&ink?.swordFinale)for(const r of swordRecords)ink.swordFinale.drawStatus(ctx,r,{x,y:foot},{scale:1.05,reduced,light,width:W,clipBottom:355});
+  if(ink?.iceFinale)for(const r of iceRecords){
+   if((r.kind==='guard'?'player':'enemy')!==side)continue;
+   ink.iceFinale.drawStatus(ctx,r,{x,y:r.kind==='seal'?Math.max(155,foot-profile.height-8):foot},{scale:1.05,reduced,width:W,clipBottom:355});
+  }
+  if(ink?.fireFinale){
+   if(side==='enemy'&&ink.fireFinale.bindActive({...data,bindConfirmed:!!bindSource})){
+    const action=bindSource.action;
+    if(action?.impactAt!=null){const alpha=Math.max(0,Math.min(1,(elapsed-action.at-action.impactAt-140)/40));
+     ink.fireFinale.drawStatus(ctx,'bind',x,foot-profile.height*(profile.motion==='human'?.58:.43),elapsed,reduced,1.05,alpha);
+    }
+   }
+   if(side==='player'){
+    if(ink.fireFinale.guardActive(data)){
+     const alpha=guardIntro?Math.max(0,Math.min(1,(elapsed-guardIntro.at-contactTime(guardIntro)-620)/80)):1;
+     ink.fireFinale.drawStatus(ctx,'guard',x,foot,elapsed,reduced,1.05,alpha,Math.max(0,1-(elapsed-guardPulseAt)/220));
+    }else if(elapsed-guardBreakAt<180&&data.playerHp>0&&data.enemyHp>0){
+     ink.fireFinale.drawStatus(ctx,'break',x,foot,elapsed-guardBreakAt,reduced,1.05,1-(elapsed-guardBreakAt)/180);
+    }
+   }
+  }
+  if(side==='enemy'&&data.enemyHp>0&&data.burnTurns>0&&data.burnDamage>0){
+   // One owner: short authored fire art first, then the live burn's status mark.
+   const heartImpact=fxJobs.some(({action,job})=>{
+    if(action.side!=='player')return false;
+    if(action.impactAt==null)return ['红莲业火','燎原火域'].includes(action.name);
+    if(action===domainSource?.action&&!data.burnHealBlock&&ink?.fireBatch3?.ready?.('燎原火域')&&elapsed-action.at>=action.impactAt+560)return false;
+    if(job.profile.kind==='heart'&&elapsed-action.at-action.impactAt<540)return true;
+    return ink?.fireBatch?.ready?.(job.profile.name)&&ink.fireBatch.sample(job,elapsed-action.at).some(p=>['telegraph','impact','body','residue','detonation'].includes(p.layer));
+   });
+   if(!heartImpact){
+    const lotus=ink?.fireBatch2?.statusActive?.(data)&&ink.fireBatch2.drawStatus(ctx,x,foot,elapsed,reduced,1.05);
+    const ground=domainSource?.action.anchors?.toGround;
+    const domain=!lotus&&ground&&ink?.fireBatch3?.statusActive?.({...data,domainConfirmed:!!domainSource})&&ink.fireBatch3.drawStatus(ctx,ground.x,ground.y,elapsed,reduced,1.05,Math.min(1,Math.max(0,(elapsed-domainSource.action.at-domainSource.action.impactAt-560)/60)));
+    if(!lotus&&!domain)ink?.heart?.drawStatus?.(ctx,x,foot-profile.height*(profile.motion==='human'?.58:.43),elapsed,Math.max(0,1-(elapsed-burnPulseAt)/260),reduced);
+   }
+  }
+ }
+ function drawFighters(data,{t,age,cast,pose,px,ex},effects){
+  const statuses={iceRecords:ice?.collect()||[],swordRecords:sword?.collect()||[]};
   const actors=[{side:'player',x:px,y:305},{side:'enemy',x:ex,y:profile.key==='wolf'?278:profile.height>200?315:/fly|float/.test(profile.motion)?306:292}].sort((a,b)=>a.y-b.y);
   for(const a of actors){
    const attacking=attack?.side===a.side,hit=[...hits].reverse().find(h=>h.side===a.side&&elapsed-h.at<250);
@@ -311,50 +381,16 @@ function create(host,read,enemyKey='wolf'){
    if(a.side==='player')illustratedActor(ctx,a.x-recoil,a.y,t,attacking?(cast?(age<.58?1:0):pose):0,data.playerHp<=0&&!awaitingHit,0);
    else monsterActor(ctx,a.x+recoil,a.y-lift,t,attacking?pose:0,data.enemyHp<=0&&!awaitingHit);
    ctx.restore();
-   if(!fallen&&a.side==='player'&&ink?.swordFinale)for(const r of swordRecords)ink.swordFinale.drawStatus(ctx,r,{x:a.x-recoil,y:a.y},{scale:1.05,reduced,light:fxSettings.light,width:W,clipBottom:355});
-   if(!fallen&&ink?.iceFinale)for(const r of iceRecords){
-    if((r.kind==='guard'?'player':'enemy')!==a.side)continue;
-    const x=a.x+(a.side==='player'?-recoil:recoil),foot=a.y-lift;
-    ink.iceFinale.drawStatus(ctx,r,{x,y:r.kind==='seal'?Math.max(155,foot-profile.height-8):foot},{scale:1.05,reduced,width:W,clipBottom:355});
-   }
-   if(!fallen&&ink?.fireFinale){
-    if(a.side==='enemy'&&ink.fireFinale.bindActive({...data,bindConfirmed:!!bindSource})){
-     const action=bindSource.action;
-     if(action?.impactAt!=null){const alpha=Math.max(0,Math.min(1,(elapsed-action.at-action.impactAt-140)/40));
-      ink.fireFinale.drawStatus(ctx,'bind',a.x+recoil,a.y-lift-profile.height*(profile.motion==='human'?.58:.43),elapsed,reduced,1.05,alpha);
-     }
-    }
-    if(a.side==='player'){
-     if(ink.fireFinale.guardActive(data)){
-      const alpha=guardIntro?Math.max(0,Math.min(1,(elapsed-guardIntro.at-contactTime(guardIntro)-620)/80)):1;
-      ink.fireFinale.drawStatus(ctx,'guard',a.x-recoil,a.y,elapsed,reduced,1.05,alpha,Math.max(0,1-(elapsed-guardPulseAt)/220));
-     }else if(elapsed-guardBreakAt<180&&data.playerHp>0&&data.enemyHp>0){
-      ink.fireFinale.drawStatus(ctx,'break',a.x-recoil,a.y,elapsed-guardBreakAt,reduced,1.05,1-(elapsed-guardBreakAt)/180);
-     }
-    }
-   }
-   if(a.side==='enemy'&&!fallen&&data.enemyHp>0&&data.burnTurns>0&&data.burnDamage>0){
-    // One owner: short authored fire art first, then the live burn's status mark.
-    const heartImpact=fxJobs.some(({action,job})=>{
-     if(action.side!=='player')return false;
-     if(action.impactAt==null)return ['红莲业火','燎原火域'].includes(action.name);
-     if(action===domainSource?.action&&!data.burnHealBlock&&ink?.fireBatch3?.ready?.('燎原火域')&&elapsed-action.at>=action.impactAt+560)return false;
-     if(job.profile.kind==='heart'&&elapsed-action.at-action.impactAt<540)return true;
-     return ink?.fireBatch?.ready?.(job.profile.name)&&ink.fireBatch.sample(job,elapsed-action.at).some(p=>['telegraph','impact','body','residue','detonation'].includes(p.layer));
-    });
-    if(!heartImpact){
-     const lotus=ink?.fireBatch2?.statusActive?.(data)&&ink.fireBatch2.drawStatus(ctx,a.x+recoil,a.y-lift,elapsed,reduced,1.05);
-     const ground=domainSource?.action.anchors?.toGround;
-     const domain=!lotus&&ground&&ink?.fireBatch3?.statusActive?.({...data,domainConfirmed:!!domainSource})&&ink.fireBatch3.drawStatus(ctx,ground.x,ground.y,elapsed,reduced,1.05,Math.min(1,Math.max(0,(elapsed-domainSource.action.at-domainSource.action.impactAt-560)/60)));
-     if(!lotus&&!domain)ink?.heart?.drawStatus?.(ctx,a.x+recoil,a.y-lift-profile.height*(profile.motion==='human'?.58:.43),elapsed,Math.max(0,1-(elapsed-burnPulseAt)/260),reduced);
-    }
-   }
-   if(fallen&&!reduced&&!fxSettings.light&&dissolve<1){
+   // Attached art belongs at this fighter's depth, before the next fighter's shadow.
+   if(!fallen)drawActorStatuses(a.side,a.x+(a.side==='player'?-recoil:recoil),a.y-lift,data,effects,statuses);
+   if(fallen&&!reduced&&!effects.light&&dissolve<1){
     ctx.save();ctx.globalAlpha=(1-dissolve)*.65;
     for(let i=0;i<9;i++)ellipse(ctx,a.x+Math.sin(i*2.4)*35*(.4+dissolve),a.y-10-dissolve*100-i*5,2+i%3,3,'#d4e4c5');
     ctx.restore();
    }
   }
+ }
+ function drawSkillEffects({age,cast,px,ex},{ink,fxJobs,thunderJobs}){
   if(ink?.draw&&ink?.profile){
    for(const {action:a,job} of fxJobs)ink.draw(ctx,job,elapsed-a.at);
    for(const {job,age} of thunderJobs)ink.thunderBatch3.drawState(ctx,job,age);
@@ -373,24 +409,35 @@ function create(host,read,enemyKey='wolf'){
     ctx.beginPath();ctx.ellipse((from+to)/2,237,55+k*30,30,.3,Math.PI*1.15,Math.PI*2.1);ctx.stroke();ctx.globalAlpha=1;
    }
   }
-  hits=hits.filter(h=>elapsed-h.at<260);floats=floats.filter(f=>elapsed-f.at<850);
+ }
+ function drawImpacts({px,ex}){
+  hits=hits.filter(h=>elapsed-h.at<260);
   for(const h of hits){
    const fade=1-(elapsed-h.at)/260,x=h.side==='player'?px:ex;
    ctx.globalAlpha=fade;ctx.strokeStyle=h.crit?'#ffda84':h.color||'#edf3cf';ctx.lineWidth=h.crit?3:2;
    if(!reduced)for(let i=0;i<5;i++){const angle=i*Math.PI*2/5,r=8+(1-fade)*22;line(ctx,[[x+Math.cos(angle)*r,227+Math.sin(angle)*r],[x+Math.cos(angle)*(r+9),227+Math.sin(angle)*(r+9)]],ctx.strokeStyle,ctx.lineWidth);}
    ctx.globalAlpha=1;
   }
+ }
+ function drawDamageNumbers(){
+  floats=floats.filter(f=>elapsed-f.at<850);
   for(const f of floats){
    ctx.globalAlpha=Math.min(1,(850-(elapsed-f.at))/250);ctx.fillStyle=f.heal?'#b6f0a3':f.crit?'#ffcc65':'#fff0d4';ctx.font=`bold ${f.crit?30:26}px serif`;ctx.textAlign='center';
    ctx.strokeStyle='#23352de0';ctx.lineWidth=3;ctx.strokeText(f.text,(f.side==='player'?242:493)+f.lane*24,179-f.lane*22-(reduced?0:(elapsed-f.at)/30));
    ctx.fillText(f.text,(f.side==='player'?242:493)+f.lane*24,179-f.lane*22-(reduced?0:(elapsed-f.at)/30));ctx.globalAlpha=1;
   }
-  ctx.restore();
-  const hud=(x,name,hp,max,color)=>{ctx.textAlign='left';ctx.font='bold 21px serif';ctx.fillStyle='#edf0d8';ctx.fillText(name,x,35);ctx.fillStyle='#152c2ccf';ctx.fillRect(x,46,180,7);ctx.fillStyle=color;ctx.fillRect(x,46,180*Math.max(0,Math.min(1,hp/Math.max(1,max))),7);ctx.font='17px sans-serif';ctx.fillStyle='#d4dfca';ctx.fillText(`${Math.max(0,Math.ceil(hp))} / ${Math.ceil(max)}`,x,70);};
-  if(!data.compact){hud(30,data.playerName||'青云剑修',data.playerHp,data.playerMax,'#a5cc9f');hud(510,data.enemyName||'苍山野狼',data.enemyHp,data.enemyMax,'#dba176');}
-  if(!data.compact){ctx.fillStyle='#17352cce';ctx.fillRect(190,375,340,30);ctx.fillStyle='#e8ecd4';ctx.textAlign='center';ctx.font='17px sans-serif';ctx.fillText(attack?(attack.name||({heal:'回春 · 灵气归元',thunder:'引雷 · 凝神施法'}[attack.element])||(attack.side==='enemy'?profile.name+' · '+profile.action:'剑修 · 踏步出剑')):'青云试剑坪 · 水墨剑影',360,397);}
-  const nextLabel=`${data.playerName||"剑修"}气血${Math.ceil(data.playerHp)}，${data.enemyName||"野狼"}气血${Math.ceil(data.enemyHp)}`;if(label!==nextLabel){label=nextLabel;canvas.setAttribute("aria-label",label);}
-  raf=requestAnimationFrame(draw);
+ }
+ function drawHealthBar(x,name,hp,max,color){
+  ctx.textAlign='left';ctx.font='bold 21px serif';ctx.fillStyle='#edf0d8';ctx.fillText(name,x,35);
+  ctx.fillStyle='#152c2ccf';ctx.fillRect(x,46,180,7);
+  ctx.fillStyle=color;ctx.fillRect(x,46,180*Math.max(0,Math.min(1,hp/Math.max(1,max))),7);
+  ctx.font='17px sans-serif';ctx.fillStyle='#d4dfca';
+  ctx.fillText(`${Math.max(0,Math.ceil(hp))} / ${Math.ceil(max)}`,x,70);
+ }
+ function drawHud(data){
+  drawHealthBar(30,data.playerName||'青云剑修',data.playerHp,data.playerMax,'#a5cc9f');
+  drawHealthBar(510,data.enemyName||'苍山野狼',data.enemyHp,data.enemyMax,'#dba176');
+  ctx.fillStyle='#17352cce';ctx.fillRect(190,375,340,30);ctx.fillStyle='#e8ecd4';ctx.textAlign='center';ctx.font='17px sans-serif';ctx.fillText(attack?(attack.name||({heal:'回春 · 灵气归元',thunder:'引雷 · 凝神施法'}[attack.element])||(attack.side==='enemy'?profile.name+' · '+profile.action:'剑修 · 踏步出剑')):'青云试剑坪 · 水墨剑影',360,397);
  }
  function wake(){if(!dead&&!document.hidden&&!raf){framePhase=last=performance.now();raf=requestAnimationFrame(draw);}}
  function visibility(){if(document.hidden){

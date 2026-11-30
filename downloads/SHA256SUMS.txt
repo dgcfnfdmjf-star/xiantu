@@ -1,2 +1,2 @@
 c5c95c26f71aa9e82104698b8423c20caefc51e00d3f3e13df8b32f3f3ad7a6a  xiantu-jev-cloud-function.zip
-5c052356e5afb04a1f17960b747827ed0f19d55984dab1fea7c5d5e9df48f8b1  xiantu-v2831-scroll.zip
+53f3c7348fd79ea3987ecacfdaeb2778d1d92e74d0eb9a48712a4caabe6541ce  xiantu-v2831-scroll.zip
