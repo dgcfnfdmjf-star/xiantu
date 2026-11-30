@@ -1,0 +1,28 @@
+name: Prepare verified illustrated duel archive
+on:
+  push:
+    branches: [codex/duel-filter-layers]
+    paths: [.github/workflows/prepare-duel-filter-archive.yml]
+permissions:
+  contents: write
+jobs:
+  verify-archive:
+    if: github.repository == 'dgcfnfdmjf-star/xiantu' && github.ref == 'refs/heads/codex/duel-filter-layers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Rebuild and verify the branch tree against the tested checkout
+        run: |
+          git rm -- .github/workflows/prepare-duel-filter-archive.yml
+          python3 scripts/checksums.py --write
+          python3 scripts/package-game.py
+          echo '53f3c7348fd79ea3987ecacfdaeb2778d1d92e74d0eb9a48712a4caabe6541ce  dist/xiantu-v2868.124-game-folder.zip' | sha256sum --check
+          cp dist/xiantu-v2868.124-game-folder.zip downloads/xiantu-v2831-scroll.zip
+          (cd downloads && sha256sum xiantu-jev-cloud-function.zip xiantu-v2831-scroll.zip > SHA256SUMS.txt)
+          python3 scripts/checksums.py --write
+          python3 scripts/checksums.py
+          git add -- checksums.sha256 handoff-checksums.sha256 xiantu-v2831-scroll/checksums.sha256 downloads/SHA256SUMS.txt downloads/xiantu-v2831-scroll.zip
+          test "$(git write-tree)" = c1df4456ac576c597b808d6178a5e13c7b82283a
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Sync the verified game archive and checksums'
+          git push origin HEAD:refs/heads/codex/duel-filter-layers
