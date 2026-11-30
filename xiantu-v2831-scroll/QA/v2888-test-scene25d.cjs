@@ -10,6 +10,8 @@ const fs=require('node:fs'),path=require('node:path'),a=require('node:assert/str
 const root=process.env.XIANTU_TEST_ROOT||path.resolve(__dirname,'..'),fixture=require('./v2858-dom-fixture.cjs');
 const html=fs.readFileSync(root+'/game-v2762.html','utf8'),files=JSON.parse(html.match(/var files=(\[[^;]+\]);/)[1]);
 const f=fixture(root);f.c.console.log=()=>{};f.c.console.warn=(...x)=>f.errors.push(['warn',...x]);
+const matchMedia=f.c.matchMedia,motion=matchMedia('(prefers-reduced-motion: reduce)');
+f.c.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?motion:matchMedia(query);
 for(const file of files)f.load(file);
 
 // ---------------------------------------------------------------- loading ----
@@ -73,10 +75,10 @@ on();
 }
 // reduced motion freezes drifting clouds (camera parallax still works)
 {
-  f.c.matchMedia=q=>({matches:/reduce/.test(q),addEventListener(){}});
+  motion.matches=true;
   const pos=t=>{const r=rec();f.c.__ctx=r.ctx;f.run(`s25CloudShadowsV2888(__ctx,${t},-1e9,1e9,-1e9,1e9)`);return JSON.stringify(r.calls.filter(c=>c[0]==='drawImage').map(c=>c.slice(2)));};
   a.equal(pos(0),pos(500000),'calm: clouds do not move');
-  f.c.matchMedia=()=>({matches:false,addEventListener(){}});a.notEqual(pos(0),pos(500000),'normal: clouds drift');
+  motion.matches=false;a.notEqual(pos(0),pos(500000),'normal: clouds drift');
 }
 // every region draws without errors, on and off
 {
