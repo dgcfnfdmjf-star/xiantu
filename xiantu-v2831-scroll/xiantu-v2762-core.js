@@ -14455,6 +14455,13 @@ function villageEnhanceV286897(){
         target:{x:poi.x,y:poi.y},probe:{x:poi.x,y:poi.y},seed:profile.seed,pause:0,walking:false,phase:0,dir:0,stepping:false,renderMoving:false};
       s.pause=2+mapNpcWalkRandomV1(s)*4;
     }
+    // The whole segment is on one side of the obstacle's bounding square. Equality
+    // and nearby obstacles still use the original exact swept-distance test.
+    function outsideWalkSweepV1(from,to,obstacle,radius){
+      const {x,y}=obstacle;
+      return x+radius<from.x&&x+radius<to.x || x-radius>from.x&&x-radius>to.x ||
+             y+radius<from.y&&y+radius<to.y || y-radius>from.y&&y-radius>to.y;
+    }
     function mapNpcWalkClearV1(s,x,y){
       const dx=x-s.homeX,dy=y-s.homeY,b=s.profile.bounds;
       if(x<30||y<30||x>FLAT_WORLD.width-30||y>FLAT_WORLD.height-30||
@@ -14462,8 +14469,14 @@ function villageEnhanceV286897(){
         (s.profile.bankSlope&&dx<dy*s.profile.bankSlope))return false;
       const to=s.probe;to.x=x;to.y=y;
       // Sweep the entire step/route, so narrow obstacles cannot be skipped between frames.
-      for(const c of FLAT_WORLD.colliders)if(worldDistanceSegmentV2827(c.x,c.y,s.poi,to)<c.radius+16)return false;
-      for(const p of FLAT_WORLD.pois)if(p!==s.poi&&worldDistanceSegmentV2827(p.x,p.y,s.poi,to)<(p.r||0)+28)return false;
+      for(const c of FLAT_WORLD.colliders){
+        const limit=c.radius+16;
+        if(!outsideWalkSweepV1(s.poi,to,c,limit)&&worldDistanceSegmentV2827(c.x,c.y,s.poi,to)<limit)return false;
+      }
+      for(const p of FLAT_WORLD.pois){
+        const limit=(p.r||0)+28;
+        if(p!==s.poi&&!outsideWalkSweepV1(s.poi,to,p,limit)&&worldDistanceSegmentV2827(p.x,p.y,s.poi,to)<limit)return false;
+      }
       return true;
     }
     function updateMapNpcWalkV1(dt){

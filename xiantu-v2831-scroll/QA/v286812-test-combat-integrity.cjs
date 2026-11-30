@@ -57,3 +57,33 @@ f.run('probe.reset();probe.act("player","sword");probe.hit("enemy",42);probe.act
 tick(1420);a(!text.includes('−42'));a(!text.includes('−9'));tick(1620);a(text.includes('−42'));a(!text.includes('−9'));tick(2120);a(text.includes('−9'),'queued counterattack owns its hit');
 f.run('probe.reset();probe.act("player");probe.hit("enemy",77);probe.reset()');tick(2200);a(!text.includes('−77'));f.run('probe.destroy()');
 console.log('PASS contact-gated projectile/lunge/counterattack feedback and pending-hit cleanup');
+
+// Exercise the installed battle's data reader and both HUDs with live state.
+fresh();
+let duelFrame, duelCanvas;
+f.c.requestAnimationFrame = cb => { if (cb.name === 'draw') duelFrame = cb; return 1; };
+const createScene = f.c.XiantuDuel25D.create;
+f.c.XiantuDuel25D.create = (...args) => {
+  const scene = createScene(...args);
+  duelCanvas = scene.canvas;
+  return scene;
+};
+f.run('startCombat({...ENEMIES[0],name:"野狼",_realmLevel:0,_realmPhase:0})');
+a(duelFrame && duelCanvas);
+const displayed = [];
+duelCanvas.getContext('2d').fillText = line => displayed.push(line);
+const vitals = f.c.document.getElementById('battleVitalsV286816');
+a(vitals, 'combat mounted the compact vitals');
+f.run('var countDuelMaxHp = 0, liveMaxHp = getMaxHp; getMaxHp = () => { countDuelMaxHp++; return liveMaxHp(); }');
+for (let i = 1; i <= 30; i++) duelFrame(1000 + 67 * i);
+const compactReads = f.run('countDuelMaxHp');
+a(!displayed.some(line => /^\d+ \/ \d+$/.test(line)));
+vitals.remove();
+for (let i = 1; i <= 2; i++) {
+  const expected = f.run('player.maxHp += 30; player.hp += 1; player.hp + " / " + liveMaxHp()');
+  displayed.length = 0;
+  duelFrame(3100 + 67 * i);
+  a(displayed.includes(expected), 'fallback HUD shows the current HP and maximum');
+}
+console.log('Duel compact HUD', JSON.stringify({paints:30, maxHpReads:compactReads, fallbackUpdates:2}));
+a.equal(compactReads, 0, 'compact display should let the DOM vitals own the HP calculation');

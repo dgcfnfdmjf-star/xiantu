@@ -134,18 +134,24 @@ function monsterWalkStepClearV1(m,s,minX,maxX,minY,maxY){
  if(m.x<minX||m.x>maxX||m.y<minY||m.y>maxY||Math.hypot(m.x-s.homeX,m.y-s.homeY)>s.profile.range)return false;
  const radius=m.radius||18;
  for(const c of FLAT_WORLD.colliders){
-  const limit=(c.radius||0)+radius,old=Math.hypot(s.from.x-c.x,s.from.y-c.y);
+  const limit=(c.radius||0)+radius;
+  if(outsideWalkSweepV1(s.from,m,c,limit))continue;
+  const old=Math.hypot(s.from.x-c.x,s.from.y-c.y);
   // A newly decoded scene may enclose the old position; permit only monotonic escape.
   const leaving=old<limit&&(s.from.x-c.x)*(m.x-s.from.x)+(s.from.y-c.y)*(m.y-s.from.y)>0;
   if(worldDistanceSegmentV2827(c.x,c.y,s.from,m)<(leaving?old:limit)-1e-6)return false;
  }
  for(const p of FLAT_WORLD.pois){
-  const old=Math.hypot(s.from.x-p.x,s.from.y-p.y),limit=p.r+78;
+  const limit=p.r+78;
+  if(outsideWalkSweepV1(s.from,m,p,limit))continue;
+  const old=Math.hypot(s.from.x-p.x,s.from.y-p.y);
   if(worldDistanceSegmentV2827(p.x,p.y,s.from,m)<Math.min(old,limit)-1e-6)return false;
  }
  for(const z of getWorldMapConfig(m.regionId||currentRegion).safeZones||[]){
+  const limit=z.r+radius;
+  if(outsideWalkSweepV1(s.from,m,z,limit))continue;
   const old=Math.hypot(s.from.x-z.x,s.from.y-z.y);
-  if(worldDistanceSegmentV2827(z.x,z.y,s.from,m)<Math.min(old,z.r+radius)-1e-6)return false;
+  if(worldDistanceSegmentV2827(z.x,z.y,s.from,m)<Math.min(old,limit)-1e-6)return false;
  }
  return true;
 }
