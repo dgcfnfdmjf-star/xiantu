@@ -1,36 +1,13 @@
-name: Prepare verified round 4 archive
+name: Verify round 4 browser lifecycle
 on:
   push:
     branches: [codex/perf-round4]
     paths: [.github/workflows/prepare-round4-archive.yml]
 permissions:
-  contents: write
-concurrency: prepare-round4-archive
+  contents: read
 jobs:
-  archive:
-    if: github.repository == 'dgcfnfdmjf-star/xiantu' && github.ref == 'refs/heads/codex/perf-round4'
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 2
-      - name: Rebuild the repository archive and verify its local SHA-256
-        run: |
-          python3 scripts/checksums.py --write
-          python3 scripts/package-game.py
-          echo '5c052356e5afb04a1f17960b747827ed0f19d55984dab1fea7c5d5e9df48f8b1  dist/xiantu-v2868.124-game-folder.zip' | sha256sum --check
-      - name: Commit only the checked archive to this feature branch
-        run: |
-          test "$(git hash-object dist/xiantu-v2868.124-game-folder.zip)" = 0a408f2cb579954de20e6bd481f0aaf86a9ceff8
-          cp dist/xiantu-v2868.124-game-folder.zip downloads/xiantu-v2831-scroll.zip
-          git add -- downloads/xiantu-v2831-scroll.zip
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: sync the verified game download'
-          git push origin HEAD:refs/heads/codex/perf-round4
-  lifecycle:
-    if: github.repository == 'dgcfnfdmjf-star/xiantu' && github.ref == 'refs/heads/codex/perf-round4'
-    permissions:
-      contents: read
+  actual-tabs:
+    if: github.repository == 'dgcfnfdmjf-star/xiantu'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -41,9 +18,44 @@ jobs:
         with:
           node-version: 24
       - run: npm ci && npx playwright install --with-deps chromium
-      - name: Verify real foreground and background tab transitions
+      - name: Measure actual background tabs, overlays and rotations
         run: |
           npm start &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          xvfb-run -a node scripts/check-frame-lifecycle.cjs
+          export TEST_CHROME="$(node -p "require('playwright').chromium.executablePath()")"
+          xvfb-run -a bash -euc '
+            profile=$(mktemp -d)
+            "$TEST_CHROME" --no-sandbox --no-first-run --no-default-browser-check --disable-background-networking --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir="$profile" about:blank >/tmp/round4-chromium.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for i in {1..50}; do if curl -fsS http://127.0.0.1:9222/json/version >/dev/null 2>&1; then break; fi; sleep .2; done
+            node scripts/check-frame-lifecycle.cjs http://127.0.0.1:9222
+          '
+      - name: Inspect boot and character screens with the repository CLI
+        if: always()
+        run: |
+          npm start &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          mkdir -p output/playwright/round4/cli
+          node - <<'JS'
+          const fs=require('node:fs'), path=require('node:path');
+          const dir=path.resolve('output/playwright/round4/cli');
+          fs.writeFileSync(dir+'/config.json',JSON.stringify({browser:{browserName:'chromium',launchOptions:{headless:true,executablePath:require('playwright').chromium.executablePath()}},network:{allowedOrigins:['http://127.0.0.1:8765']},outputDir:dir,outputMode:'stdout'}));
+          JS
+          cli() { bash scripts/browser-cli.sh -s=round4 "$@"; }
+          cli open http://127.0.0.1:8765/game-v2762.html --config="$PWD/output/playwright/round4/cli/config.json"
+          cli snapshot > /tmp/round4-boot.txt
+          cat /tmp/round4-boot.txt
+          skip=$(sed -n '/checkbox.*跳过/s/.*\[ref=\(e[0-9]*\)\].*/\1/p' /tmp/round4-boot.txt | head -1)
+          test -n "$skip" && cli click "$skip"
+          cli snapshot > /tmp/round4-skip.txt
+          button=$(sed -n '/button.*进入仙途/s/.*\[ref=\(e[0-9]*\)\].*/\1/p' /tmp/round4-skip.txt | head -1)
+          test -n "$button" && cli click "$button"
+          sleep 1
+          cli snapshot > /tmp/round4-character.txt
+          cat /tmp/round4-character.txt
+          grep '开始修仙' /tmp/round4-character.txt
+          cli screenshot --filename=output/playwright/round4/cli/character.png
+          cli close

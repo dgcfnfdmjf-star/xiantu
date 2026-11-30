@@ -1,16 +1,17 @@
 'use strict';
 
-// A headed Chromium window is required for real tab visibility changes (use xvfb-run in CI).
+// Attach to a fresh headed Chromium on loopback. Leave Chrome in charge of which tab is visible.
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const {prepare} = require('./profile-round3.cjs');
 
 (async () => {
-  const browser = await chromium.launch({headless: false,
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined});
+  const endpoint = process.argv[2];
+  assert(endpoint && new URL(endpoint).hostname === '127.0.0.1', 'pass a disposable local Chromium CDP URL');
+  const browser = await chromium.connectOverCDP(endpoint, {noDefaults: true});
   try {
-    const context = await browser.newContext({viewport: {width: 390, height: 844},
-      isMobile: true, hasTouch: true, deviceScaleFactor: 1, timezoneId: 'UTC'});
+    const [context] = browser.contexts();
+    assert(context.pages().every(tab => tab.url() === 'about:blank'), 'use a fresh browser profile');
     await context.addInitScript(() => {
       const request = window.requestAnimationFrame.bind(window), cancel = window.cancelAnimationFrame.bind(window);
       const pending = new Set(); let peak = 0;
@@ -23,7 +24,11 @@ const {prepare} = require('./profile-round3.cjs');
       window.cancelAnimationFrame = id => { pending.delete(id); return cancel(id); };
       window.mapRafPeak = () => peak;
     });
-    const {page, errors} = await prepare(context, 'standing');
+    const page = context.pages()[0] || await context.newPage();
+    await page.setViewportSize({width: 390, height: 844});
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', {enabled: true});
+    const {errors} = await prepare(context, 'standing', page);
     const reset = () => page.evaluate(() => perfRound.reset());
     const read = () => page.evaluate(() => {
       const size = id => { const c = document.getElementById(id); return [c.width, c.height]; };
@@ -49,7 +54,9 @@ const {prepare} = require('./profile-round3.cjs');
     for (let i = 2; i < sizes.length; i++) assert.deepEqual(sizes[i].map, sizes[i - 2].map);
     assert(sizes.every(s => s.mini[0] === 180 && s.mini[1] === 180));
 
-    const second = await context.newPage();
+    const popup = context.waitForEvent('page');
+    await page.evaluate(() => window.open('about:blank', '_blank'));
+    const second = await popup;
     for (let i = 0; i < 3; i++) {
       await page.bringToFront(); await page.waitForTimeout(180);
       await second.bringToFront();
