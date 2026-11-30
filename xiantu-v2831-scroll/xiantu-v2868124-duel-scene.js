@@ -101,6 +101,7 @@ function create(host,read,enemyKey='wolf'){
  const stage=document.createElement('div');stage.className='duel25-stage';host.insertBefore(stage,canvas);
  bg.className='duel25-backdrop';bg.setAttribute('aria-hidden','true');stage.appendChild(bg);stage.appendChild(canvas);
  let raf=0,last=0,dead=false,elapsed=0,attack=null,queue=[],tails=[],hits=[],floats=[],label="",paintedLandscape=false;
+ let framePhase=0,frameInterval=0;
  const tools=createDuelToolsV2892(stage,bg,canvas,()=>!dead&&ready()&&read().active!==false);
  const thunder=window.InkSkillFxV2854?.thunderBatch3?.createState(read,()=>elapsed);
  let thunderFloats=[];
@@ -224,7 +225,12 @@ function create(host,read,enemyKey='wolf'){
   const animating=attack||queue.length||tails.length||hits.length||floats.length||elapsed-petHitAt<320||
    (data.enemyHp<=0&&(deaths.enemy===null||elapsed-deaths.enemy<440))||
    (data.playerHp<=0&&(deaths.player===null||elapsed-deaths.player<440));
-  if(now-last<(animating?33:66)){raf=requestAnimationFrame(draw);return;}const dt=Math.max(0,now-last);last=now;elapsed+=dt*duelVisualSpeedV2892;
+  const interval=1000/(animating?30:15);
+  if(interval!==frameInterval){frameInterval=interval;framePhase=last;}
+  if(now-framePhase<interval-.5){raf=requestAnimationFrame(draw);return;}
+  // Keep the presentation deadline on its cadence; advance the action by actual elapsed time.
+  framePhase=now-framePhase<2*interval?framePhase+interval:now;
+  const dt=Math.max(0,now-last);last=now;elapsed+=dt*duelVisualSpeedV2892;
   const width=Math.max(1,host.clientWidth||W),dpr=Math.min(1.5,window.devicePixelRatio||1);const pw=Math.round(width*dpr),ph=Math.round(width*H/W*dpr);
   if(canvas.width!==pw||canvas.height!==ph){canvas.width=pw;canvas.height=ph;}ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);ctx.clearRect(0,0,W,H);
   if(ready()&&!host.classList.contains('duel25-active')){host.classList.add('duel25-active');if(host.id==='combatArena')document.getElementById('combatPanel')?.classList.add('duel25-panel');}
@@ -386,7 +392,7 @@ function create(host,read,enemyKey='wolf'){
   const nextLabel=`${data.playerName||"剑修"}气血${Math.ceil(data.playerHp)}，${data.enemyName||"野狼"}气血${Math.ceil(data.enemyHp)}`;if(label!==nextLabel){label=nextLabel;canvas.setAttribute("aria-label",label);}
   raf=requestAnimationFrame(draw);
  }
- function wake(){if(!dead&&!document.hidden&&!raf){last=performance.now();raf=requestAnimationFrame(draw);}}
+ function wake(){if(!dead&&!document.hidden&&!raf){framePhase=last=performance.now();raf=requestAnimationFrame(draw);}}
  function visibility(){if(document.hidden){
   thunder?.pause();ice?.pause();sword?.pause();thunderFloats=[];
   burnPulseAt=-1000;

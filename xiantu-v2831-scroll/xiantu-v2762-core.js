@@ -14350,11 +14350,15 @@ function villageEnhanceV286897(){
         return;
       }
       // iPhone 地图固定最高30FPS；战斗动画仍独立运行，不受此限制。
-      if (PERF_CONFIG.mobile && t-(FLAT_WORLD._lastMobileFrame||0)<32) {
-        FLAT_WORLD.raf=requestAnimationFrame(flatWorldLoop);
-        return;
+      if (PERF_CONFIG.mobile) {
+        const interval=1000/30, phase=FLAT_WORLD._lastMobileFrame;
+        if (phase && t-phase<interval-.5) {
+          FLAT_WORLD.raf=requestAnimationFrame(flatWorldLoop);
+          return;
+        }
+        // Keep the fraction of a refresh that overshot the deadline. Drop debt after a stall.
+        FLAT_WORLD._lastMobileFrame=phase && t-phase<2*interval ? phase+interval : t;
       }
-      if (PERF_CONFIG.mobile) FLAT_WORLD._lastMobileFrame=t;
       // Catch up ordinary slow frames, but bound the work after a long foreground stall.
       const elapsed=Math.max(0,Math.min(100,t-FLAT_WORLD.lastTime));
       const dt=elapsed/1000;

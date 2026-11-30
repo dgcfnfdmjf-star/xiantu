@@ -122,14 +122,14 @@ function installProbes(scene) {
   };
 }
 
-async function prepare(context, scene) {
+async function prepare(context, scene, existingPage) {
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await context.addInitScript(() => {
     let seed = 93214;
     window.resetProfileSeed = () => { seed = 93214; };
     Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   });
-  const page = await context.newPage();
+  const page = existingPage || await context.newPage();
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   await page.goto(origin + '/game-v2762.html');
@@ -245,7 +245,9 @@ async function profile(browser, scene) {
   } finally { await context.close(); }
 }
 
-(async () => {
+module.exports = { prepare, stats, allocationSites };
+
+if (require.main === module) (async () => {
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined });
   try {
