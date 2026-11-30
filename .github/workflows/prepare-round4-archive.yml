@@ -1,0 +1,39 @@
+name: Prepare verified round 4 archive
+on:
+  push:
+    branches: [codex/perf-round4]
+    paths: [.github/workflows/prepare-round4-archive.yml]
+  create:
+permissions:
+  contents: write
+concurrency: prepare-round4-archive
+jobs:
+  archive:
+    if: github.repository == 'dgcfnfdmjf-star/xiantu' && github.ref == 'refs/heads/codex/perf-round4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Rebuild the repository archive and verify its local SHA-256
+        run: |
+          python3 scripts/checksums.py --write
+          python3 scripts/package-game.py
+          echo '5c052356e5afb04a1f17960b747827ed0f19d55984dab1fea7c5d5e9df48f8b1  dist/xiantu-v2868.124-game-folder.zip' | sha256sum --check
+      - name: Store the verified Git blob without updating any ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, pathlib, subprocess
+          archive = pathlib.Path('dist/xiantu-v2868.124-game-folder.zip').read_bytes()
+          payload = json.dumps({'encoding': 'base64', 'content': base64.b64encode(archive).decode('ascii')})
+          result = subprocess.run(['gh', 'api', '--method', 'POST', 'repos/dgcfnfdmjf-star/xiantu/git/blobs',
+                                   '--input', '-'], input=payload, text=True, capture_output=True)
+          if result.returncode:
+              raise SystemExit(result.stderr)
+          blob = json.loads(result.stdout)['sha']
+          assert blob == '0a408f2cb579954de20e6bd481f0aaf86a9ceff8', blob
+          print('Verified archive Git blob', blob)
+          PY
