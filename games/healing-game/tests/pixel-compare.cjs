@@ -298,13 +298,26 @@ function comparePngBuffers(baseBuf, curBuf) {
 // ---------------------------------------------------------------------------
 
 function deterministicInitScript() {
-  // 1. Fixed-seed Mulberry32 PRNG
-  let seed = 0x5EED1234 >>> 0;
+  // 1. Fixed-seed Mulberry32 PRNGs:
+  //    Keep Three.js internal UUID generation (ct()) on an independent stream so
+  //    draw-call / material / geometry batching optimizations that allocate fewer
+  //    Three.js objects do not perturb procedural scene placement (tufts, clouds,
+  //    fireflies, butterflies).
+  function makeMulberry32(initialSeed) {
+    let s = initialSeed >>> 0;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const gameRng = makeMulberry32(0x5EED1234);
+  const uuidRng = makeMulberry32(0x1111ABCD);
   Math.random = function () {
-    seed = (seed + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const st = new Error().stack;
+    if (st && st.indexOf('at ct (') !== -1) return uuidRng();
+    return gameRng();
   };
 
   // 2. Virtual monotonic clock (no wall-clock drift)
