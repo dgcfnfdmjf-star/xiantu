@@ -11,7 +11,6 @@ replace(
 # Mark heavy non-L1 <script> tags as type="text/plain" data-lazy="..." so V8 skips parsing/compiling them on L1 cold start.
 # All 36 <script> tags and their verbatim JS contents remain intact for test_package.py.
 for lazy_id, prefix in [
-    ('cat-vendor', '<script>\n( function () {\n\n\tclass GLTFLoader'),
     ('cat-models', '<script>\n/* One opaque surface per Blender primitive.'),
     ('l1-cutscene', '<script>\n/* l1-cutscene.js:'),
     ('l3-cutscene', '<script>\n/* l3-cutscene.js:'),
@@ -43,7 +42,6 @@ lazy_runtime = (
   }
   function _ensureCats() {
     if (_lazyLoaded['cat-models']) return;
-    _evalLazy('cat-vendor');
     _evalLazy('cat-models');
     if (_ambientCatRef && window.GardenCatModels && window.GardenCatModels.registerAmbient) {
       window.GardenCatModels.registerAmbient(_ambientCatRef);
@@ -204,7 +202,7 @@ replace(
     '  }\n',
 )
 
-# 4. kittens.js: ensure cat-vendor + cat-models load on entering L2 or L6, and register L2 updater directly (no B.update / GP.update wrapping)
+# 4. kittens.js: ensure cat-models loads on entering L2 or L6 (cat-vendor stays eager for THREE.GLTFLoader), and register L2 updater directly (no B.update / GP.update wrapping)
 replace(
     '    if (window.GardenCatModels) window.GardenCatModels.setLevel(n, kittens);\n',
     '    if ((n === 2 || n === 6) && window.__gardenLazy) window.__gardenLazy.ensureCats();\n'
