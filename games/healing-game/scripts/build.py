@@ -244,6 +244,7 @@ for hook in ('audit-saves.py', 'audit-paper.py', 'audit-first-audio.py', 'audit-
     exec((ROOT / 'scripts' / hook).read_text())
 exec((ROOT / 'scripts/codex-ui.py').read_text())
 exec((ROOT / 'scripts/perf-drawcalls.py').read_text())
+exec((ROOT / 'scripts/perf-trail.py').read_text())
 baseline = ROOT / 'site/healing-game-v9.5-baseline/index.html'
 baseline.parent.mkdir(parents=True, exist_ok=True)
 baseline.write_text(release_html)
