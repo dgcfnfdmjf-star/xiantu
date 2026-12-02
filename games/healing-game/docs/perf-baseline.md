@@ -314,3 +314,20 @@ node games/healing-game/tests/perf-baseline.cjs
 
 > **SwiftShader 帧率解读**：优化后 L1 走动平均 FPS 从 `15.11 → 15.30`、1% low FPS 从 `7.94 → 8.66`（`+9.1%`），单帧 JS 耗时下降 **20.3%–29.4%**，Draw Call 下降 **71.3%**（`98.43 → 28.27`），冷启动 `interactiveMs` 下降 **62.0%**（`1159.47 → 440.13 ms`）。静置绝对 FPS 仍稳定在 ~16 FPS 附近，原因是无头 SwiftShader 纯 CPU 光栅化 + 可见常驻 HUD `backdrop-filter: blur(8px)` 合成占总帧时间 **96.94%**（JS 仅占 `2.51%`，约 `1.10 ms` p50），这部分纯软件光栅瓶颈在真机硬件 GPU 上不存在；而在硬件 GPU 与移动端浏览器中，Draw Call 降幅 (-71%)、场景节点 (-56%)、材质 (-61%)、冷启动 (-62%)、内存 (-17%–26%) 与单帧 JS (-20%–29%) 将直接转化为更流畅的帧率与更低功耗。
 
+---
+
+### 5.3 回归修复后复测（`cat-vendor` 恢复启动解析，commit `20df214`）
+
+因 `cat-models-browser.cjs` 的 `motionObserverAndIsolation` 在进入 L2 前直接读取 `THREE.GLTFLoader.prototype.load`，将 `cat-vendor` 从 `scripts/perf-lazyload.py` 懒加载列表移除并恢复启动即解析（`cat-models` 与 L1–L6 过场、`level3fx`、`voyage` 仍保持懒加载）。重建产物 `games/healing-game/site/healing-game/index.html`（`1,824,149` 字节）后，于 UTC `2026-12-02T15:49:59Z` – `2026-12-02T15:54:31Z` 同环境重跑 `perf-baseline.cjs` 3 次：
+
+| 指标 | 修复后原始值 (Run 1 / Run 2 / Run 3) | 修复后均值 | 对比未优化基线 | 对比修复前 (`71c435a`) |
+| --- | --- | ---: | ---: | ---: |
+| 可交互 `interactiveMs` (ms) | `405.10 / 368.40 / 283.50` | **352.33** | `1159.47` (**-69.6%**) | `440.13` (-19.9%) |
+| `domContentLoadedMs` (ms) | `667.30 / 502.30 / 409.50` | **526.37** | `1205.10` (**-56.3%**) | `624.03` (-15.6%) |
+| `loadEventEndMs` (ms) | `668.20 / 502.80 / 410.30` | **527.10** | `1281.37` (**-58.9%**) | `642.70` (-18.0%) |
+| L1 静置 Draw Call / 帧（mean） | `29.92 / 26.31 / 29.20`（min–max `29–30 / 26–27 / 28–30`） | **28.48** | `98.43` (**-71.1%**) | `28.27` (+0.7%) |
+| L1 走动 Draw Call / 帧（mean） | `29.41 / 27.07 / 29.41`（min–max `28–31 / 25–29 / 28–30`） | **28.63** | `97.25` (**-70.6%**) | `28.12` (+1.8%) |
+
+> 注：本轮 3 次实测的 `interactiveMs`（`352.33 ms`）未高于修复前的 `440.13 ms`，说明同宿主机冷启动的进程调度波动幅度大于 `cat-vendor` 同步解析开销；无论按哪次采样，`interactiveMs` 均远低于基线 `1159.47 ms`，Draw Call 保持在 `<30` 水平。同步验证：`pixel-compare.cjs` 退出码 `0`（`title` 与 `l1Idle` 均 `0 / 329,160` 差异像素），`cat-models-browser.cjs` 退出码 `0`（全部 6 项检查通过）。
+
+
