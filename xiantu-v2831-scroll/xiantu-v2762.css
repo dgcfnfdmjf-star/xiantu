@@ -5150,8 +5150,11 @@ html.xiantu-mobile-dedicated.xt-theme .world-hud.mobile-hud-collapsed .world-bar
 .alchemy-stage-head-v110{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid #695e36}
 .alchemy-stage-head-v110 b{letter-spacing:.15em;font-size:17px}
 .alchemy-stage-head-v110 button{min-height:36px;padding:6px 10px;border:1px solid #a18c50;border-radius:8px;background:#183c31;color:#e4d79f;font-size:12px;cursor:pointer}
-.alchemy-stage-v110{position:relative;width:100%;height:300px;background:radial-gradient(ellipse at 50% 65%,#1c6658 0%,#0b332d 48%,#061d19 90%);overflow:hidden}
+.alchemy-stage-v110{position:relative;width:100%;height:300px;background:radial-gradient(ellipse at 44% 55%,#334139 0%,#1c302a 48%,#0d1e1a 96%);overflow:hidden}
 .alchemy-stage-v110 canvas,.alchemy-still-v110{position:absolute;inset:0;width:100%;height:100%;display:block}
+.alchemy-stage-v110 #alchemyStillPillsV2868124,.alchemy-stage-v110 .alchemy-still-smoke{visibility:hidden}
+.alchemy-stage-v110[data-still-result] .alchemy-still-smoke,.alchemy-stage-v110[data-still-result] #alchemyStillPillsV2868124{visibility:inherit}
+.alchemy-stage-v110[data-still-result="success"] .alchemy-still-smoke,.alchemy-stage-v110[data-still-result="failure"] #alchemyStillPillsV2868124{visibility:hidden}
 .alchemy-webgl-v110 .alchemy-still-v110{visibility:hidden}
 .alchemy-phase-v110{text-align:center;font-size:13px;letter-spacing:.1em;color:#acd9c4;padding:5px 10px}
 .alchemy-result-v110{margin:0;padding:10px 12px;text-align:center;font-size:13px;line-height:1.6;border-top:1px solid #526342;background:#102e26;overflow-wrap:anywhere}
@@ -5172,6 +5175,33 @@ html.xiantu-mobile-dedicated.xt-theme .world-hud.mobile-hud-collapsed .world-bar
 html .xt-item-cell{--q:var(--xt-gold-700);box-sizing:border-box;border:1px solid rgba(212,176,106,.22);border-left:4px solid var(--q);border-radius:10px;background:var(--xt-fill-card);color:var(--xt-gold-100)}
 html .xt-item-cell.upgrade,html .bag-view-v2905 .xt-item-cell.open{border-color:rgba(240,220,160,.5);border-left-color:var(--q)}
 html .xt-cell-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:22px;height:22px;font-size:18px;line-height:1;vertical-align:middle;color:var(--q,var(--xt-gold-500))}
+html .xt-material-art {
+  --material-size:24px;
+  position:relative;
+  overflow:hidden;
+  width:var(--material-size);
+  height:var(--material-size);
+}
+.xt-material-art img {
+  position:absolute;
+  width:300%;
+  height:200%;
+  max-width:none;
+  max-height:none;
+  pointer-events:none;
+}
+.mobile-inventory-item .xt-material-art {
+  --material-size:54px;
+  float:left;
+  margin-inline-end:9px;
+  border-radius:7px;
+  background:#182720;
+  box-shadow:inset 0 0 0 1px rgba(212,176,106,.30);
+}
+.general-title-v2801 .xt-material-art { --material-size:36px; }
+.loot-tile-v2868118 .xt-material-art { --material-size:28px; }
+.recipe-materials .xt-material-art { --material-size:18px; }
+.alchemy-have-v2868119 { white-space:nowrap; }
 html .mobile-inventory-item.xt-item-cell .name,html .general-title-v2801 b{font-family:var(--xt-font-display);font-size:var(--xt-fs-md);color:var(--xt-gold-300)}
 html .mobile-inventory-item.xt-item-cell{min-height:56px;width:100%}
 html .mobile-inventory-tab,html .bag-batch-v2905 .choice-btn,html .bag-view-v2905 .bv-chip,html .general-buy-v2801 button,html .market-buy-v2800 button,html .market-filters-v2800 button{min-height:44px}

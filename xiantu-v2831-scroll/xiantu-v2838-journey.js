@@ -264,7 +264,7 @@ function lootTilesHtmlV2868118(drops){
  const shown=list.slice(0,LOOT_REVEAL_V2868118.maxTiles),more=list.length-shown.length;
  // A colour is only ever a quality token or one of EQUIPMENT_QUALITIES' hex values; anything else falls back to the frame default.
  const safeColor=c=>/^(#[0-9a-f]{3,8}|var\(--xt-q-[a-z]+,#[0-9a-f]{3,8}\))$/i.test(c||'')?c:'';
- return `<ul class="after-battle-loot-v2868118" aria-label="战利品">${shown.map((d,i)=>{const c=safeColor(d.color);return `<li class="xt-item-cell loot-tile-v2868118${d.rare?' rare':''}" data-loot-kind="${esc(d.kind)}" style="--i:${i}${c?';--q:'+c:''}"><span class="xt-cell-icon" aria-hidden="true">${esc(d.icon)}</span><span class="loot-name-v2868118">${esc(d.name)}</span>${d.count>1?`<b>×${d.count}</b>`:''}</li>`;}).join('')}${more>0?`<li class="loot-more-v2868118">另有 ${more} 件 · 见储物袋</li>`:''}</ul>`;
+ return `<ul class="after-battle-loot-v2868118" aria-label="战利品">${shown.map((d,i)=>{const c=safeColor(d.color),art=d.kind==='material'?materialArtV2868124(d.name):'';return `<li class="xt-item-cell loot-tile-v2868118${d.rare?' rare':''}" data-loot-kind="${esc(d.kind)}" style="--i:${i}${c?';--q:'+c:''}">${art || `<span class="xt-cell-icon" aria-hidden="true">${esc(d.icon)}</span>`}<span class="loot-name-v2868118">${esc(d.name)}</span>${d.count>1?`<b>×${d.count}</b>`:''}</li>`;}).join('')}${more>0?`<li class="loot-more-v2868118">另有 ${more} 件 · 见储物袋</li>`:''}</ul>`;
 }
 // Count the gold and exp up (countUp.js-style easeOutExpo); the final numbers are already in the DOM.
 function countUpLootV2868118(el){

@@ -49,7 +49,8 @@ const stageSrc=fs.readFileSync(root+'/xiantu-v2868110-alchemy-stage.js','utf8'),
  f.c.matchMedia=()=>({matches:true,addEventListener(){}});a.equal(f.run('alchemyStageAllowedV2868110()'),false);f.c.matchMedia=()=>({matches:false,addEventListener(){}});
  // Recipe controls carry classes, not neon inline colours.
  setup(1,0,.1);f.run("player.materials={'灵草':3};updateAlchemyPanel()");const list=f.run("document.getElementById('recipeList').innerHTML");
- a.doesNotMatch(list,/#69f0ae|#ff6b6b|opacity:\.62/);a.match(list,/alchemy-have-v2868119 ok">灵草x2\(3\)/);a.match(list,/alchemy-have-v2868119 short">灵草x8\(3\)/);a.match(list,/aria-pressed="true"[^>]*>稳火/);}
+ const labels=list.replaceAll(f.run("materialArtV2868124('灵草')"),'');
+ a.doesNotMatch(list,/#69f0ae|#ff6b6b|opacity:\.62/);a.match(labels,/alchemy-have-v2868119 ok">灵草x2\(3\)<\/span>/);a.match(labels,/alchemy-have-v2868119 short">灵草x8\(3\)<\/span>/);a.match(list,/aria-pressed="true"[^>]*>稳火/);}
 
 // 4. 青绿鎏金 restyle uses the shared tokens and respects reduced motion; static SVG fallback remains.
 {const block=css.slice(css.indexOf('V28.68.119 alchemy show'));a.ok(block.length>200);
