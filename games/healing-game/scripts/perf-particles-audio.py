@@ -279,17 +279,29 @@ replace(
     '      }\n',
 )
 
-# 4. Precompile common shaders once before the first frame (after DOMContentLoaded so domInteractive stays unblocked)
-replace(
+# 4. Precompile common shaders once before the first frame (after DOMContentLoaded when deferred by perf-lazyload)
+_deferred_frame = (
     '  if (document.readyState === \'loading\') document.addEventListener(\'DOMContentLoaded\', frame, { once: true });\n'
-    '  else frame();\n',
-    '  function bootRender() {\n'
-    '    try { renderer.compile(scene, camera); } catch (e) {}\n'
-    '    frame();\n'
-    '  }\n'
-    '  if (document.readyState === \'loading\') document.addEventListener(\'DOMContentLoaded\', bootRender, { once: true });\n'
-    '  else bootRender();\n',
+    '  else frame();\n'
 )
+if _deferred_frame in html:
+    replace(
+        _deferred_frame,
+        '  function bootRender() {\n'
+        '    try { renderer.compile(scene, camera); } catch (e) {}\n'
+        '    frame();\n'
+        '  }\n'
+        '  if (document.readyState === \'loading\') document.addEventListener(\'DOMContentLoaded\', bootRender, { once: true });\n'
+        '  else bootRender();\n',
+    )
+else:
+    replace(
+        '  onFlowerCountChanged();\n'
+        '  frame();\n',
+        '  onFlowerCountChanged();\n'
+        '  try { renderer.compile(scene, camera); } catch (e) {}\n'
+        '  frame();\n',
+    )
 
 # 5. Smooth WebAudio look-ahead scheduler: reduce timer wakeup frequency (25ms -> 45ms, still well under 150ms lookahead)
 #    and cap real-time scheduling burst to 2 steps/tick so slow frames never cause a 50ms audio node creation spike.
