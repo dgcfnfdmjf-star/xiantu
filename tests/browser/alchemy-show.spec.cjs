@@ -1,13 +1,24 @@
 const {test,expect}=require('@playwright/test');
+const {measureTrails}=require('../../scripts/probe-map-alchemy.cjs');
 // V28.68.119 alchemy show (audit A4): pills on stage equal pills made; static furnace with effects off or reduced motion.
 async function boot(page){
  await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
  await page.goto('/game-v2762.html');await page.locator('#introSkipChoiceV2898').check();await page.locator('#xiantuSafeBootButton').click();
- await expect(page.locator('html')).toHaveClass(/xiantu-v2762-ready/);
+ await page.locator('html.xiantu-v2762-ready').waitFor();
  await page.locator('#playerName').fill('丹炉测试');await page.getByRole('button',{name:'开始修仙',exact:true}).click();
 }
 const open=page=>page.evaluate(()=>{tutorialState.active=false;closeWorldOverlay();player.materials={'灵草':500};player.inventory=[];player.alchemyLevel=3;player.alchemyExp=0;showAlchemy();});
 const craft=(page,seq,n)=>page.evaluate(([seq,n])=>{player.alchemyLevel=3;player.alchemyExp=0;const R=Math.random;let i=0;Math.random=()=>seq[i++%seq.length];try{return craftPill('小还丹',n);}finally{Math.random=R;}},[seq,n]);
+test('a late frame hides the herb trails until the next replay',async({playwright,launchOptions,baseURL})=>{
+ test.slow(); // Render the full smooth timeline and the skipped-frame replay in software WebGL.
+ const browser=await playwright.chromium.launch({...launchOptions,args:[...(launchOptions.args||[]),'--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ try {
+  const page=await browser.newPage({baseURL,viewport:{width:390,height:844}});
+  await boot(page);
+  await page.evaluate(()=>{tutorialState.active=false;closeWorldOverlay();});
+  expect(await measureTrails(page)).toEqual({smooth1500:0,at500:16,at1500:0,at5200:0,replay0:0,replay500:16});
+ } finally { await browser.close(); }
+});
 test('alchemy stage shows one pill per pill made, thunder only on a full x10, and keeps materials exact',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await boot(page);await open(page);
  const stage=page.locator('#alchemyStageV2868110');

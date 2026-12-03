@@ -190,7 +190,16 @@
   function start(){
     if(started||!root.classList.contains('xiantu-v2762-ready'))return;started=true;
     if(typeof MutationObserver==='function'){
-      watcher=new MutationObserver(schedule);watcher.observe(document.body,{childList:true,attributes:true,attributeFilter:['class']});watchPanels();
+      watcher=new MutationObserver(()=>{
+        // A panel can open between the onboarding tracker's 500 ms progress updates.
+        const tracker=document.getElementById('firstPathV2901');
+        if(tracker&&typeof pathTrackerVisibleV2901==='function'){
+          if(!pathTrackerVisibleV2901())tracker.hidden=true;
+          else if(tracker.hidden)pathTickV2901();
+        }
+        schedule();
+      });
+      watcher.observe(document.body,{childList:true,attributes:true,attributeFilter:['class']});watchPanels();
     }
     schedule();
   }
