@@ -406,10 +406,11 @@ function create(THREE,host,options){
   smoke.material.color.setHex(opening&&!success?0x8c9ca2:0x88edca);smoke.material.opacity=opening&&!success?.55:warming?.25:.12;
   for(let i=0;i<smokePositions.count;i++){const p=(i/smokePositions.count+t*.4)%1,a=i*2.4+t*1.4,r=.14+p*.5;smokePositions.setXYZ(i,Math.cos(a)*r,2.55+p*1.8,Math.sin(a)*r);}smokePositions.needsUpdate=true;
   // Herbs and their coloured smoke trails.
-  if (t < 1.4) {
-   const herbCount=active?Math.min(herbs.length,active.materials.length):0,trailPos=herbTrail.geometry.attributes.position,trailCol=herbTrail.geometry.attributes.color;
+  herbTrail.visible=!!active && t<1.4;
+  if (herbTrail.visible) {
+   const herbCount=Math.min(herbs.length,active.materials.length),trailPos=herbTrail.geometry.attributes.position,trailCol=herbTrail.geometry.attributes.color;
    for(let i=0;i<herbs.length;i++){
-    const p=Math.max(0,Math.min(1,(t-i*.12)/.65)),on=t<1.4&&i<herbCount&&p<1;
+    const p=Math.max(0,Math.min(1,(t-i*.12)/.65)),on=i<herbCount&&p<1;
     herbs[i].visible=on&&t<1.2;herbAt(i,p,herbs[i].position);herbs[i].material.rotation=t*3;
     const c=HERB_COLORS[i];
     for(let k=0;k<TRAIL;k++){const j=i*TRAIL+k,pk=Math.max(0,p-(k+1)*.045),fade=on&&p>0?(1-k/TRAIL)*(t<1.2?1:Math.max(0,(1.4-t)/.2)):0;herbAt(i,pk,v0);trailPos.setXYZ(j,v0.x,v0.y+k*.02,v0.z);trailCol.setXYZ(j,((c>>16)&255)/255*fade,((c>>8)&255)/255*fade,(c&255)/255*fade);}

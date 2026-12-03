@@ -12,7 +12,7 @@ const loadBattlePresentationV2868124=(()=>{
  const files=['xiantu-v2855-skill-fx.js','xiantu-v2868124-duel-scene.js'];
  const build='28.68.124';
  const requests=new Map();
- const query=document.currentScript?.src.split('?')[1]?.split('&')[0]||'v=2868124-audit-20261118';
+ const query=document.currentScript?.src.split('?')[1]?.split('&')[0]||'v=2868124-mobile-20261203';
  const matches=name=>window.__xiantuBuildFilesV2814?.[name]===build;
  function load(name){
   if(requests.has(name))return requests.get(name);

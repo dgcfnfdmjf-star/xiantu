@@ -85,7 +85,22 @@ function showSectMasterCeremonyV2870(){
 function showSaveManagerV2768(){
  document.getElementById('saveManagerV2768')?.remove();
  const el=document.createElement('div');el.id='saveManagerV2768';el.className='mobile-inventory-overlay';el.style.zIndex='100000';
- el.innerHTML='<div class="mobile-inventory-card" style="padding:20px;max-height:85vh;overflow:auto"><h3>📁 存档管理</h3><p>修行记录保存在当前浏览器。导出文件可转移到其他设备；导入会替换当前主存档。</p><button class="choice-btn" onclick="exportSaveV2768()">导出当前存档</button><button class="choice-btn" onclick="copySaveTextV2870()">复制当前存档文本</button><button class="choice-btn" onclick="exportSaveV2768(true)">导出上一次有效备份</button><p>导入存档文件（JSON，最大8MB）</p><input type="file" accept=".json,application/json" onchange="importSaveV2768(this.files[0]);this.value=\'\'"><button class="choice-btn" onclick="restoreBackupV2768()">恢复上一次有效备份</button><hr><h4>替换前记录</h4><p>导入或恢复前保留，仅存一份；空间不足时停止替换，请先导出。</p><button class="choice-btn" onclick="restoreBeforeReplaceV2870()">恢复替换前记录</button><button class="choice-btn" onclick="exportBeforeReplaceV2870()">导出替换前记录</button><hr><h4>上一位角色</h4><p>重新入世时保留，自动保存不会覆盖这里。</p><button class="choice-btn" onclick="restorePreviousV2838()">恢复上一位角色</button><button class="choice-btn" onclick="exportPreviousV2838()">导出上一位角色</button><p>导入和恢复前会要求确认。不要清除浏览器的网站数据。</p><button class="choice-btn" onclick="document.getElementById(\'saveManagerV2768\').remove()">关闭</button></div>';
+ el.innerHTML='<div class="mobile-inventory-card" style="padding:20px;max-height:85vh;overflow:auto"><h3>📁 存档管理</h3><p>修行记录保存在当前浏览器。导出文件可转移到其他设备；导入会替换当前主存档。</p><button class="choice-btn" onclick="exportSaveV2768()">导出当前存档</button><button class="choice-btn" onclick="copySaveTextV2870()">复制当前存档文本</button><button class="choice-btn" onclick="exportSaveV2768(true)">导出上一次有效备份</button><p>导入存档文件（JSON，最大8MB）</p><input type="file" accept=".json,application/json" onchange="importSaveV2768(this.files[0]);this.value=\'\'">'
+  + `<details class="save-paste">
+      <summary style="min-height:44px;line-height:44px;cursor:pointer">粘贴存档文本</summary>
+      <form autocomplete="off">
+       <textarea name="saveText" required aria-label="要导入的存档文本" placeholder="粘贴从存档管理复制的完整文本"
+         spellcheck="false" autocapitalize="off" rows="4" style="box-sizing:border-box;width:100%;font-size:16px"></textarea>
+       <button type="submit" class="choice-btn">导入这段文本</button>
+      </form>
+     </details>`
+  + '<button class="choice-btn" onclick="restoreBackupV2768()">恢复上一次有效备份</button><hr><h4>替换前记录</h4><p>导入或恢复前保留，仅存一份；空间不足时停止替换，请先导出。</p><button class="choice-btn" onclick="restoreBeforeReplaceV2870()">恢复替换前记录</button><button class="choice-btn" onclick="exportBeforeReplaceV2870()">导出替换前记录</button><hr><h4>上一位角色</h4><p>重新入世时保留，自动保存不会覆盖这里。</p><button class="choice-btn" onclick="restorePreviousV2838()">恢复上一位角色</button><button class="choice-btn" onclick="exportPreviousV2838()">导出上一位角色</button><p>导入和恢复前会要求确认。不要清除浏览器的网站数据。</p><button class="choice-btn" onclick="document.getElementById(\'saveManagerV2768\').remove()">关闭</button></div>';
+ // Both transfer paths pass the same UTF-8 bytes through validation, confirmation and archiving.
+ el.addEventListener('submit',e=>{
+  if(!e.target.matches('.save-paste form'))return;
+  e.preventDefault();
+  importSaveV2768(new Blob([e.target.elements.saveText.value],{type:'application/json'}));
+ });
  el.addEventListener('pointerdown',e=>{if(e.target===el)el.remove()});document.body.appendChild(el);
  try{window.saveManagerExtraV2895?.(el)?.catch(()=>{});window.saveManagerStatsV2901?.(el);}catch(_){}
 }
@@ -131,14 +146,17 @@ function showRawSaveTextV2870(raw){
  const overlay=document.createElement('div');overlay.id='rawSaveTextV2870';overlay.className='mobile-inventory-overlay';overlay.style.zIndex='100001';
  const card=document.createElement('div');card.className='mobile-inventory-card';card.style.padding='20px';
  const title=document.createElement('h3');title.textContent='复制存档文本';
- const tip=document.createElement('p');tip.textContent='请全选下方文字并复制，保存为 .json 文件。不要公开分享个人存档。';
+ const tip=document.createElement('p');tip.textContent='请全选并复制，在另一台设备的存档管理中选择「粘贴存档文本」，也可保存为 .json 文件。不要公开分享个人存档。';
  const area=document.createElement('textarea');area.value=raw;area.readOnly=true;area.setAttribute('aria-label','存档原文');area.style.cssText='width:100%;height:40vh';
- const close=document.createElement('button');close.className='choice-btn';close.textContent='关闭';close.onclick=()=>overlay.remove();
+ const previous=document.activeElement,close=document.createElement('button');
+ close.className='choice-btn';close.textContent='关闭';
+ close.onclick=()=>{overlay.remove();if(previous?.isConnected)previous.focus();};
+ overlay.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close.click();}});
  card.append(title,tip,area,close);overlay.appendChild(card);document.body.appendChild(overlay);area.focus();area.select?.();
 }
 // Showing a manual-copy window is not proof that the player copied the text.
 async function copyRawSaveV2870(raw){
- try{if(!navigator.clipboard?.writeText)throw Error('clipboard unavailable');await navigator.clipboard.writeText(raw);gameAlertV2868114('存档文本已复制，请粘贴保存为 .json 文件。');}
+ try{if(!navigator.clipboard?.writeText)throw Error('clipboard unavailable');await navigator.clipboard.writeText(raw);gameAlertV2868114('存档文本已复制，可在另一台设备的存档管理中选择「粘贴存档文本」，也可保存为 .json 文件。');}
  catch(_){showRawSaveTextV2870(raw);return false;}
  return true;
 }
