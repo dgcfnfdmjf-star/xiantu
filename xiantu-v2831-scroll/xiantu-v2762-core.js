@@ -89,7 +89,8 @@
         if(mobileInventoryTab==='items'){
           return `<button type="button" class="mobile-inventory-item xt-item-cell usable" data-bag-index="${index}"><span class="name"><span class="xt-cell-icon" aria-hidden="true">${escapeGameText(icon)}</span> ${escapeGameText(row.name)}</span><span class="count">×${row.count}</span><span class="desc">${escapeGameText(desc)}</span></button>${pillBatchButtonsV2905(row,index)}`;
         }
-        return `<div class="mobile-inventory-item xt-item-cell"${q?` style="--q:${q}"`:''}><span class="name"><span class="xt-cell-icon" aria-hidden="true">${escapeGameText(icon)}</span> ${escapeGameText(row.name)}</span><span class="count">×${row.count}</span><span class="desc">${escapeGameText(desc)}</span></div>`;
+        const art = d.atlasTile === undefined ? '' : materialArtV2868124(row.name);
+        return `<div class="mobile-inventory-item xt-item-cell"${q?` style="--q:${q}"`:''}><span class="name">${art || `<span class="xt-cell-icon" aria-hidden="true">${escapeGameText(icon)}</span>`} ${escapeGameText(row.name)}</span><span class="count">×${row.count}</span><span class="desc">${escapeGameText(desc)}</span></div>`;
       }).join(''):`<div class="mobile-inventory-empty">这一栏目前是空的</div>`;
       card.innerHTML=`
         <div class="mobile-inventory-head"><div><div class="mobile-inventory-title">🎒 储物袋</div><div style="font-size:10px;color:#8f99a4;margin-top:2px">随身物资与修行资源</div></div><button aria-label="关闭" class="mobile-inventory-close" onclick="closeMobileInventory()">✕</button></div>
@@ -5270,12 +5271,12 @@
     
     // 材料类型
     const MATERIALS = {
-      '灵草': { type: 'herb', desc: '常见灵草，炼丹基础材料', icon: '🌿' },
-      '仙果': { type: 'fruit', desc: '蕴含灵气的果实', icon: '🍎' },
-      '妖丹': { type: 'core', desc: '妖兽内丹，蕴含强大能量', icon: '🔮' },
-      '血玉': { type: 'stone', desc: '血色玉石，炼制高级丹药材料', icon: '💎' },
-      '天心草': { type: 'herb', desc: '稀世灵草，蕴含天地精华', icon: '🌱' },
-      '龙血果': { type: 'fruit', desc: '龙血浇灌的灵果', icon: '🍒' },
+      '灵草': { atlasTile: 0, type: 'herb', desc: '常见灵草，炼丹基础材料', icon: '🌿' },
+      '仙果': { atlasTile: 2, type: 'fruit', desc: '蕴含灵气的果实', icon: '🍎' },
+      '妖丹': { atlasTile: 4, type: 'core', desc: '妖兽内丹，蕴含强大能量', icon: '🔮' },
+      '血玉': { atlasTile: 5, type: 'stone', desc: '血色玉石，炼制高级丹药材料', icon: '💎' },
+      '天心草': { atlasTile: 1, type: 'herb', desc: '稀世灵草，蕴含天地精华', icon: '🌱' },
+      '龙血果': { atlasTile: 3, type: 'fruit', desc: '龙血浇灌的灵果', icon: '🍒' },
       '魔核': { type: 'core', desc: '魔物核心，力量源泉', icon: '✴️' },
       '星辰砂': { type: 'stone', desc: '星辰陨落所化，珍贵无比', icon: '✨' },
       // 四域特产
@@ -5290,6 +5291,15 @@
       '幽冥花': { type: 'herb', desc: '阴煞之地盛开的幽冥奇花', icon: '🌺' }
     };
     
+    // The atlas reads left to right in two rows of three.
+    function materialArtV2868124(name) {
+      const material = MATERIALS[name];
+      if (!Number.isInteger(material?.atlasTile)) return '';
+      const left = -100 * (material.atlasTile % 3);
+      const top = -100 * Math.floor(material.atlasTile / 3);
+      return `<span class="xt-cell-icon xt-material-art" aria-hidden="true"><img src="./assets/ui/alchemy-materials.webp" alt="${material.icon}" style="left:${left}%;top:${top}%" onerror="this.parentNode.textContent=this.alt"></span>`;
+    }
+
     // 丹方定义
     const RECIPES = {
       '养元丹': {materials:{'灵草':8,'仙果':3},baseSuccess:0.85,result:'养元丹',desc:'延寿10年，终身限5枚；需炼丹1级',alchemyLevelRequired:1},
@@ -9252,7 +9262,7 @@
         const el=document.createElement('script');let done=false;
         const finish=(error)=>{if(done)return;done=true;clearTimeout(timer);el.onload=el.onerror=null;if(error){el.remove();reject(error);}else resolve(window.XiantuAlchemyStageV2868110);};
         const timer=setTimeout(()=>finish(new Error('alchemy visual timeout')),10000);
-        el.src='./xiantu-v2868110-alchemy-stage.js?v=28.68.116';el.async=true;
+        el.src='./xiantu-v2868110-alchemy-stage.js?v=2868124-alchemy-art';el.async=true;
         el.onload=()=>finish(window.XiantuAlchemyStageV2868110?null:new Error('alchemy visual unavailable'));
         el.onerror=()=>finish(new Error('alchemy visual unavailable'));document.head.appendChild(el);
       }).catch(error=>{s.loading=null;throw error;});return s.loading;
@@ -9264,7 +9274,7 @@
       const caption=document.getElementById('alchemyPhaseV2868110'),toggle=document.getElementById('alchemyFxToggleV2868110');
       const allowed=alchemyStageAllowedV2868110();
       if(toggle){toggle.textContent=allowed?'丹炉动效：开':'丹炉动效：关';toggle.setAttribute('aria-pressed',String(allowed));}
-      if(reset){const result=document.getElementById('alchemyResultV2868110');result.textContent='选择下方丹方，投入材料开炉。';delete result.dataset.outcome;}
+      if(reset){const result=document.getElementById('alchemyResultV2868110');result.textContent='选择下方丹方，投入材料开炉。';delete result.dataset.outcome;delete host.dataset.stillResult;}
       if(caption)caption.textContent=allowed?'丹炉准备中…':'静览丹炉 · 可照常炼制';
       if(!allowed)return;
       const owner=player,revision=s.revision;
@@ -9287,10 +9297,15 @@
       if(owner!==player||gameState!=='alchemy'||!panel||panel.classList.contains('hidden')||document.hidden)return;
       const recipe=RECIPES[recipeName],result=document.getElementById('alchemyResultV2868110');
       if(!recipe||!result)return;
-      result.textContent=`${recipe.result} · 投入 ${attempted} 炉 · 成丹 ${pills} 枚 · 失败 ${attempted-success} 炉`;
+      const levelUp=ALCHEMY_STAGE_V2868110.levelUp===true;
+      result.textContent=`${recipe.result} · 投入 ${attempted} 炉 · 成丹 ${pills} 枚 · 失败 ${attempted-success} 炉${levelUp?' · 炼丹升至 Lv.'+owner.alchemyLevel:''}`;
       result.dataset.outcome=success?'success':'failure';
       // V28.68.119: the stage shows one pill per pill made and 紫霄丹雷 on a level-up; display data only, never saved.
-      const levelUp=ALCHEMY_STAGE_V2868110.levelUp===true;ALCHEMY_STAGE_V2868110.levelUp=false;
+      ALCHEMY_STAGE_V2868110.levelUp=false;
+      const host=document.getElementById('alchemyStageV2868110');
+      if(host)host.dataset.stillResult=success?(attempted===success?'success':'partial'):'failure';
+      const stillPills=document.getElementById('alchemyStillPillsV2868124');
+      if(stillPills)Array.from(stillPills.children||[]).forEach((pill,i)=>{pill.style.display=i<pills?'':'none';});
       const data={name:recipe.result,materials:Object.keys(recipe.materials),attempted,success,pills,levelUp,at:performance.now()};
       ALCHEMY_STAGE_V2868110.last=data;
       if(ALCHEMY_STAGE_V2868110.instance)ALCHEMY_STAGE_V2868110.instance.play(data);
@@ -9326,7 +9341,7 @@
       } else {
         matInv.innerHTML = Object.entries(player.materials).map(([name, count]) => {
           const mat = MATERIALS[name];
-          return `<span class="material-tag material-${mat?.type || 'herb'}" title="${mat?.desc || ''}">${mat?.icon || '🌿'} ${name} x${count}</span>`;
+          return `<span class="material-tag material-${mat?.type || 'herb'}" title="${mat?.desc || ''}">${materialArtV2868124(name) || mat?.icon || '🌿'} ${escapeGameText(name)} x${escapeGameText(count)}</span>`;
         }).join('');
       }
       
@@ -9340,7 +9355,7 @@
           .map(([mat, base]) => {
             const count = alchemyFireCostV2868112(base,fire);
             const have = player.materials[mat] || 0;
-            return `<span class="alchemy-have-v2868119 ${have >= count ? 'ok' : 'short'}">${mat}x${count}(${have})</span>`;
+            return `<span class="alchemy-have-v2868119 ${have >= count ? 'ok' : 'short'}">${materialArtV2868124(mat)}${mat}x${count}(${have})</span>`;
           }).join(', ');
         
         return `
@@ -9391,7 +9406,8 @@
           updateAchievementProgress('alchemy');
         }
       }
-      showFloatingText?.(`🔥 投入 ${attempted} 炉 · ${plan.recipe.result} ×${pills} · 失败 ${attempted-success} 炉${player.alchemyLevel>initialLevel?' · 炼丹升至 Lv.'+player.alchemyLevel:''}`,success?'#69f0ae':'#ff8a80');
+      const panel=document.getElementById('alchemyPanel');
+      if(gameState!=='alchemy'||!panel||panel.classList.contains('hidden'))showFloatingText?.(`🔥 投入 ${attempted} 炉 · ${plan.recipe.result} ×${pills} · 失败 ${attempted-success} 炉${player.alchemyLevel>initialLevel?' · 炼丹升至 Lv.'+player.alchemyLevel:''}`,success?'#69f0ae':'#ff8a80');
       if(success)playSound(player.alchemyLevel>initialLevel?'levelup':'item');
       updateAlchemyPanel();updateStats();autoSave();ALCHEMY_STAGE_V2868110.levelUp=player.alchemyLevel>initialLevel; /* consumed by the (possibly deferred) presentation */ alchemyResultV2868110(player,recipeName,attempted,success,pills);return {attempted,success,pills};
     }
@@ -10306,7 +10322,9 @@ function villageEnhanceV286897(){
       for(const [index,item] of GENERAL_SHOP_V2801.entries()){
         if(item.category!==category)continue;
         const d=EQUIPMENT_DB[item.name],allowed=hasReachedRealm(item.level),desc=item.name==='灵兽丹'?'宠物经验 +20':ITEMS[item.name]?.desc||d?.desc||({灵草:'炼丹、宗门捐献与赠礼材料',仙果:'宗门差事与赠礼材料',妖丹:'炼制、宗门差事与赠礼材料'}[item.name])||'灵宠捕捉与契约用品';
-        html+=`<article class="general-item-v2801 xt-item-cell"${d?.quality?` style="--q:${getQualityInfo(d.quality).color}"`:''}><div class="general-title-v2801"><b><span class="xt-cell-icon" aria-hidden="true">${d?(getQualityInfo(d.quality)?.icon||'⚔️'):ITEMS[item.name]?.icon||(item.category==='pill'?'💊':item.category==='material'?'🌿':'🐾')}</span> ${item.name}</b><span>持有 ${generalOwnedV2801(item)}</span></div><p>${desc}</p><div class="general-price-v2801">单价 <b>${item.cost}</b> 灵石${item.level>0?` · ${CULTIVATION_REALMS[item.level].name}可购买`:''}</div><div class="general-buy-v2801">`;
+        const art = item.category === 'material' ? materialArtV2868124(item.name) : '';
+        const icon = d ? (getQualityInfo(d.quality)?.icon || '⚔️') : ITEMS[item.name]?.icon || (item.category === 'pill' ? '💊' : item.category === 'material' ? '🌿' : '🐾');
+        html+=`<article class="general-item-v2801 xt-item-cell"${d?.quality?` style="--q:${getQualityInfo(d.quality).color}"`:''}><div class="general-title-v2801"><b>${art || `<span class="xt-cell-icon" aria-hidden="true">${icon}</span>`} ${item.name}</b><span>持有 ${generalOwnedV2801(item)}</span></div><p>${desc}</p><div class="general-price-v2801">单价 <b>${item.cost}</b> 灵石${item.level>0?` · ${CULTIVATION_REALMS[item.level].name}可购买`:''}</div><div class="general-buy-v2801">`;
         for(const qty of category==='gear'?[1]:[1,5])html+=`<button type="button" ${!allowed||player.gold<item.cost*qty?'disabled':''} onclick="buyGeneralV2801(${index},${qty})">${!allowed?'境界未达标':`买 ${qty} 件 · ${item.cost*qty} 灵石`}</button>`;
         if(allowed&&player.gold<item.cost)html+=`<span>还差 ${item.cost-player.gold} 灵石</span>`;
         html+='</div></article>';
@@ -10959,7 +10977,7 @@ function villageEnhanceV286897(){
       let html = `${sectStewardCardV286865('medicine')}<p>🏪 <b>贡献商店</b></p><p>当前可用贡献：<b>${player.sectContribution}</b></p>`;
       const choices = [];
       for (const item of SECT_SHOP_ITEMS) {
-        html += `<p style="font-size:11px;color:#aaa">${item.name} · ${item.cost}贡献 · ${item.desc}</p>`;
+        html += `<p style="font-size:11px;color:#aaa">${item.type === 'material' ? materialArtV2868124(item.value) : ''}${item.name} · ${item.cost}贡献 · ${item.desc}</p>`;
         choices.push({text:`🛒 ${item.name}（${item.cost}贡献）`, action:'sect_buy_item', itemName:item.name, cost:item.cost, condition:()=>player.sectContribution >= item.cost});
       }
       choices.push({text:'← 返回宗门大殿', action:'sect_hall'});
