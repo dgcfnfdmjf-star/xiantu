@@ -786,7 +786,7 @@ def refine_glb(input_path: Path, output_path: Path, stride: float = 0.46, stance
         min_y = min(min_y, float(out_pts[:, 1].min()))
 
     rig_node = next(n for n in doc['nodes'] if 'catWalkStride' in n.get('extras', {}))
-    walk_radius = round(max(0.71, max_r + 0.035), 3)
+    walk_radius = round(max(0.71, max_r + 0.005), 3)
     rig_node['extras']['catWalkStride'] = stride
     rig_node['extras']['catWalkStanceFraction'] = stance
     rig_node['extras']['catWalkRadius'] = walk_radius

@@ -37,7 +37,7 @@
   },
   "height": 0.8845179601428267,
   "glbBytes": 266412,
-  "glbSha256": "aa27cac3a3f5e5f8a81459ddc1bfa349f6e6cbf9f01adbc16ff054fc3c455f03",
+  "glbSha256": "bd358d1acd5e0a7b53c1ef0143ae093a408c9d4b605034425e440da29f4b422d",
   "palette": {
     "fur": "#35303c",
     "belly": "#4a4452",
@@ -48,7 +48,7 @@
     "durationSeconds": 1.6,
     "stride": 0.46,
     "stanceFraction": 0.6,
-    "radius": 0.739,
+    "radius": 0.71,
     "joints": 22,
     "defaultPose": "Approved seated rest; morph weights zero"
   },
