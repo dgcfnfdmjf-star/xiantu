@@ -36,8 +36,8 @@
     ]
   },
   "height": 0.8845179601428267,
-  "glbBytes": 266412,
-  "glbSha256": "bd358d1acd5e0a7b53c1ef0143ae093a408c9d4b605034425e440da29f4b422d",
+  "glbBytes": 268668,
+  "glbSha256": "b456eeced3df74d061072802d2a3f997e7eace497ac2f3c0b2e2625ddd68e329",
   "palette": {
     "fur": "#35303c",
     "belly": "#4a4452",
@@ -46,7 +46,7 @@
   "animation": {
     "clip": "Walk",
     "durationSeconds": 1.6,
-    "stride": 0.46,
+    "stride": 0.42,
     "stanceFraction": 0.6,
     "radius": 0.71,
     "joints": 22,
