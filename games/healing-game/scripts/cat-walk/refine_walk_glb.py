@@ -90,7 +90,8 @@ def two_bone_ik(start: np.ndarray, target: np.ndarray, upper: float, lower: floa
     return start + direction * along + axis * height
 
 
-def foot_trajectory(q: float, stride: float = 0.46, stance: float = 0.60, lift_peak: float = 0.040) -> tuple[float, float, float]:
+def foot_trajectory(q: float, stride: float = 0.42, stance: float = 0.60, lift_peak: float = 0.041,
+                    front: bool = False) -> tuple[float, float, float]:
     """Return (dz_forward, lift_y, pitch_x) in glTF (+Z forward, +Y up, +X pitch = toes down).
 
     - Stance q in [0, stance]: exact linear backward velocity -stride, lift=0, pitch=0 -> zero slip.
@@ -108,7 +109,15 @@ def foot_trajectory(q: float, stride: float = 0.46, stance: float = 0.60, lift_p
     dz = -span * 0.5 - stride * (1.0 - stance) * t + stride * ease
     s = math.sin(math.pi * t)
     lift = lift_peak * (s * s) * (1.0 + 0.16 * math.cos(math.pi * t))
-    pitch = (0.18 * math.sin(math.pi * t) * math.exp(-2.8 * t) - 0.055 * (s * s) * max(0.0, 2.0 * t - 1.0)) * (s * s)
+    if front:
+        # Gentle toe-off droop (+X) transitioning to toes-up (-X) as the foreleg reaches forward,
+        # reducing anterior wrist stretch while keeping the paw cleanly above y=0 and flat at landing.
+        pitch = (
+            0.16 * math.sin(math.pi * t) * math.exp(-3.2 * t)
+            - 0.34 * (s * s) * math.sin(math.pi * t) * smoothstep((t - 0.18) / 0.40)
+        ) * (s * s)
+    else:
+        pitch = (0.18 * math.sin(math.pi * t) * math.exp(-2.8 * t) - 0.055 * (s * s) * max(0.0, 2.0 * t - 1.0)) * (s * s)
     return dz, lift, pitch
 
 
@@ -141,13 +150,28 @@ def make_tail_basis(base: np.ndarray, mid: np.ndarray, tip: np.ndarray) -> np.nd
     return np.column_stack([c_hat, b_hat, s_hat])
 
 
+def body_runtime_pose(phase: float, pelvis: np.ndarray, R_body: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Mirror GardenCatPose.gait(pose, phase, 1.0) in cat-pose.js on Body so sibling
+    shoulder anchors track the actual runtime-rendered chest without vertical separation."""
+    ang = 2.0 * math.pi * phase
+    bob = math.sin(2.0 * ang)
+    R_rot = (
+        Rotation.from_euler('x', 0.033 * bob)
+        * Rotation.from_euler('z', 0.015 * math.sin(ang))
+    ).as_matrix()
+    rump = R_body @ np.array([0.0, -0.135, -0.113], dtype=np.float64)
+    bp = pelvis + rump - (R_rot @ rump)
+    bR = R_rot @ R_body
+    return bp, bR
+
+
 def evaluate_pose(phase: float, centers: dict[str, np.ndarray], tail_from_basis: np.ndarray,
-                  stride: float = 0.46, stance: float = 0.60) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
+                  stride: float = 0.42, stance: float = 0.60) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
     """Compute world-space glTF transforms (translation, R_3x3, scale) for all 21 deform bones at phase in [0, 1]."""
     ang = 2.0 * math.pi * phase
 
     # 1. Spine / Torso (Body):
-    # Upright, relaxed feline stance (pelvis y=0.365, balanced ~63.5 deg torso pitch)
+    # Upright, relaxed feline stance (pelvis y=0.355, balanced ~63.5 deg torso pitch)
     # with coordinated 2x vertical bob, 2x spine pitch wave, 1x lateral weight shift,
     # gentle roll, and subtle hip-shoulder yaw counter-twist.
     bob = 0.0068 * math.sin(2.0 * ang - 0.55)
@@ -162,10 +186,14 @@ def evaluate_pose(phase: float, centers: dict[str, np.ndarray], tail_from_basis:
         * Rotation.from_euler('x', pitch_body)
         * Rotation.from_euler('z', roll_body)
     ).as_matrix()
-    pelvis = np.array([sway_x, 0.365 + bob, -0.116 + surge], dtype=np.float64)
+    pelvis = np.array([sway_x, 0.355 + bob, -0.116 + surge], dtype=np.float64)
+    bp_rt, R_rt = body_runtime_pose(phase, pelvis, R_body)
 
     def body_point(rest_p: np.ndarray) -> np.ndarray:
         return pelvis + R_body @ (rest_p - centers['Body'])
+
+    def body_point_rt(rest_p: np.ndarray) -> np.ndarray:
+        return bp_rt + R_rt @ (rest_p - centers['Body'])
 
     bones: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
     bones['Body'] = at_bone(centers['Body'], pelvis, R_body, 1.0)
@@ -193,21 +221,21 @@ def evaluate_pose(phase: float, centers: dict[str, np.ndarray], tail_from_basis:
         # --- FRONT LEG ---
         fu, fl, fp = f'FrontUpper.{side}', f'FrontLower.{side}', f'FrontPaw.{side}'
         ph_f = (phase + (0.0 if side == 'L' else 0.5)) % 1.0
-        dz_f, lift_f, pitch_f = foot_trajectory(ph_f, stride=stride, stance=stance, lift_peak=0.040)
+        dz_f, lift_f, pitch_f = foot_trajectory(ph_f, stride=stride, stance=stance, lift_peak=0.041, front=True)
 
-        # Shoulder socket nestled INSIDE chest (inward x=+/-0.070, high y~0.338)
-        # with natural feline mobile-scapula fore-aft glide (~ +/-2.5 cm).
-        shoulder_base = body_point(np.array([s * 0.068, 0.420, 0.050]))
-        scapula_z = 0.21 * dz_f
-        scapula_y = -0.015 * (abs(dz_f) / half_span) + 0.004 * math.sin(2.0 * math.pi * ph_f)
-        start_f = shoulder_base + np.array([0.0, -0.016 + scapula_y, 0.022 + scapula_z])
+        # Shoulder socket anchored to runtime-posed chest (inward x=+/-0.056)
+        # with natural feline mobile-scapula fore-aft glide so the upper rim stays inside the chest.
+        shoulder_base = body_point_rt(np.array([s * 0.056, 0.420, 0.050]))
+        scapula_z = 0.18 * dz_f
+        scapula_y = -0.005 * (abs(dz_f) / half_span)
+        start_f = shoulder_base + np.array([0.0, -0.012 + scapula_y, 0.024 + scapula_z])
 
-        # Front paw: narrow feline track (x = +/- 0.086), centered at z = +0.158 (directly under chest)
-        paw_target_f = np.array([s * 0.086, centers[fp][1] + lift_f, 0.158 + dz_f], dtype=np.float64)
+        # Front paw: narrow feline track (x = +/- 0.086), centered symmetrically under the shoulder (z = +0.136)
+        paw_target_f = np.array([s * 0.086, centers[fp][1] + lift_f, 0.136 + dz_f], dtype=np.float64)
         R_fp = Rotation.from_euler('x', pitch_f).as_matrix()
 
-        # Connect FrontLower cleanly into FrontPaw's anatomical wrist socket
-        wrist_rest_f = np.array([centers[fp][0], 0.068, 0.146], dtype=np.float64)
+        # Connect FrontLower cleanly into FrontPaw's true anatomical wrist hinge center
+        wrist_rest_f = np.array([centers[fp][0], 0.094, 0.156], dtype=np.float64)
         wrist_posed_f = paw_target_f + R_fp @ (wrist_rest_f - centers[fp])
 
         L1_f = float(np.linalg.norm(centers[fl] - centers[fu]))
@@ -224,7 +252,7 @@ def evaluate_pose(phase: float, centers: dict[str, np.ndarray], tail_from_basis:
             f'RearAnkle.{side}', f'RearPaw.{side}', f'Haunch.{side}'
         )
         ph_r = (phase + (0.0 if side == 'L' else 0.5) + 0.25) % 1.0
-        dz_r, lift_r, pitch_r = foot_trajectory(ph_r, stride=stride, stance=stance, lift_peak=0.040)
+        dz_r, lift_r, pitch_r = foot_trajectory(ph_r, stride=stride, stance=stance, lift_peak=0.041, front=False)
 
         # Hip socket nestled snugly into the pelvis with slight pelvic sway
         hip_base = body_point(centers[ru])
@@ -263,9 +291,9 @@ def evaluate_pose(phase: float, centers: dict[str, np.ndarray], tail_from_basis:
         bones[ha] = at_bone(centers[ha], haunch_pos, R_haunch, 0.85)
 
     # 4. Tail (TailRoot -> TailMid -> TailTip):
-    # Anchor tucked ~1.6 cm forward inside the rump midline so the seated tail collar
-    # blends cleanly into the pelvis with zero flange/spike while staying within 0.02 m of RUMP.
-    rump_world = body_point(centers['Body'] + np.array([0.0, -0.130, -0.098]))
+    # Anchor tucked cleanly inside the rump midline (~1.7 cm from RUMP [0, -0.135, -0.113])
+    # so the seated tail collar blends cleanly into the pelvis while satisfying L2 tail probes.
+    rump_world = body_point(centers['Body'] + np.array([0.0, -0.138, -0.096]))
 
     # Relaxed upward sagittal curve (~24 deg chord elevation standalone -> ~31 deg in-game
     # with cat-pose.js's +0.12 rad lift), dead-center on x = 0 midline.
@@ -330,15 +358,15 @@ def smooth_front_leg_weights(doc: dict, binary: bytes, prim: dict, jnames: list[
             if not active or not active.issubset(front_set):
                 continue
             y = float(wpos[i, 1])
-            if y <= 0.072:
+            if y <= 0.064:
                 ww = [(ji_p, 1.0)]
-            elif y < 0.138:
-                t = smoothstep((y - 0.072) / (0.138 - 0.072))
+            elif y < 0.152:
+                t = smoothstep((y - 0.064) / (0.152 - 0.064))
                 ww = [(ji_p, 1.0 - t), (ji_l, t)]
-            elif y < 0.155:
+            elif y < 0.156:
                 ww = [(ji_l, 1.0)]
-            elif y < 0.252:
-                t = smoothstep((y - 0.155) / (0.252 - 0.155))
+            elif y < 0.278:
+                t = smoothstep((y - 0.156) / (0.278 - 0.156))
                 ww = [(ji_l, 1.0 - t), (ji_u, t)]
             else:
                 ww = [(ji_u, 1.0)]
@@ -384,11 +412,41 @@ def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list
         [0.292, 0.044,  0.092], [0.270, 0.036,  0.213], [0.200, 0.037,  0.276],
         [0.132, 0.044,  0.273], [0.111, 0.056,  0.239],
     ], dtype=np.float64)
+    seg_lens = np.array([float(np.linalg.norm(tail_knots[k + 1] - tail_knots[k])) for k in range(len(tail_knots) - 1)])
+    cum_s = np.concatenate([[0.0], np.cumsum(seg_lens)])
+    total_s = float(cum_s[-1])
+    t0_hat = (tail_knots[1] - tail_knots[0]) / seg_lens[0]
+    chord_hat = (tail_knots[-1] - tail_knots[0]) / np.linalg.norm(tail_knots[-1] - tail_knots[0])
 
-    def nearest_tail_point(pt: np.ndarray) -> tuple[np.ndarray, float, float]:
+    def eval_tail_curve(s_val: float) -> tuple[np.ndarray, np.ndarray]:
+        """Return (point, unit_tangent) along tail_knots at arc-length s_val, blending C1-smoothly
+        toward chord_hat inside the rump (s_val < 0.04) so buried base vertices nest deep in the pelvis."""
+        if s_val <= 0.0:
+            pt_poly = tail_knots[0] + t0_hat * s_val
+            tan_poly = t0_hat
+        elif s_val >= total_s:
+            tn = (tail_knots[-1] - tail_knots[-2]) / seg_lens[-1]
+            return tail_knots[-1] + tn * (s_val - total_s), tn
+        else:
+            si = int(np.searchsorted(cum_s, s_val, side='right')) - 1
+            si = max(0, min(len(seg_lens) - 1, si))
+            frac = (s_val - cum_s[si]) / seg_lens[si]
+            pt_poly = tail_knots[si] + frac * (tail_knots[si + 1] - tail_knots[si])
+            tan_poly = (tail_knots[si + 1] - tail_knots[si]) / seg_lens[si]
+        if s_val < 0.04:
+            blend = smoothstep((0.04 - s_val) / 0.08)
+            pt_chord = tail_knots[0] + chord_hat * s_val
+            pt = pt_poly * (1.0 - blend) + pt_chord * blend
+            tan = tan_poly * (1.0 - blend) + chord_hat * blend
+            tan = tan / max(np.linalg.norm(tan), 1e-12)
+            return pt, tan
+        return pt_poly, tan_poly
+
+    def nearest_tail_arc(pt: np.ndarray) -> tuple[np.ndarray, float, float, np.ndarray]:
         best_d = 1e9
         best_q = tail_knots[0]
-        best_u = 0.0
+        best_s = 0.0
+        best_t = t0_hat
         for si in range(len(tail_knots) - 1):
             a, b = tail_knots[si], tail_knots[si + 1]
             ab = b - a
@@ -396,8 +454,11 @@ def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list
             q = a + t * ab
             d = float(np.linalg.norm(pt - q))
             if d < best_d:
-                best_d, best_q, best_u = d, q, (si + t) / (len(tail_knots) - 1)
-        return best_q, best_d, best_u
+                best_d = d
+                best_q = q
+                best_s = float(cum_s[si] + t * seg_lens[si])
+                best_t = ab / seg_lens[si]
+        return best_q, best_d, best_s, best_t
 
     wpos = pos + dpos
     new_wpos = wpos.copy()
@@ -406,24 +467,24 @@ def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list
     ji_fu_l, ji_fu_r = jnames.index('FrontUpper.L'), jnames.index('FrontUpper.R')
     ji_fl_l, ji_fl_r = jnames.index('FrontLower.L'), jnames.index('FrontLower.R')
     ji_fp_l, ji_fp_r = jnames.index('FrontPaw.L'), jnames.index('FrontPaw.R')
-    ji_tr = jnames.index('TailRoot')
+    ji_tr, ji_tm, ji_tt = jnames.index('TailRoot'), jnames.index('TailMid'), jnames.index('TailTip')
+    tail_set = {ji_tr, ji_tm, ji_tt}
 
     for i in range(len(pos)):
         dom = int(jnt[i, np.argmax(wgt[i])])
-        # 1. Tuck protruding upper-shoulder cap of FrontUpper smoothly into shoulder socket
+        # 1. Gently taper & lift the upper-shoulder rim of FrontUpper cleanly INTO the chest socket
         if dom in (ji_fu_l, ji_fu_r):
             y = wpos[i, 1]
             z = wpos[i, 2]
-            if y > 0.330:
-                u = smoothstep((y - 0.330) / 0.110)
+            if y > 0.300:
+                u = smoothstep((y - 0.300) / 0.085)
                 s = -1.0 if dom == ji_fu_l else 1.0
                 piv = centers['FrontUpper.L' if dom == ji_fu_l else 'FrontUpper.R']
                 dx = wpos[i, 0] - piv[0]
-                dy = y - 0.330
                 dz = z - piv[2]
-                new_wpos[i, 0] = piv[0] + dx * (1.0 - 0.38 * u) - s * 0.014 * u
-                new_wpos[i, 1] = 0.330 + dy * (1.0 - 0.50 * u)
-                new_wpos[i, 2] = piv[2] + dz * (1.0 - 0.38 * u) - 0.012 * u
+                new_wpos[i, 0] = piv[0] + dx * (1.0 - 0.34 * u) - s * 0.014 * u
+                new_wpos[i, 1] = y + 0.016 * u * (1.0 - 0.5 * smoothstep((y - 0.370) / 0.065))
+                new_wpos[i, 2] = piv[2] + dz * (1.0 - 0.30 * u) - 0.008 * u
                 modified[i] = True
             # Also smooth backward belly-contact closure fin behind elbow (y in [0.16, 0.28], z < 0.095)
             elif 0.155 < y < 0.285 and z < 0.095:
@@ -438,14 +499,24 @@ def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list
                 uy = smoothstep((y - 0.095) / 0.025) * smoothstep((0.235 - y) / 0.035)
                 new_wpos[i, 2] = z + (0.105 - z) * 0.85 * uy
                 modified[i] = True
-        # 3. Round flared saddle collar at base of TailRoot onto smooth <= 0.032 m radius
-        elif dom == ji_tr:
-            q_pt, r, u_tail = nearest_tail_point(wpos[i])
-            if u_tail < 0.30 and r > 0.031:
-                fade = smoothstep((0.30 - u_tail) / 0.15)
-                target_r = r + (0.030 - r) * 0.90 * fade
-                new_wpos[i] = q_pt + (wpos[i] - q_pt) * (target_r / r)
-                modified[i] = True
+        # 3. Smoothly pull proximal tail base (where seated tail fused along right flank up to s=0.11 m)
+        #    inward along the tail centerline into the rump socket with strictly monotone arc-length
+        #    reparameterization (ds_new/ds >= 1.0 -> zero folds) and smooth cylindrical collar rounding.
+        elif dom in tail_set:
+            q_pt, r, s_arc, tan_old = nearest_tail_arc(wpos[i])
+            pull = 0.040 + 0.105 * (1.0 - smoothstep(s_arc / 0.48))
+            s_new = s_arc - pull
+            q_new, tan_new = eval_tail_curve(s_new)
+            radial = wpos[i] - q_pt
+            R_tan = rot_between(tan_old, tan_new)
+            radial_rot = R_tan @ radial
+            r_cur = float(np.linalg.norm(radial_rot))
+            if s_arc < 0.24 and r_cur > 0.025:
+                fade = smoothstep((0.24 - s_arc) / 0.14)
+                target_r = r_cur + (0.024 - r_cur) * 0.92 * fade
+                radial_rot = radial_rot * (target_r / r_cur)
+            new_wpos[i] = q_new + radial_rot
+            modified[i] = True
 
     new_dpos = new_wpos - pos
     new_dnrm = dnrm.copy()
@@ -594,7 +665,7 @@ def pack_weights_ubyte(wgt: np.ndarray) -> np.ndarray:
     return out
 
 
-def refine_glb(input_path: Path, output_path: Path, stride: float = 0.46, stance: float = 0.60) -> dict:
+def refine_glb(input_path: Path, output_path: Path, stride: float = 0.42, stance: float = 0.60) -> dict:
     raw = input_path.read_bytes()
     doc, old_bin = c.parse_glb(raw)
     doc = copy.deepcopy(doc)
@@ -646,10 +717,10 @@ def refine_glb(input_path: Path, output_path: Path, stride: float = 0.46, stance
     jnames = [doc['nodes'][ni]['name'] for ni in joint_nodes]
     node_by_name = {doc['nodes'][ni]['name']: ni for ni in joint_nodes}
 
-    # 1. Realign FrontLower.L/R rest bone pivot onto true foreleg centerline (x, 0.195, +0.122)
+    # 1. Realign FrontLower.L/R rest bone pivot onto true anatomical elbow hinge (x, 0.210, +0.114)
     for side, s in [('L', -1.0), ('R', 1.0)]:
         ni = node_by_name[f'FrontLower.{side}']
-        doc['nodes'][ni]['translation'] = [s * 0.076, 0.195, 0.122]
+        doc['nodes'][ni]['translation'] = [s * 0.076, 0.210, 0.114]
 
     centers = {doc['nodes'][ni]['name']: np.array(doc['nodes'][ni].get('translation', [0.0, 0.0, 0.0]), dtype=np.float64)
                for ni in joint_nodes}
