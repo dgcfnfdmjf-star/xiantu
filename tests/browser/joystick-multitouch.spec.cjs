@@ -26,12 +26,7 @@ async function contact(locator, id, fractionX = .5) {
   return {id, x: rect.x + rect.width * fractionX, y: rect.y + rect.height / 2};
 }
 
-async function expectStopped(page) {
-  expect(await page.evaluate(() => {
-    const keys = FLAT_WORLD.keys;
-    return !keys.joystick && !keys.w && !keys.s && !keys.a && !keys.d && !FLAT_WORLD.target;
-  })).toBe(true);
-  await expect(page.locator('#virtualJoystick')).not.toHaveClass(/\bactive\b/);
+async function expectStationary(page) {
   const position = () => page.evaluate(() => [FLAT_WORLD.player.x, FLAT_WORLD.player.y]);
   const atRelease = await position();
   await page.evaluate(() => new Promise(resolve => {
@@ -40,6 +35,15 @@ async function expectStopped(page) {
     requestAnimationFrame(next);
   }));
   expect(await position()).toEqual(atRelease);
+}
+
+async function expectStopped(page) {
+  expect(await page.evaluate(() => {
+    const keys = FLAT_WORLD.keys;
+    return !keys.joystick && !keys.w && !keys.s && !keys.a && !keys.d && !FLAT_WORLD.target;
+  })).toBe(true);
+  await expect(page.locator('#virtualJoystick')).not.toHaveClass(/\bactive\b/);
+  await expectStationary(page);
 }
 
 test('a second finger can interact at the gate while the joystick is held', async ({page}) => {
@@ -85,6 +89,47 @@ test('a second finger can interact at the gate while the joystick is held', asyn
   await touch('touchEnd');
   await expectStopped(page);
   expect(await page.evaluate(() => window.gateClicks)).toBe(1);
+});
+
+test('a second finger can open the map drawer and character panel while walking', async ({page}) => {
+  const touch = await openMap(page);
+  const left = await contact(page.locator('#virtualJoystick'), 1, .72);
+  const drawer = page.locator('#worldExploreDrawer');
+  const summary = drawer.locator('summary');
+  // Start with an actual moving character and keep the joystick down throughout.
+  await touch('touchStart', left);
+  await page.waitForFunction(() => FLAT_WORLD.moving);
+  const drawerTap = await contact(summary, 2);
+  await touch('touchStart', left, drawerTap);
+  await touch('touchEnd', drawerTap);
+  await expect(drawer).toHaveJSProperty('open', true);
+  await touch('touchStart', left, drawerTap);
+  await touch('touchEnd', drawerTap);
+  await expect(drawer).toHaveJSProperty('open', false);
+
+  const character = page.locator('#panelToggleBtn');
+  await character.evaluate(button => {
+    window.characterTaps = 0;
+    button.addEventListener('click', () => window.characterTaps++, true);
+  });
+  const right = await contact(character, 2);
+  await touch('touchStart', left, right);
+  await touch('touchMove', left, {...right, x: right.x + 70});
+  await touch('touchMove', left, right);
+  await touch('touchEnd', right);
+  await expect(page.locator('#characterPanel')).toBeHidden();
+  await touch('touchStart', left, right);
+  await touch('touchEnd', right);
+  await expect(page.locator('#characterPanel')).toBeVisible();
+  await expectStationary(page);
+  await touch('touchEnd');
+  expect(await page.evaluate(() => window.characterTaps)).toBe(1);
+  await page.getByRole('button', {name: '关闭角色面板'}).tap();
+  await expectStopped(page);
+  const x = await page.evaluate(() => FLAT_WORLD.player.x);
+  await touch('touchStart', left);
+  await expect.poll(() => page.evaluate(() => FLAT_WORLD.player.x)).toBeGreaterThan(x);
+  await touch('touchEnd');
 });
 
 test('a held map contact allows one skill tap after a walking encounter', async ({page}) => {

@@ -65,6 +65,40 @@ test('equipment bag rows and filter chips meet 44px and show a focus ring',async
  await expect(page.locator('#bagViewV2905 .bv-main').first()).toHaveAttribute('aria-expanded','true');
 });
 
+test('alchemy materials keep their atlas tile, name and count in the bag and recipe',async({page})=>{
+ await boot(page);
+ const names=['灵草','天心草','仙果','龙血果','妖丹','血玉'];
+ await page.evaluate(names=>{
+  player.materials=Object.fromEntries(names.map(name=>[name,3]));
+  player.materials['兽骨']=1;
+  mobileInventoryTab='materials';
+  showMobileInventory();
+ },names);
+ const rows=page.locator('#mobileInventoryCard .mobile-inventory-item');
+ const icons=rows.locator('.xt-material-art');
+ await expect(icons).toHaveCount(6);
+ for(const [i,name] of names.entries()){
+  const row=rows.nth(i);
+  await expect(row.locator('.name')).toHaveText(name);
+  await expect(row.locator('.count')).toHaveText('×3');
+  const image=row.locator('img');
+  await image.evaluate(img=>img.decode());
+  const tile=await image.evaluate(img=>{
+   const frame=img.parentElement.getBoundingClientRect(),atlas=img.getBoundingClientRect();
+   return [(frame.left-atlas.left)/frame.width,(frame.top-atlas.top)/frame.height,atlas.width/frame.width,atlas.height/frame.height];
+  });
+  expect(tile).toEqual([i%3,Math.floor(i/3),3,2]);
+ }
+ await expect(rows.filter({hasText:'兽骨'}).locator('.xt-cell-icon')).toHaveText('🦴');
+ await page.evaluate(()=>{closeMobileInventory();showAlchemy();});
+ await expect(page.locator('#recipeList .alchemy-have-v2868119.ok').filter({hasText:'灵草x2(3)'}).first()).toBeVisible();
+ await expect(page.locator('#recipeList .alchemy-have-v2868119.short').filter({hasText:'灵草x8(3)'}).first()).toBeVisible();
+ const herb=page.locator('#materialInventory .material-tag').filter({hasText:'天心草'});
+ await herb.locator('img').evaluate(img=>{img.src='data:image/webp,broken';});
+ await expect(herb.locator('.xt-material-art')).toHaveText('🌱');
+ await expect(herb).toContainText('天心草 x3');
+});
+
 test('shop tabs and buy buttons meet 44px, cells share the frame and focus is visible',async({page})=>{
  await boot(page);
  for(const tab of ['pill','gear','material']){

@@ -6,7 +6,7 @@ let loading=null;
 // V28.68.119 alchemy show (audit A4): flying pills, 紫霄丹雷, bagua fire, herb smoke. All pools are allocated at mount.
 const MAX_PILLS=10,TRAIL=8,BOLTS=3,BOLT_POINTS=33,BRANCH_POINTS=17,DURATION=5.2,BOLT_LIFE=.36,MOUTH_TOP=2.95;
 const BOLT_OFFSETS=[[0,0],[.024,.01],[-.022,-.012],[.05,-.02],[-.05,.022]],BOLT_VERTS=BOLT_OFFSETS.length*(BOLT_POINTS-1+BRANCH_POINTS-1)*2;
-const HERB_COLORS=[0x94e995,0xd3eeff,0xffae72,0xec83a7,0xc6a4ff];
+const HERB_COLORS=[0x91b393,0xacc0a4,0xd3ae79,0xbc8076,0xb09ba9];
 const whole=v=>Number.isSafeInteger(v)&&v>0?v:0;
 // What the stage shows for a committed result: one pill per pill made (up to MAX_PILLS),
 // grey smoke when any furnace failed, and thunder on a full-success x10 or an alchemy level-up.
@@ -30,6 +30,7 @@ function loadThree(){
 function create(THREE,host,options){
  let renderer=null,scene=null,envTarget=null,resizeObserver=null,observer=null,raf=0,disposed=false;
  let started=0,last=0,active=null,slow=0,low=!!options.low;
+ let prepareHerbs;
  let cachedShow={pills:0,total:0,smoke:0,thunder:false};
  const caption=options.caption,resources=new Set();let seed=110123;
  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -50,21 +51,21 @@ function create(THREE,host,options){
  function lost(event){event.preventDefault();fallback();}
  function visibility(){if(document.hidden||!options.current())dispose();}
  let camera,alc,formation,fire,smoke,herbs,pills,pillHalo,firePositions,smokePositions,trigrams,ringGlow,bellyGlow,herbTrail,trayGlow,puff,bolts,boltFlash,boltImpact,boltLight;
- const TRAY=new THREE.Vector3(2.35,.02,1.15);
+ const TRAY=new THREE.Vector3(1.64,.015,.86);
  try{
   renderer=new THREE.WebGLRenderer({alpha:true,antialias:!low,powerPreference:'low-power'});
   renderer.domElement.setAttribute('aria-hidden','true');renderer.domElement.addEventListener('webglcontextlost',lost);
-  renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
-  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(38,1,.1,40);camera.position.set(0,3.5,8.6);camera.lookAt(0,2.0,0);
+  renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.92;
+  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(38,1,.1,40);camera.position.set(0,3.65,9.5);camera.lookAt(0,1.8,0);
   function texture(w,h,paint){const c=document.createElement('canvas');c.width=w;c.height=h;paint(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);resources.add(t);return t;}
   const glow=texture(64,64,g=>{const grad=g.createRadialGradient(32,32,0,32,32,32);grad.addColorStop(0,'#fff');grad.addColorStop(.2,'rgba(255,255,255,.7)');grad.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=grad;g.fillRect(0,0,64,64);});
   function makeGlow(color,size,opacity){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:glow,color,opacity,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));s.scale.set(size,size,1);return s;}
-  const env=texture(128,64,g=>{const grad=g.createLinearGradient(0,0,0,64);for(const [at,color] of [[0,'#fff2c4'],[.3,'#6fbfa6'],[.55,'#1a5a52'],[.7,'#a8802f'],[1,'#10231f']])grad.addColorStop(at,color);g.fillStyle=grad;g.fillRect(0,0,128,64);});
+  const env=texture(128,64,g=>{const grad=g.createLinearGradient(0,0,0,64);for(const [at,color] of [[0,'#dfc69c'],[.3,'#9bada2'],[.55,'#314b45'],[.7,'#72543f'],[1,'#15221e']])grad.addColorStop(at,color);g.fillStyle=grad;g.fillRect(0,0,128,64);});
   env.encoding=THREE.sRGBEncoding;env.mapping=THREE.EquirectangularReflectionMapping;
   const pmrem=new THREE.PMREMGenerator(renderer);try{envTarget=pmrem.fromEquirectangular(env);scene.environment=envTarget.texture;}finally{pmrem.dispose();}
-  scene.add(new THREE.HemisphereLight(0x9fe8d0,0x10231f,.6));
-  const key=new THREE.DirectionalLight(0xffe2a8,1.5);key.position.set(3,6,6);scene.add(key);
-  const rim=new THREE.DirectionalLight(0x57e0c0,1.1);rim.position.set(-5,3,-4);scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0xb4c7b3,0x1b1711,.46));
+  const key=new THREE.DirectionalLight(0xffdaae,1.05);key.position.set(-3,6,5);scene.add(key);
+  const rim=new THREE.DirectionalLight(0x86b8aa,.60);rim.position.set(4,3,-4);scene.add(rim);
   alc={scene,makeGlow,updaters:[]};
 
 // Bronze-gold three-legged 丹炉: lathe body, legs, ears, lid and jade inner glow.
@@ -72,7 +73,7 @@ function create(THREE,host,options){
   const ALC = alc;
   const group = new THREE.Group();
   const MOUTH_Y = 2.55;
-  const JADE = 0x1fd6a0;
+  const JADE = 0x75b39b;
 
   function profile(pts, divisions) {
     const curve = new THREE.SplineCurve(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }));
@@ -86,9 +87,10 @@ function create(THREE,host,options){
     c.height = 512;
     const g = c.getContext('2d');
     const grad = g.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#e6c068');
-    grad.addColorStop(0.5, '#c79a45');
-    grad.addColorStop(1, '#7d5f2c');
+    grad.addColorStop(0, '#98805a');
+    grad.addColorStop(0.45, '#997046');
+    grad.addColorStop(0.78, '#755537');
+    grad.addColorStop(1, '#494031');
     g.fillStyle = grad;
     g.fillRect(0, 0, 512, 512);
 
@@ -96,7 +98,7 @@ function create(THREE,host,options){
       const x = random() * 512;
       const y = Math.pow(random(), 0.6) * 512;
       const r = 1 + random() * 7;
-      g.fillStyle = 'rgba(40,130,110,' + (0.04 + random() * 0.16) + ')';
+      g.fillStyle = 'rgba(57,100,83,' + (0.09 + random() * 0.24) + ')';
       g.beginPath();
       g.arc(x, y, r, 0, Math.PI * 2);
       g.fill();
@@ -107,10 +109,10 @@ function create(THREE,host,options){
       g.fillRect(0, y, 512, h);
     }
     const top = 150;
-    band(top - 8, 4, '#ffe9a8');
-    band(top, 44, '#154a44');
-    band(top + 48, 4, '#ffe9a8');
-    g.strokeStyle = '#f2cf78';
+    band(top - 8, 4, '#c19c64');
+    band(top, 44, '#3a5045');
+    band(top + 48, 4, '#c19c64');
+    g.strokeStyle = '#c4a673';
     g.lineWidth = 3;
     for (let x = 0; x < 512; x += 64) {
       g.beginPath();
@@ -131,10 +133,10 @@ function create(THREE,host,options){
     return tex;
   }
 
-  const bronze = new THREE.MeshStandardMaterial({ map: makeBronzeMap(), metalness: 0.92, roughness: 0.36, envMapIntensity: 0.75 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd9a93f, metalness: 1, roughness: 0.28, envMapIntensity: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x0c2a26, metalness: 0.4, roughness: 0.8, emissive: 0x0f6e55, emissiveIntensity: 0.6 });
-  const gemMat = new THREE.MeshBasicMaterial({ color: 0x7ff5d0, toneMapped: false });
+  const bronze = new THREE.MeshStandardMaterial({ map: makeBronzeMap(), metalness: 0.52, roughness: 0.73, envMapIntensity: 0.5 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0x744b29, metalness: 0.8, roughness: 0.4, envMapIntensity: 0.58 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x142a23, metalness: 0.25, roughness: 0.8, emissive: 0x16362c, emissiveIntensity: 0.22 });
+  const gemMat = new THREE.MeshBasicMaterial({ color: 0x549b80, toneMapped: false });
 
   // Body: outer wall rises to the flared rim, inner wall drops back down.
   const bodyPts = profile([[0.01, 0.62], [0.55, 0.66], [1.05, 0.95], [1.32, 1.4], [1.2, 1.9], [0.92, 2.2], [0.86, 2.36], [1.03, MOUTH_Y]], 24);
@@ -187,9 +189,9 @@ function create(THREE,host,options){
     c.width = c.height = 128;
     const g = c.getContext('2d');
     const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-    grad.addColorStop(0, '#d6fff0');
-    grad.addColorStop(0.5, '#3fcfa2');
-    grad.addColorStop(1, '#0a4f43');
+    grad.addColorStop(0, '#abc4a4');
+    grad.addColorStop(0.5, '#71917a');
+    grad.addColorStop(1, '#3b574b');
     g.fillStyle = grad;
     g.fillRect(0, 0, 128, 128);
     g.fillStyle = '#3a2606';
@@ -210,7 +212,7 @@ function create(THREE,host,options){
   const sealFrame = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.045, 10, 40), gold);
   sealFrame.position.copy(seal.position);
   group.add(sealFrame);
-  const sealGlow = ALC.makeGlow(JADE, 1.1, 0.4);
+  const sealGlow = ALC.makeGlow(JADE, 0.72, 0.08);
   sealGlow.position.set(0, 1.32, 1.45);
   group.add(sealGlow);
 
@@ -229,21 +231,22 @@ function create(THREE,host,options){
   const orb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 16), gemMat);
   orb.position.y = 1.13;
   lid.add(orb);
-  const orbGlow = ALC.makeGlow(JADE, 0.9, 0.7);
+  const orbGlow = ALC.makeGlow(JADE, 0.48, 0.1);
   orbGlow.position.y = 1.13;
   lid.add(orbGlow);
   group.add(lid);
 
   // Glow from the mouth; drawn over the rim so it bleeds like bloom.
-  const innerGlow = ALC.makeGlow(JADE, 3.4, 0.7);
+  const innerGlow = ALC.makeGlow(JADE, 1.8, 0);
   innerGlow.position.y = MOUTH_Y + 0.05;
   innerGlow.material.depthTest = false;
   innerGlow.renderOrder = 5;
+  innerGlow.visible = false;
   group.add(innerGlow);
-  const backHalo = ALC.makeGlow(0x2fbf9a, 6.0, 0.24);
+  const backHalo = ALC.makeGlow(0x618f77, 4.5, 0.08);
   backHalo.position.set(0, 1.8, -1.6);
   group.add(backHalo);
-  const innerLight = new THREE.PointLight(JADE, 1.4, 6, 2);
+  const innerLight = new THREE.PointLight(JADE, 0, 4, 2);
   innerLight.position.y = MOUTH_Y + 0.4;
   group.add(innerLight);
 
@@ -254,39 +257,61 @@ function create(THREE,host,options){
   group.mouthY = MOUTH_Y;
   group.gold = gold;
   group.bellyRadius = 1.32;
-  group.glowLevel = 0.5; // 0..1, set by fire/alchemy state
+  group.glowLevel = 0; // 0..1, set by fire/alchemy state
   group.lidOpen = 0; // 0..1, target for the lid lift
 
   let glow = group.glowLevel;
-  let lidAmt = 0;
 
   ALC.scene.add(group);
   ALC.cauldron = group;
 
   ALC.updaters.push(function (dt, t) {
     glow += (group.glowLevel - glow) * Math.min(1, dt * 4);
-    lidAmt += (group.lidOpen - lidAmt) * Math.min(1, dt * 5);
+    const lidAmt = group.lidOpen;
 
     const flicker = 0.92 + 0.08 * Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1);
     const breathe = 0.5 + 0.5 * Math.sin(t * 1.4);
-    innerGlow.material.opacity = (0.2 + 0.5 * glow) * flicker;
-    innerGlow.scale.setScalar((2.4 + 1.2 * glow) * (0.97 + 0.05 * breathe));
-    innerLight.intensity = (0.6 + 2.2 * glow) * flicker;
-    sealGlow.material.opacity = (0.15 + 0.35 * glow) * flicker;
-    backHalo.material.opacity = 0.18 + 0.25 * glow;
-    orbGlow.material.opacity = 0.45 + 0.35 * breathe;
+    innerGlow.material.opacity = 0.48 * lidAmt * glow * flicker;
+    innerGlow.visible = innerGlow.material.opacity > 0;
+    innerGlow.scale.set(2.15, 0.48 + 0.3 * glow, 1);
+    innerLight.intensity = 0.6 * glow * lidAmt * flicker;
+    sealGlow.material.opacity = (0.05 + 0.04 * glow) * flicker;
+    backHalo.material.opacity = 0.08 + 0.04 * glow;
+    orbGlow.material.opacity = 0.07 + 0.03 * breathe;
 
     // Lid lifts and tips back; rattles faintly as the fire rises.
     const rattle = Math.max(0, glow - 0.6) * 0.03;
-    lid.position.y = LID_Y + lidAmt * 1.15 + Math.abs(Math.sin(t * 19)) * rattle;
+    lid.position.x = -lidAmt * 0.8;
+    lid.position.y = LID_Y + lidAmt * 0.92 + Math.abs(Math.sin(t * 19)) * rattle;
     lid.rotation.x = -lidAmt * 0.32;
-    lid.rotation.z = Math.sin(t * 23) * rattle * 0.5;
+    lid.rotation.z = lidAmt * 0.15 + Math.sin(t * 23) * rattle * 0.5;
   });
 })();
 
 
-  const stone=new THREE.MeshPhongMaterial({color:0x041412,flatShading:true});
-  const altar=new THREE.Mesh(new THREE.CylinderGeometry(2.25,2.5,.22,8),stone);altar.position.y=-.17;scene.add(altar);
+  // Bake the fixed contact shadows into the altar stone. The glyphs can rotate above it.
+  // The cylinder cap maps +Z to texture right and +X to texture up.
+  const stoneMap=texture(256,256,g=>{
+   g.fillStyle='#323d38';g.fillRect(0,0,256,256);
+   for(let i=0;i<900;i++){
+    g.fillStyle=i%2?'rgba(180,163,125,.10)':'rgba(27,35,31,.14)';
+    g.fillRect(random()*256,random()*256,1+random()*4,1);
+   }
+   function shade(x,z,rx,rz,opacity){
+    const scale=128/2.25;
+    g.save();g.translate(128+z*scale,128-x*scale);g.scale(rz*scale,rx*scale);
+    const grad=g.createRadialGradient(0,0,0,0,0,1);
+    grad.addColorStop(0,'rgba(7,16,13,'+opacity+')');grad.addColorStop(1,'rgba(7,16,13,0)');
+    g.fillStyle=grad;g.fillRect(-1,-1,2,2);g.restore();
+   }
+   shade(.06,.03,1.55,1.18,.82);
+   for(const angle of [Math.PI,Math.PI/3,-Math.PI/3])shade(Math.sin(angle)*.82,Math.cos(angle)*.82,.36,.32,.92);
+   shade(TRAY.x,TRAY.z,.74,.65,.88);
+  });
+  stoneMap.encoding=THREE.sRGBEncoding;
+  const stone=new THREE.MeshStandardMaterial({map:stoneMap,metalness:.08,roughness:.92,flatShading:true});
+  const stoneEdge=new THREE.MeshStandardMaterial({color:0x07100c,roughness:.95,flatShading:true});
+  const altar=new THREE.Mesh(new THREE.CylinderGeometry(2.25,2.45,.22,8),[stoneEdge,stone,stoneEdge]);altar.position.y=-.17;scene.add(altar);
   // V28.68.119: gilded bagua on jade, thicker strokes so it reads against the teal stage.
   function trigram(g,i,w){for(let j=0;j<3;j++){const y=85+j*7;if((i>>j)&1)g.fillRect(-11,y,22,w);else{g.fillRect(-11,y,8,w);g.fillRect(3,y,8,w);}}}
   const glyph=texture(256,256,g=>{
@@ -295,7 +320,7 @@ function create(THREE,host,options){
    for(let i=0;i<8;i++){g.save();g.rotate(i*Math.PI/4);trigram(g,i,3);g.restore();}
    g.beginPath();g.arc(0,0,42,-Math.PI/2,Math.PI/2);g.arc(0,21,21,Math.PI/2,Math.PI*1.5,true);g.arc(0,-21,21,Math.PI/2,Math.PI*1.5);g.stroke();
   });
-  formation=new THREE.Mesh(new THREE.PlaneGeometry(4.9,4.9),new THREE.MeshBasicMaterial({map:glyph,transparent:true,opacity:.7,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));formation.rotation.x=-Math.PI/2;formation.position.y=.02;scene.add(formation);
+  formation=new THREE.Mesh(new THREE.PlaneGeometry(4.9,4.9),new THREE.MeshBasicMaterial({map:glyph,transparent:true,opacity:.28,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));formation.rotation.x=-Math.PI/2;formation.position.y=.02;scene.add(formation);
   // Lit trigrams share one texture; each 45-degree sector shows only its own trigram (CircleGeometry UVs match the plane).
   const litGlyph=texture(256,256,g=>{g.translate(128,128);g.fillStyle='#fff1c0';g.shadowColor='#ffc960';g.shadowBlur=9;for(let i=0;i<8;i++){g.save();g.rotate(i*Math.PI/4);trigram(g,i,4);trigram(g,i,4);g.restore();}});
   trigrams=[];
@@ -308,24 +333,45 @@ function create(THREE,host,options){
   ringGlow.position.z=.012;formation.add(ringGlow);
   function particles(count,color,size,extra){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(count*3),3));if(extra&&extra.vertexColors)geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(count*3),3));const mat=new THREE.PointsMaterial(Object.assign({map:glow,color,size,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false},extra||{}));const points=new THREE.Points(geo,mat);points.frustumCulled=false;scene.add(points);return points;}
   // Warmer, larger fire under the belly, with a glow that swells while 地火温养.
-  fire=particles(low?32:64,0xffa13d,low?.36:.42);smoke=particles(low?28:48,0x88edca,.35);
+  fire=particles(low?32:64,0xdb8b48,low?.28:.34);smoke=particles(low?28:48,0x88edca,.35);
   firePositions=fire.geometry.attributes.position;smokePositions=smoke.geometry.attributes.position;
-  bellyGlow=makeGlow(0xff8a36,3.4,0);bellyGlow.position.set(0,.55,.4);scene.add(bellyGlow);
+  bellyGlow=makeGlow(0xba783e,2.8,0);bellyGlow.position.set(0,.55,.4);scene.add(bellyGlow);
   const leaf=texture(64,64,g=>{g.fillStyle='#fff';g.beginPath();g.ellipse(32,30,11,22,.5,0,Math.PI*2);g.fill();g.strokeStyle='#477e59';g.lineWidth=3;g.beginPath();g.moveTo(20,54);g.lineTo(42,10);g.stroke();});
-  herbs=[];for(let i=0;i<HERB_COLORS.length;i++){const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:leaf,color:HERB_COLORS[i],transparent:true,depthWrite:false}));sprite.scale.set(.4,.4,1);sprite.visible=false;scene.add(sprite);herbs.push(sprite);}
+  // Each billboard owns its UVs; all known ingredients share the inventory atlas on the GPU.
+  herbs=HERB_COLORS.map(color=>{
+   const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.78,.78),new THREE.MeshBasicMaterial({map:leaf,color,transparent:true,depthWrite:false,toneMapped:false}));
+   mesh.visible=false;scene.add(mesh);return mesh;
+  });
+  let atlasReady=false;
+  const atlas=new THREE.TextureLoader().load('./assets/ui/alchemy-materials.webp',()=>{
+   if(!valid())return;
+   atlasReady=true;if(active)prepareHerbs(active.materials);
+  });
+  atlas.encoding=THREE.sRGBEncoding;atlas.minFilter=THREE.LinearFilter;atlas.generateMipmaps=false;
+  resources.add(atlas);
+  prepareHerbs=names=>{
+   herbs.forEach((mesh,i)=>{
+    const tile=atlasReady && typeof MATERIALS!=='undefined' ? MATERIALS[names[i]]?.atlasTile : undefined;
+    const mapped=Number.isInteger(tile),u=mapped?(tile%3)/3:0,v=mapped?1-Math.floor(tile/3)/2:1;
+    const w=mapped?1/3:1,h=mapped?.5:1,uv=mesh.geometry.attributes.uv;
+    uv.setXY(0,u,v);uv.setXY(1,u+w,v);uv.setXY(2,u,v-h);uv.setXY(3,u+w,v-h);uv.needsUpdate=true;
+    mesh.material.map=mapped?atlas:leaf;
+    mesh.material.color.setHex(mapped?0xffffff:HERB_COLORS[i]);
+   });
+  };
   // Coloured smoke trails: TRAIL points behind each herb, faded through vertex colour (additive).
   herbTrail=particles(HERB_COLORS.length*TRAIL,0xffffff,.42,{vertexColors:true});herbTrail.material.opacity=.9;
   // Vertex-colour fades must not raise canvas alpha, or faded points show as dark dots over the CSS backdrop.
   Object.assign(herbTrail.material,{blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
   // Flying pills: a fixed pool of MAX_PILLS instances plus one halo point each.
   const tray=new THREE.Group();tray.position.copy(TRAY);
-  tray.add(new THREE.Mesh(new THREE.CylinderGeometry(.62,.46,.12,28),new THREE.MeshStandardMaterial({color:0x1f6b56,metalness:.3,roughness:.4,emissive:0x0b3a2e,emissiveIntensity:.6})));
+  tray.add(new THREE.Mesh(new THREE.CylinderGeometry(.62,.46,.12,28),new THREE.MeshStandardMaterial({color:0x06130d,metalness:.14,roughness:.76})));
   const trayRim=new THREE.Mesh(new THREE.TorusGeometry(.62,.035,8,36),alc.cauldron.gold);trayRim.rotation.x=Math.PI/2;trayRim.position.y=.06;tray.add(trayRim);
   scene.add(tray);
-  pills=new THREE.InstancedMesh(new THREE.SphereGeometry(.14,14,10),new THREE.MeshStandardMaterial({color:0xe8b043,metalness:.6,roughness:.3,emissive:0x5a3a0c}),MAX_PILLS);
+  pills=new THREE.InstancedMesh(new THREE.SphereGeometry(.16,14,10),new THREE.MeshStandardMaterial({color:0x9e4b0f,metalness:.36,roughness:.45,emissive:0x301403,emissiveIntensity:.4}),MAX_PILLS);
   pills.count=0;pills.frustumCulled=false;scene.add(pills);
   pillHalo=particles(MAX_PILLS,0xffc65c,.5);pillHalo.geometry.setDrawRange(0,0);
-  trayGlow=makeGlow(0xffd27a,1.8,0);trayGlow.position.set(TRAY.x,TRAY.y+.25,TRAY.z);scene.add(trayGlow);
+  trayGlow=makeGlow(0xc79653,1.6,0);trayGlow.scale.y=.55;trayGlow.position.set(TRAY.x,TRAY.y+.1,TRAY.z);scene.add(trayGlow);
   // Failed furnaces: a grey smoke puff (normal blending so it dims rather than glows).
   puff=particles(low?18:30,0xa3abae,.9,{blending:THREE.NormalBlending});
   // 紫霄丹雷: BOLTS pooled line sets, rebuilt by midpoint displacement while they strike.
@@ -339,8 +385,8 @@ function create(THREE,host,options){
    const line=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));
    line.frustumCulled=false;line.renderOrder=8;line.visible=false;scene.add(line);bolts.push(line);
   }
-  boltFlash=makeGlow(0xb48ce6,9,0);boltFlash.position.set(0,3.2,-1.2);boltFlash.material.depthTest=false;boltFlash.renderOrder=7;scene.add(boltFlash);
-  boltImpact=makeGlow(0xf3e6ff,2.4,0);boltImpact.position.set(0,MOUTH_TOP,0.2);boltImpact.material.depthTest=false;boltImpact.renderOrder=9;scene.add(boltImpact);
+  boltFlash=makeGlow(0xb48ce6,9,0);boltFlash.position.set(0,3.2,-1.2);boltFlash.material.depthTest=false;boltFlash.renderOrder=7;boltFlash.visible=false;scene.add(boltFlash);
+  boltImpact=makeGlow(0xf3e6ff,2.4,0);boltImpact.position.set(0,MOUTH_TOP,0.2);boltImpact.material.depthTest=false;boltImpact.renderOrder=9;boltImpact.visible=false;scene.add(boltImpact);
   boltLight=new THREE.PointLight(0xc9a2ff,0,10,2);boltLight.position.set(0,4.2,1.2);scene.add(boltLight);
   host.appendChild(renderer.domElement);host.classList.add('alchemy-webgl-v110');
   window.addEventListener('resize',resize);document.addEventListener('visibilitychange',visibility);
@@ -381,36 +427,40 @@ function create(THREE,host,options){
   }
   pos.needsUpdate=true;
  }
- function herbAt(i,p,out){return out.set((i%2?1:-1)*2.3*(1-p),2.65+(1-p)*.8+Math.sin(p*Math.PI)*.8,.5);}
+ function herbAt(i,p,out){return out.set((i%2?1:-1)*2.3*(1-p),2.65+(1-p)*(.8+i*.3)+Math.sin(p*Math.PI)*.8,.5);}
  function pillAt(i,p,out){
   // Quadratic Bezier from the mouth, over a fanned apex, into slot i of the tray.
-  const a=i*2.4,r=.08+.36*Math.sqrt(i/MAX_PILLS),ex=TRAY.x+Math.cos(a)*r,ey=TRAY.y+.13+(i>=7?.1:0),ez=TRAY.z+Math.sin(a)*r*.7;
+  const a=i*2.4,r=.49*Math.sqrt(i/Math.max(1,cachedShow.pills-1)),ex=TRAY.x+Math.cos(a)*r,ey=TRAY.y+.22,ez=TRAY.z+Math.sin(a)*r;
   const sx=0,sy=MOUTH_TOP+.2,sz=.1,cx=.6+(i%5)*.32-.4,cy=5.1-(i%3)*.25,cz=.6,u=1-p;
   return out.set(u*u*sx+2*u*p*cx+p*p*ex,u*u*sy+2*u*p*cy+p*p*ey,u*u*sz+2*u*p*cz+p*p*ez);
  }
  const ease=p=>p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+ const clamp=n=>Math.max(0,Math.min(1,n));
  function update(t,dt){
   const warming=t>.85&&t<2.65,opening=t>=2.65,show=cachedShow,success=show.pills>0;
-  alc.cauldron.glowLevel=warming?.8:opening?.55:.22;
-  alc.cauldron.lidOpen=t<.85||opening?1:0;
+  // Open at the left of the mouth, then seat the lid once the last pill has cleared it.
+  const feedLid=clamp(t/.22)*clamp((1.05-t)/.24);
+  const lastLaunch=2.85+.1*Math.max(0,show.pills-1);
+  const resultLid=clamp((t-2.65)/.4)*clamp((lastLaunch+.76-t)/.52);
+  alc.cauldron.glowLevel=opening?(success?.32:.1)*resultLid:warming?.6:1;
+  alc.cauldron.lidOpen=Math.max(feedLid,resultLid);
   for(const step of alc.updaters)step(dt,t);
-  // Move the opened lid aside so it cannot hide the flying pills.
-  alc.cauldron.lid.position.x=opening?Math.min(1,(t-2.65)/.45)*1.4:0;
-  formation.rotation.z=t*.16;formation.material.opacity=warming?.95:.7;
+  formation.rotation.z=t*.16;formation.material.opacity=warming?.5:.28;
   // Bagua fire: the eight trigrams light in sequence and the outer ring brightens.
   for(let i=0;i<trigrams.length;i++){const on=Math.max(0,Math.min(1,(t-.85-i*.2)/.18));trigrams[i].material.opacity=warming?on:opening?Math.max(0,1-(t-2.65)/1.4)*.8:0;}
   ringGlow.material.opacity=warming?Math.min(.75,(t-.85)/1.6*.75):opening?Math.max(0,.75-(t-2.65)*.5):0;
-  fire.material.opacity=warming?.95:opening?Math.max(0,1-(t-2.65)/1.2):.25;
-  bellyGlow.material.opacity=(warming?.7:opening?Math.max(0,.7-(t-2.65)*.45):.18)*(0.9+0.1*Math.sin(t*9));
+  fire.material.opacity=warming?.64:opening?Math.max(0,.64-(t-2.65)/1.2):.06;
+  bellyGlow.material.opacity=(warming?.48:opening?Math.max(0,.48-(t-2.65)*.45):.03)*(0.9+0.1*Math.sin(t*9));
   for(let i=0;i<firePositions.count;i++){const p=(i/firePositions.count+t*.5)%1,a=i*2.4+t*.6,r=1.35*(1-p);firePositions.setXYZ(i,Math.cos(a)*r,.1+p*.9,Math.sin(a)*r);}firePositions.needsUpdate=true;
-  smoke.material.color.setHex(opening&&!success?0x8c9ca2:0x88edca);smoke.material.opacity=opening&&!success?.55:warming?.25:.12;
+  smoke.material.color.setHex(opening&&!success?0x8c9ca2:0x88edca);smoke.material.opacity=opening&&!success?.4:warming?.13:0;
   for(let i=0;i<smokePositions.count;i++){const p=(i/smokePositions.count+t*.4)%1,a=i*2.4+t*1.4,r=.14+p*.5;smokePositions.setXYZ(i,Math.cos(a)*r,2.55+p*1.8,Math.sin(a)*r);}smokePositions.needsUpdate=true;
   // Herbs and their coloured smoke trails.
-  if (t < 1.4) {
-   const herbCount=active?Math.min(herbs.length,active.materials.length):0,trailPos=herbTrail.geometry.attributes.position,trailCol=herbTrail.geometry.attributes.color;
+  herbTrail.visible=!!active && t<1.4;
+  if (herbTrail.visible) {
+   const herbCount=Math.min(herbs.length,active.materials.length),trailPos=herbTrail.geometry.attributes.position,trailCol=herbTrail.geometry.attributes.color;
    for(let i=0;i<herbs.length;i++){
-    const p=Math.max(0,Math.min(1,(t-i*.12)/.65)),on=t<1.4&&i<herbCount&&p<1;
-    herbs[i].visible=on&&t<1.2;herbAt(i,p,herbs[i].position);herbs[i].material.rotation=t*3;
+    const p=Math.max(0,Math.min(1,(t-i*.12)/.65)),on=i<herbCount&&p<1;
+    herbs[i].visible=on&&t<1.2;herbAt(i,p,herbs[i].position);herbs[i].quaternion.copy(camera.quaternion);herbs[i].rotateZ((i%2?-1:1)*(.18+p*.24));
     const c=HERB_COLORS[i];
     for(let k=0;k<TRAIL;k++){const j=i*TRAIL+k,pk=Math.max(0,p-(k+1)*.045),fade=on&&p>0?(1-k/TRAIL)*(t<1.2?1:Math.max(0,(1.4-t)/.2)):0;herbAt(i,pk,v0);trailPos.setXYZ(j,v0.x,v0.y+k*.02,v0.z);trailCol.setXYZ(j,((c>>16)&255)/255*fade,((c>>8)&255)/255*fade,(c&255)/255*fade);}
    }
@@ -426,7 +476,7 @@ function create(THREE,host,options){
    q.setFromAxisAngle(v0.set(0,1,0),t*3+i);m4.compose(v1,q,one);pills.setMatrixAt(shown,m4);haloPos.setXYZ(shown,v1.x,v1.y,v1.z);shown++;
   }
   pills.count=shown;pills.instanceMatrix.needsUpdate=true;haloPos.needsUpdate=true;pillHalo.geometry.setDrawRange(0,shown);
-  pillHalo.material.opacity=shown?.55:0;trayGlow.material.opacity=landed?.35+.35*landed/MAX_PILLS:0;
+  pillHalo.material.opacity=shown?.12:0;trayGlow.material.opacity=landed?.26+.18*landed/MAX_PILLS:0;
   // Grey smoke for failed furnaces, scaled by the failed share.
   const pt=t-2.75;
   if (show.smoke && pt > 0 && pt < 1.6) {
@@ -446,6 +496,7 @@ function create(THREE,host,options){
    if(on){if(!bolts[b].userData.built||age>bolts[b].userData.built+.07){buildBolt(bolts[b],b);bolts[b].userData.built=age;}const f=(1-.6*age/BOLT_LIFE)*(.7+.3*Math.sin(age*90));bolts[b].material.opacity=f;strike=Math.max(strike,f);}
    else bolts[b].userData.built=0;
   }
+  boltFlash.visible=boltImpact.visible=strike>0;
   boltFlash.material.opacity=strike*.8;boltImpact.material.opacity=strike*.9;boltLight.intensity=strike*5;
   setCaption(t<1.2?'灵材入炉':warming?'八卦地火 · 温养':show.thunder&&t<3.6?'紫霄丹雷 · 丹成':success?'丹成出炉':'炉火渐息');
   return shown;
@@ -460,7 +511,7 @@ function create(THREE,host,options){
  }
  function play(result){
   if(!valid())return;
-  active=result;if(raf)cancelAnimationFrame(raf);
+  active=result;prepareHerbs(result.materials);if(raf)cancelAnimationFrame(raf);
   cachedShow=planShow(result);const show=cachedShow;host.dataset.pillsShown=String(show.pills);host.dataset.thunder=String(show.thunder);host.dataset.smoke=show.smoke?'1':'0';
   started=performance.now();last=started-100;update(0,.1);draw();raf=requestAnimationFrame(tick);
  }
