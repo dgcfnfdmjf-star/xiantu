@@ -21,6 +21,7 @@ replace("    if (n === 5 && LC) H.toast(LC.hint(), 3500);\n", "    if (n === 5 &
 replace("        ['月汐莲湾', '接月露、转月镜、引光、合光、铺叶舟、回应晚安，连成一条月光归途。', S.lotus.found.length + ' / 6 朵莲花']\n",
         "        ['月汐莲湾', '接月露、转月镜、引光、合光、铺叶舟、回应晚安，连成一条月光归途。', S.lotus.found.length + ' / 6 朵莲花'],\n"
         "        ['雪灯归林', '雪夜的浮岛上，点亮小路边的雪灯，送迷路的小猫回到亮着窗的小木屋。', window.SnowRules.progressText(S.snow)]\n")
+replace('<title>暮色浮岛 · 月汐莲湾 V9.5</title>', '<title>暮色浮岛 · 雪灯归林 V9.6</title>')
 replace("切换关卡保留所有进度；收藏与成长永久累计。V9.5 · 月汐莲湾", "切换关卡保留所有进度；收藏与成长永久累计。V9.6 · 雪灯归林")
 replace("if (active || level() === 4 || level() === 5) { e.stopImmediatePropagation(); open('collection'); }",
         "if (active || level() === 4 || level() === 5 || level() === 6) { e.stopImmediatePropagation(); open('collection'); }")

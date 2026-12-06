@@ -18,7 +18,7 @@ async root => {
  async function state(){return page.evaluate(()=>__journey.state());}
  async function journal(tab='journey'){await page.locator('#kitLevelBtn').click();if(tab!=='journey')await page.locator('[data-jr-tab="'+tab+'"]').click();}
  await page.goto(url);await start();
- assert(await page.title()==='暮色浮岛 · 月汐莲湾 V9.5','version');
+ assert(await page.title()==='暮色浮岛 · 雪灯归林 V9.6','version');
  await page.evaluate(()=>localStorage.setItem('xiantu_save','untouched'));
  await journal();assert(await page.locator('[data-jr-go="2"]').isDisabled(),'new save chapter2 locked');assert(await page.locator('[data-jr-go="3"]').isDisabled(),'new save chapter3 locked');
  await page.locator('[data-jr-tab="collection"]').click();assert(await page.locator('.jr-item').count()===51,'51 species in journal (incl. 4 level-6 kittens)');await page.locator('#journeyClose').click();

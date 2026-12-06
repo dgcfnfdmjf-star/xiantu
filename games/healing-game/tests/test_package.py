@@ -96,6 +96,8 @@ class Package(unittest.TestCase):
         self.assertIn(module, self.site)
         self.assertIn(b'name="garden-working" content="9.6-l2-cutscene"', self.site)
         self.assertIn(b'name="garden-version" content="9.5.0"', self.site)
+        self.assertIn('<title>暮色浮岛 · 雪灯归林 V9.6</title>'.encode(), self.site)
+        self.assertIn('<title>暮色浮岛 · 月汐莲湾 V9.5</title>'.encode(), self.html)
         self.assertNotIn(b'__l2Cutscene', self.html)
         self.assertIn((ROOT / 'src/l1-cutscene.js').read_bytes(), self.site)
         self.assertNotIn(b'__l1Cutscene', self.html)
