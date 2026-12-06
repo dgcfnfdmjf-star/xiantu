@@ -106,8 +106,35 @@ window.addEventListener('pagehide',releaseAvatar25DV2770);
 
 ;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814["xiantu-v2770-avatar.js"]="28.68.124";
 
-const PAINTED_ACTOR_ROWS_V2838=[{"y": 0, "h": 256, "feet": [244, 250, 249, 249]}, {"y": 256, "h": 244, "feet": [238, 232, 238, 232]}, {"y": 500, "h": 268, "feet": [243, 244, 243, 245]}];
-const PAINTED_ACTOR_V2838={image:null,ready:false,failed:false,phase:0,lastX:null,lastY:null,lastTime:0,dir:0,moving:false,reduced:!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
+// Sole positions in the source atlas. Only the planted boot casts the small contact shadow during a step.
+const PAINTED_ACTOR_ROWS_V2838=[
+ {y:0,h:256,feet:[244,250,249,249],soles:[[88,113],[107],[102],[99]]},
+ {y:256,h:244,feet:[238,232,238,232],soles:[[115],[100],[114],[80]]},
+ {y:500,h:268,feet:[243,244,243,245],soles:[[85,113],[101],[102],[102]]}
+];
+const PAINTED_ACTOR_V2838={image:null,ready:false,failed:false,shadows:null,phase:0,lastX:null,lastY:null,lastTime:0,dir:0,moving:false,reduced:!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
+function paintedActorGroundedV2838(){
+ return PAINTED_ACTOR_V2838.ready && !(typeof swordFlightV2896!=='undefined' && swordFlightV2896);
+}
+function makePaintedShoeShadowsV2838(scale){
+ const canvas=document.createElement('canvas');
+ // Four 40 × 16 world-unit cells per row, baked at 2x for zoomed or high-DPR views.
+ canvas.width=320;canvas.height=96;
+ const ctx=canvas.getContext('2d');
+ ctx.scale(2,2);
+ function pool(x,y,rx,ry,opacity){
+  ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);
+  const shade=ctx.createRadialGradient(0,0,0,0,0,1);
+  shade.addColorStop(0,'rgba(26,32,28,'+opacity+')');shade.addColorStop(1,'rgba(26,32,28,0)');
+  ctx.fillStyle=shade;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ }
+ PAINTED_ACTOR_ROWS_V2838.forEach((row,r)=>row.soles.forEach((soles,f)=>{
+  const x=f*40+20,y=r*16+8;
+  pool(x,y-1.3,15,4.8,.38);
+  for(const sole of soles)pool(x+(sole-96)*scale,y-.65,4.1,1.8,.65);
+ }));
+ return canvas;
+}
 function drawPaintedActorV2838(ctx,p){
  const a=PAINTED_ACTOR_V2838;
  if(!a.image&&!a.failed){const img=new Image();a.image=img;img.decoding='async';img.onload=()=>{a.ready=img.naturalWidth>0;if(a.ready){const old=AVATAR25D_V2770;if(old.canvas){old.canvas.width=1;old.canvas.height=1;old.canvas=null;}old.ready.clear();old.key=null;}img.onload=img.onerror=null;};img.onerror=()=>{a.failed=true;img.onload=img.onerror=null;a.image=null;};img.src='./hero-walk-v2838.webp';}
@@ -120,9 +147,15 @@ function drawPaintedActorV2838(ctx,p){
  const cycle=[1,2,3,2],frame=walking?cycle[Math.floor(a.phase/(Math.PI/2))]:0;
  const side=[2,6].includes(a.dir),row=side?1:[3,4,5].includes(a.dir)?2:0,mirror=a.dir>=5;
  const bounds=PAINTED_ACTOR_ROWS_V2838[row],scale=91/256,cw=192,ch=bounds.h,w=cw*scale,h=ch*scale;
- const bob=!a.reduced&&walking?Math.sin(a.phase*2)*.6:0;
- ctx.save();ctx.translate(p.x,p.y+17);ctx.fillStyle='rgba(17,35,31,.24)';ctx.beginPath();ctx.ellipse(0,0,13,4.2,0,0,Math.PI*2);ctx.fill();
+ const grounded=paintedActorGroundedV2838(),bob=!grounded&&!a.reduced&&walking?Math.sin(a.phase*2)*.6:0;
+ ctx.save();ctx.translate(p.x,p.y+17);
  if(mirror)ctx.scale(-1,1);
+ if(grounded){
+  if(!a.shadows)a.shadows=makePaintedShoeShadowsV2838(scale);
+  ctx.drawImage(a.shadows,frame*80,row*32,80,32,-20,-8,40,16);
+ }else{
+  ctx.fillStyle='rgba(17,35,31,.24)';ctx.beginPath();ctx.ellipse(0,0,13,4.2,0,0,Math.PI*2);ctx.fill();
+ }
  ctx.drawImage(a.image,frame*cw,bounds.y,cw,ch,-w/2,-bounds.feet[frame]*scale+bob,w,h);
  ctx.restore();return true;
 }

@@ -122,6 +122,16 @@ fresh(f,"setMapAliveQualityV2893('high')");
  for(let i=0;i<60;i++)f.run(`FLAT_WORLD.moving=true;FLAT_WORLD.player.x+=31;stepJuiceV2893(0.004,'clear',MAP_ALIVE_V2893.quality.levels.high,'south')`);a.equal(f.run('ALIVE_V2893.dust.length'),C.quality.levels.high.dust,'bounded pool');
  f.run('FLAT_WORLD.moving=true;ALIVE_V2893.moveAmt=1;ALIVE_V2893.stridePhase=Math.PI/4');const r=rec();f.c.__ctx=r.ctx;a.equal(f.run('playerJuiceV2893(__ctx,FLAT_WORLD.player)'),true);
  const sc=r.calls.find(c=>c[0]==='scale');a(sc&&sc[1]>1&&sc[2]<1,'squash while walking');
+ // The painted atlas already animates the lifted leg. Body squash must leave the support foot at ground level.
+ for(const [ready,flying,planted] of [[true,false,true],[true,true,false],[false,false,false]]){
+  f.run(`PAINTED_ACTOR_V2838.ready=${ready};swordFlightV2896=${flying}`);
+  const w=rec();f.c.__ctx=w.ctx;f.run('playerJuiceV2893(__ctx,FLAT_WORLD.player)');
+  const [pivot,undo]=w.calls.filter(call=>call[0]==='translate');
+  if(planted){
+   a.equal(pivot[2],f.run('FLAT_WORLD.player.y+17'));
+   a.equal(pivot[2]+undo[2],0,'the planted foot and its contact shadow stay grounded');
+  }else a(pivot[2]+undo[2]<0,'flight and the geometric fallback retain their hop');
+ }
  const o=rec('other');f.c.__ctx=o.ctx;a.equal(f.run('playerJuiceV2893(__ctx,FLAT_WORLD.player)'),false,'only on the world canvas');
  f.run("setMapAliveQualityV2893('off')");const r2=rec();f.c.__ctx=r2.ctx;a.equal(f.run('playerJuiceV2893(__ctx,FLAT_WORLD.player)'),false,'off: no bob');}
 

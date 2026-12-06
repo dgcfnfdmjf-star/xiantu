@@ -1438,8 +1438,10 @@ function playerJuiceV2893(ctx,p){
  try{
   const lv=mapAliveLevelV2893();if(!lv.bob||mapAliveCalmV2893()||!ctx||ctx.canvas?.id!=='worldCanvas'||!p)return false;
   const J=MAP_ALIVE_V2893.juice,m=ALIVE_V2893.moveAmt,ph=ALIVE_V2893.stridePhase,t=(ALIVE_V2893.clock||0);
-  const bob=-Math.abs(Math.sin(ph))*J.hop*m,sq=Math.sin(2*ph)*J.squash*m,breath=1+J.breath*Math.sin(t*1.8)*(1-m);
-  const fx=p.x,fy=p.y+J.feetY;
+  // Painted steps already lift the free boot. Squash about the planted sole without lifting its shadow.
+  const planted=paintedActorGroundedV2838();
+  const bob=planted?0:-Math.abs(Math.sin(ph))*J.hop*m,sq=Math.sin(2*ph)*J.squash*m,breath=1+J.breath*Math.sin(t*1.8)*(1-m);
+  const fx=p.x,fy=p.y+(planted?17:J.feetY);
   ctx.save();ctx.translate(fx,fy+bob);ctx.scale(1+sq,(1-sq)*breath);ctx.translate(-fx,-fy);return true;
  }catch(e){console.warn('行走起伏失败',e);return false;}
 }
