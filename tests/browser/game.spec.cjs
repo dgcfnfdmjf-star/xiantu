@@ -86,6 +86,32 @@ test('newcomer sees one map prompt and no errand panel before Qi Refining',async
  await path.click();const rows=page.locator('.fp-step-v2901');await expect(rows.nth(9)).toContainText('首次突破');await expect(rows.nth(10)).toContainText('踏入练气后开放');
  await expect(page.locator('[data-fp="go"]')).toHaveCount(1);await expect(page.locator('[data-fp="go"]')).toHaveAttribute('data-id','break');
 });
+test('a new character can open settings without the map onboarding button covering them',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await boot(page);
+ await page.locator('#playerName').fill('修行测试');
+ await page.getByRole('button',{name:'开始修仙',exact:true}).click();
+ for(const name of [/握紧木牌/,/踏上仙途/,'略过新手引路'])await page.getByRole('button',{name}).click();
+ await page.locator('#xtDialogV2868114 [data-xt-dialog="ok"]').click();
+ const tracker=page.locator('#firstPathV2901');
+ await expect(tracker).toBeVisible();
+ await expect(tracker).toContainText('山脚试手');
+ const hiddenOnOpen=await tracker.evaluate(async el=>{
+  document.getElementById('panelToggleBtn').click();
+  // Check before the 500 ms progress refresh can remove the tap target.
+  await Promise.resolve();
+  return el.getClientRects().length===0;
+ });
+ expect(hiddenOnOpen).toBe(true);
+ await page.locator('.character-utilities summary').click();
+ await expect(page.locator('.character-utilities')).toHaveJSProperty('open',true);
+ await expect(page.locator('#firstPathPanelV2901')).toHaveCount(0);
+ await page.getByRole('button',{name:'关闭角色面板'}).click();
+ await expect(tracker).toBeVisible();
+ await tracker.click();
+ await expect(page.locator('#firstPathPanelV2901')).toBeVisible();
+});
+
 test('alchemy fire choice works on a phone, defaults on reopen and adds nothing to the save',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await boot(page);await start(page);
  await page.evaluate(()=>{tutorialState.active=false;closeWorldOverlay();player.materials={'灵草':20};player.inventory=[];Math.random=()=>.1;showAlchemy();});

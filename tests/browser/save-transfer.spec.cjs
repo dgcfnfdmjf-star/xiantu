@@ -160,3 +160,70 @@ test('old-version synthetic save migrates on import and persists at the current 
   equipInv:Array.isArray(player.equipmentInventory),saved:(saveGame(),JSON.parse(localStorage.getItem('xiantu_save')).version),current:SAVE_VERSION}));
  expect(r).toMatchObject({name:'合成旧档',gold:345,level:1,inv:true,equipInv:true});expect(r.saved).toBe(r.current);
 });
+
+test('copied save text restores a fresh phone from the title after validation and confirmation',async({page,browser})=>{
+ await boot(page,'携卷出山');
+ await page.evaluate(()=>{
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{}});
+  showSaveManagerV2768();
+ });
+ await page.getByRole('button',{name:'复制当前存档文本',exact:true}).click();
+ const exported=await page.getByRole('textbox',{name:'存档原文'}).inputValue();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('button',{name:'复制当前存档文本',exact:true})).toBeFocused();
+ const payload=JSON.parse(exported);
+ expect(payload.exportDigestV2906).toMatch(/^[0-9a-f]{16}$/);
+ const context=await browser.newContext({baseURL:new URL(page.url()).origin,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ try{
+  const target=await context.newPage();
+  await target.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
+  await target.goto('/game-v2762.html');await target.locator('#introSkipChoiceV2898').check();await target.locator('#xiantuSafeBootButton').tap();
+  const open=target.getByRole('button',{name:/导入 \/ 恢复存档/});
+  await open.tap();
+  const slots=()=>target.evaluate(()=>[SAVE_KEY,SAVE_BACKUP_KEY,BEFORE_REPLACE_SAVE_V2870].map(k=>localStorage.getItem(k)));
+  expect(await slots()).toEqual([null,null,null]);
+  await target.getByText('粘贴存档文本',{exact:true}).tap();
+  const text=target.getByRole('textbox',{name:'要导入的存档文本'}),submit=target.getByRole('button',{name:'导入这段文本'});
+  await text.fill(JSON.stringify({...payload,player:{...payload.player,gold:999}}));await submit.tap();
+  expect((await answer(target,'ok')).msg).toContain('校验码不符');
+  expect(await slots()).toEqual([null,null,null]);
+  await text.fill(exported);await submit.tap();await answer(target,'cancel');
+  expect(await slots()).toEqual([null,null,null]);
+  await expect(submit).toBeFocused();
+  await expect(text).toHaveValue(exported);
+  await submit.tap();await answer(target,'ok');
+  const [main,backup,archive]=await slots();
+  expect(JSON.parse(main).player).toEqual(payload.player);
+  expect([backup,archive]).toEqual([null,null]);
+  await expect(target.locator('#saveManagerV2768')).toHaveCount(0);
+  expect(await target.evaluate(()=>[player.name,player.gold])).toEqual(['携卷出山',502]);
+ }finally{await context.close();}
+});
+
+test('pasted saves enforce the byte limit and preserve existing recovery points on stale confirmation',async({page})=>{
+ await boot(page,'留守测试');
+ await page.evaluate(()=>showSaveManagerV2768());
+ await page.getByText('粘贴存档文本',{exact:true}).click();
+ const text=page.getByRole('textbox',{name:'要导入的存档文本'});
+ const submit=page.getByRole('button',{name:'导入这段文本'});
+ const before=await snapshot(page);
+ // Fewer than 8 million characters, but one UTF-8 character pushes it over 8 MiB.
+ await text.evaluate(el=>{
+  el.value='仙'.repeat(Math.ceil((8*1024*1024+1)/3));
+  el.form.requestSubmit();
+  el.value='';
+ });
+ expect((await answer(page,'ok')).msg).toContain('超过8MB');
+ expect(await snapshot(page)).toEqual(before);
+ await text.fill(OLD_V1);await submit.click();
+ await expect(page.locator(DIALOG+'Msg')).toContainText('导入将替换');
+ await page.evaluate(()=>{gameState='combat';});
+ await answer(page,'ok');expect((await answer(page,'ok')).msg).toContain('状态已变化');
+ expect(await snapshot(page)).toEqual(before);
+ await page.evaluate(()=>{gameState='exploring';});
+ await submit.click();await answer(page,'ok');
+ const restored=await snapshot(page);
+ expect(JSON.parse(restored.main).player.name).toBe('合成旧档');
+ expect(restored.backup).toEqual(before.main);
+ expect(JSON.parse(restored.before).player.name).toBe('留守测试');
+});

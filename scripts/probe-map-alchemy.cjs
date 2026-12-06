@@ -84,24 +84,31 @@ async function measureTrails(page) {
     const realRAF = window.requestAnimationFrame;
     const oldNow = Object.getOwnPropertyDescriptor(performance, 'now');
     let now = performance.now(), next;
+    const trail = window.probeTrail;
+    const drawHook = trail.onBeforeRender;
+    let drawn = false;
+    trail.onBeforeRender = function(...args) { drawn = true; return drawHook.apply(this, args); };
     Object.defineProperty(performance, 'now', {configurable: true, value: () => now});
     window.requestAnimationFrame = callback => { next = callback; return -1; };
     function colored() {
-      const colors = window.probeTrail.geometry.attributes.color.array;
+      if (!drawn) return 0;
+      const colors = trail.geometry.attributes.color.array;
       let count = 0;
       for (let i = 0; i < colors.length; i += 3) if (colors[i] || colors[i + 1] || colors[i + 2]) count++;
       return count;
     }
-    function advance(ms) { now += ms; next(now); return colored(); }
+    function advance(ms) { drawn = false; now += ms; next(now); return colored(); }
     try {
       stage.play(result);
       for (let i = 0; i < 30; i++) advance(50);
       const smooth1500 = colored();
       stage.play(result);
       const at500 = advance(500), at1500 = advance(1000), at5200 = advance(3700);
+      drawn = false;
       stage.play(result);
       return {smooth1500, at500, at1500, at5200, replay0: colored(), replay500: advance(500)};
     } finally {
+      trail.onBeforeRender = drawHook;
       window.requestAnimationFrame = realRAF;
       if (oldNow) Object.defineProperty(performance, 'now', oldNow);
       else delete performance.now;
@@ -109,7 +116,7 @@ async function measureTrails(page) {
   });
 }
 
-(async () => {
+async function main() {
   const switches = Number(process.argv[2] ?? 12);
   if (!Number.isSafeInteger(switches) || switches < 2) throw Error('Use at least two map switches');
   const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
@@ -132,4 +139,7 @@ async function measureTrails(page) {
     const trails = await measureTrails(page);
     console.log(JSON.stringify({chromium: browser.version(), maps, trails}, null, 2));
   } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+module.exports = {measureTrails};
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
