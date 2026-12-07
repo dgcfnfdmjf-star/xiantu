@@ -70,7 +70,8 @@ async function measure(browser, tag, version, index) {
     try {
       const served = [];
       if (version === 'base') for (const {name, body} of baseline) {
-        await page.route('**/' + name + '*', route => {
+        const pattern = name === 'xiantu-v2762-core.js' ? '**/*xiantu-v2762-core.js?*' : '**/' + name + '*';
+        await page.route(pattern, route => {
           served.push(name);
           return route.fulfill({body, contentType: 'application/javascript'});
         });
