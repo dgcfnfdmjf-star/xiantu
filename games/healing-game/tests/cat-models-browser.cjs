@@ -372,6 +372,7 @@ async function rulesAndFallback() {
     await keepsake.waitFor({ state: 'visible' });
     assert.equal(await keepsake.locator('.hc-title').innerText(), '猫咪午后 · SAR');
     assert(await test.page.evaluate(() => document.getElementById('kitEnding').classList.contains('hidden')), 'replay waits for the keepsake');
+    await keepsake.getByRole('button', { name: '收下闪卡' }).tap();
     assert.deepEqual(await test.page.evaluate(() => __holoCards.state().owned), [2], 'claim adds the chapter-two keepsake to the album');
     await test.page.waitForFunction(() => !document.getElementById('kitEnding').classList.contains('hidden'), null, { timeout: 20000 });
     assert(await test.page.evaluate(() => __catTestAmbient.root.visible), 'chapter-two decorative orange returns when the cutscene closes');
