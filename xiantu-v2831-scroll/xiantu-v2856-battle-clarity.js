@@ -123,6 +123,7 @@
   }
   function sync(){
     installReportLog();
+    if(typeof syncDuelWolfStillV2868126==='function')syncDuelWolfStillV2868126();
     if(typeof combatPetSessionV2884!=='undefined'&&combatPetSessionV2884&&(!canSwitchCombatPetV2884()||combatPetSessionV2884.owner!==player||combatPetSessionV2884.enemy!==currentEnemy||combatPetSessionV2884.token!==COMBAT_FINISH_V2764.token))closeCombatPetsV2884();
     const panel=D.getElementById('combatPanel'),arena=D.getElementById('combatArena');if(!panel||!arena)return;
     const data=read();let box=D.getElementById('battleReadoutV2856');

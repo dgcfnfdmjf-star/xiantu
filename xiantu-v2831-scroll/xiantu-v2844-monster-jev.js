@@ -132,7 +132,7 @@ function commitMonsterActionV2844(decision) {
   const label=pounce?'扑击':action.label;
   if(s){s.mp=Math.max(0,s.mp-action.cost);s.cooldowns[choice]=s.round+action.cooldown;s.status=(decision.source==='jev'?'天机推演':'本地策略')+' · '+label+(decision.note?' · '+decision.note:'');}
   addCombatLog(`${decision.source==='jev'?'☯ 天机推演':'◇ 本地策略'}：${currentEnemy.name}选择【${label}】${action.cost?`，消耗 ${action.cost} 灵力`:''}。`,'boss');
-  if(pounce)s.wolfIntent='spent';
+  if(pounce){s.wolfIntent='spent';s.wolfPounce='launch';}
   let skill=null,utility=false;
   if(choice==='retreat'&&hostileWithdrawV2849())return {utility:true,ended:true};
   if(choice==='probe')skill={name:'挑衅·试锋',damage:.85,mpCost:8};
@@ -151,6 +151,7 @@ function runMonsterTurnV2844(resolve) {
   if(s.locked)return;
   s.guard=false;
   if(currentEnemy.hp<=0)return resolve();
+  if(s.wolfPounce)delete s.wolfPounce;
   if(s.wolfResult)delete s.wolfResult;
   if(currentEnemy._pressureStun||skipEnemyTurn){
     if(s.wolfIntent==='ready'){

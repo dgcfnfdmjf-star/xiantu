@@ -51,6 +51,8 @@ function twoTurns(region, finish, guard) {
   const before = run('player.hp');
   playerAction(finish);
   finishEnemyTurn();
+  assert.equal(run('monsterStateV2844().wolfPounce'),region==='south'?(finish==='御剑术'&&!guard?'parried':'struck'):undefined,
+    'the illustration acknowledges only the sword guard that actually mitigated the hit');
   return {hpLoss:before-run('player.hp'),foeHp:run('currentEnemy.hp'),mp:run('player.mp'),
     foeMp:run('monsterStateV2844().mp'),rolls,exp:run('currentEnemy.exp'),gold:run('currentEnemy.gold')};
 }
@@ -74,6 +76,7 @@ playerAction('清风剑诀'); finishEnemyTurn();
 playerAction(); run('skipEnemyTurn=true');
 finishEnemyTurn();
 assert.match(chips(),/野狼扑势被打断/);
+assert.equal(run('monsterStateV2844().wolfPounce'),undefined,'an interrupted wolf cannot launch');
 playerAction(); finishEnemyTurn();
 assert.doesNotMatch(chips(),/扑势|伏身蓄扑|野狼扑击/);
 
@@ -102,6 +105,19 @@ run("player.skillLoadoutV212.sword.push('御剑术'); player.mp=0");
 assert.match(chips(),/下次普攻将扑向你 · 可普攻命中回灵/,'equipped finisher with no mana');
 run("player.mp=10");
 assert.match(chips(),/下次普攻将扑向你 · 可接御剑术回锋/);
+
+start();
+playerAction('清风剑诀'); finishEnemyTurn();
+playerAction('御剑术');
+const artifact = fixture.c.applyArtifactEffects;
+fixture.c.applyArtifactEffects = function (kind, ...args) {
+  return kind === 'defense' || artifact.call(this, kind, ...args);
+};
+const preDodge = run('player.hp');
+finishEnemyTurn();
+fixture.c.applyArtifactEffects = artifact;
+assert.equal(run('player.hp'), preDodge);
+assert.equal(run('monsterStateV2844().wolfPounce'), 'missed', 'dodging with a sword guard does not emit a parry');
 for (const [region,flags,boss] of [
   ['east',{}], [null,{}], ['south',{name:'山贼'}], ['south',{_isElite:true}],
   ['south',{_isTutorial:true}], ['south',{_isTaskBattle:true}], ['south',{tournamentFight:true}], ['south',{},true]

@@ -162,6 +162,8 @@ test('a failed presentation download leaves combat playable and retries only tha
  await enterBattle(page);await failed;
  await page.waitForFunction(()=>!!window.XiantuDuel25D);
  await expect(page.locator('#combatArena .duel25-canvas')).toHaveCount(0);
+ await expect(page.locator('#combatArena .duel25-poster')).toBeVisible();
+ await expect(page.locator('#combatArena #playerCombatant')).toBeHidden();
  const rngCalls=await page.evaluate(()=>{
   let calls=0;const random=Math.random;Math.random=()=>{calls++;return .5;};
   try{playSkillEffect('炎爆术','fire','active');}finally{Math.random=random;}
@@ -178,3 +180,102 @@ test('a failed presentation download leaves combat playable and retries only tha
  expect(seen.urls.filter(u=>u.includes(SKILL_FX))).toHaveLength(2);
  expect(seen.urls.filter(u=>u.includes(DUEL_SCENE))).toHaveLength(1);
 });
+
+test('the same first encounter survives a picture held beyond ten seconds and promotes once',async({page})=>{
+ await isolate(page);await boot(page);await start(page);
+ await page.evaluate(()=>setBattlePresentationV2756('report'));
+ let release;
+ const held=new Promise(resolve=>{release=resolve;});
+ const requested=page.waitForRequest(r=>r.url().includes('duel-ink-poses-v28689.webp'));
+ await page.route('**/duel-ink-poses-v28689.webp',async route=>{await held;await route.continue();});
+ await enterBattle(page);await requested;
+ const host=page.locator('#combatArena'),still=host.locator('.duel25-poster');
+ await expect(still).toBeVisible();
+ await expect(host.locator('#playerCombatant')).toBeHidden();
+ const before=await host.boundingBox();
+ await page.evaluate(()=>{window.firstFieldFoe=currentEnemy;combat('attack');});
+ await page.waitForTimeout(10500);
+ const hp=await page.evaluate(()=>currentEnemy.hp);
+ await expect(still).toBeVisible();
+ release();
+ await expect(host).toHaveClass(/duel25-active/);
+ await expect(still).toBeHidden();
+ await expect(host.locator('.duel25-canvas:visible')).toHaveCount(1);
+ const after=await host.boundingBox();
+ expect(Math.abs(after.height-before.height)).toBeLessThan(2);
+ expect(await page.evaluate(()=>[currentEnemy===window.firstFieldFoe,currentEnemy.hp])).toEqual([true,hp]);
+});
+
+test('broken monster art and a failed static detail retain ink, controls and the species',async({page})=>{
+ await isolate(page);const seen=track(page);
+ await page.route(/\/duel-(?:wings-v286811|stills\/rabbit)\.webp/,r=>r.abort());
+ await boot(page);await start(page);await page.evaluate(()=>setBattlePresentationV2756('report'));
+ await enterBattle(page,'灵纹野兔');
+ const host=page.locator('#combatArena'),foe=host.locator('.duel25-still-foe');
+ await expect(foe).toBeVisible();await expect(foe.locator('img')).toHaveCount(0);
+ await expect(host.locator('.duel25-canvas')).toHaveCount(0);
+ expect(await foe.evaluate(el=>getComputedStyle(el).backgroundImage)).toContain('data:image/webp');
+ await expect(host.locator('#enemyCombatant')).toBeHidden();
+ const hp=await page.evaluate(()=>{const hp=currentEnemy.hp;combat('attack');return hp;});
+ await expect.poll(()=>page.evaluate(()=>currentEnemy.hp)).toBeLessThan(hp);
+ expect(seen.urls.filter(u=>u.includes('duel-wings-v286811.webp'))).toHaveLength(1);
+});
+
+test('named opponents keep the character portrait and a denied duel context stays playable',async({page})=>{
+ await isolate(page);await boot(page);await start(page);
+ await page.evaluate(()=>{
+  setBattlePresentationV2756('report');
+  const get=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(type,...args){
+   return this.classList.contains('duel25-canvas')?null:get.call(this,type,...args);
+  };
+ });
+ await enterBattle(page,'演武傀儡');
+ const host=page.locator('#combatArena');
+ await expect(host.locator('.duel25-poster')).toBeVisible();
+ await expect(host.locator('.duel25-still-foe img')).toHaveAttribute('src',/golem\.webp$/);
+ await page.waitForFunction(()=>!!window.XiantuDuel25D);
+ await expect(host.locator('.duel25-canvas')).toHaveCount(0);
+ await page.evaluate(()=>{endCombatAfterCapture();closeWorldOverlay();startCombat(createYeWujiV2810(),true,false);});
+ await expect(host.locator('.duel25-poster')).toBeVisible();
+ await expect(host.locator('#enemyChar')).toBeVisible();
+ await expect(host.locator('#enemyName')).toContainText('夜无疆');
+ await expect(host.locator('.duel25-still-foe')).toHaveCount(0);
+ await page.evaluate(()=>{
+  endCombatAfterCapture();closeWorldOverlay();player.level=2;player.sect=HUMAN_SECTS[0].name;
+  const bracket=makeKnockoutV2780(100,true);koAdvanceV2780(bracket);
+  const foe=koEnemyV2780(bracket,koPlayerMatchV2780(bracket));
+  window.namedTournamentFoe=foe.name;startCombat(foe);
+ });
+ await expect(host.locator('#enemyChar')).toBeVisible();
+ await expect(host.locator('#enemyName')).toContainText(await page.evaluate(()=>window.namedTournamentFoe));
+ await expect(host.locator('.duel25-still-foe')).toHaveCount(0);
+});
+
+for(const broken of [['duel-ink-poses-v28689.webp','scroll-landscape-v2831.webp'],['duel-wings-v286811.webp']]){
+ test('only failed battle images retry in the following encounter: '+broken.join(', '),async({page})=>{
+  await isolate(page);await boot(page);await start(page);
+  await page.evaluate(()=>setBattlePresentationV2756('report'));
+  const names=['duel-ink-poses-v28689.webp','scroll-landscape-v2831.webp','duel-wings-v286811.webp'];
+  const counts=Object.fromEntries(names.map(name=>[name,0]));
+  let offline=true;
+  for(const name of names)await page.route('**/'+name,route=>{
+   counts[name]++;
+   return offline&&broken.includes(name)?route.abort():route.continue();
+  });
+  const results=names.map(name=>{
+   const match=request=>request.url().endsWith('/'+name);
+   return broken.includes(name)?page.waitForEvent('requestfailed',match):page.waitForEvent('requestfinished',match);
+  });
+  await enterBattle(page,'灵纹野兔');await Promise.all(results);
+  const host=page.locator('#combatArena');
+  await expect(host.locator('.duel25-poster')).toBeVisible();
+  await expect(host.locator('.duel25-canvas')).toHaveCount(0);
+  await page.evaluate(()=>{combat('attack');updateCombatUI();});
+  expect(names.map(name=>counts[name])).toEqual([1,1,1]);
+  offline=false;
+  await page.evaluate(()=>{endCombatAfterCapture();closeWorldOverlay();});
+  await enterBattle(page,'灵纹野兔');await expect(host).toHaveClass(/duel25-active/);
+  expect(names.map(name=>counts[name])).toEqual(names.map(name=>broken.includes(name)?2:1));
+ });
+}

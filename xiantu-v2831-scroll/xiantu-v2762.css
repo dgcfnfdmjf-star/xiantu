@@ -2958,6 +2958,8 @@ html.mobile-game body{background-attachment:scroll!important;} html.mobile-game 
 }
 .cinema-control-btn-v2756.primary{border-color:rgba(117,226,173,.38);background:rgba(28,84,59,.7);color:#b9f2d3}
 .cinema-control-btn-v2756.warn{border-color:rgba(235,171,103,.32);background:rgba(90,51,22,.58);color:#f1cc91}
+#cinemaCaptureIntent{order:1}
+#cinemaStatusV2756{order:2}
 #cinemaCaptureIntent[aria-pressed=true]{border-color:#9fd4b0;color:#c9f4d7}
 .cinema-control-btn-v2756:disabled{opacity:.42;cursor:not-allowed}
 .cinema-status-v2756{align-self:center;min-width:0;text-align:right;color:#8fa39a;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3012,7 +3014,7 @@ html.mobile-game body{background-attachment:scroll!important;} html.mobile-game 
   html.xiantu-mobile-dedicated #combatPanel.cinema-mode-v2756 #playerAvatarContainer,
   html.xiantu-mobile-dedicated #combatPanel.cinema-mode-v2756 #enemyAvatarContainer{width:68px!important;height:84px!important}
   .cinema-narration-v2756{min-height:34px;line-height:1.35}.cinema-controls-v2756{grid-template-columns:auto auto auto auto}.cinema-status-v2756{display:none}
-  #cinemaCaptureIntent[aria-pressed=true]+.cinema-status-v2756{display:block;grid-column:2/-1;text-align:left;white-space:normal}
+  #cinemaCaptureIntent[aria-pressed=true]~.cinema-status-v2756{display:block;grid-column:2/-1;text-align:left;white-space:normal}
 }
 @media (max-width:640px) and (orientation:portrait){
   #combatPanel.cinema-mode-v2756 #combatArena{min-height:290px!important;max-height:330px!important;padding:20px 10px 68px!important}
@@ -3023,6 +3025,24 @@ html.mobile-game body{background-attachment:scroll!important;} html.mobile-game 
 @media (prefers-reduced-motion:reduce){
   .cinema-cutin-v2756.play,.cinema-capture-fx-v2756.play,#combatPanel.cinema-mode-v2756 .combatant{animation-duration:.01ms!important}
 }
+
+/* When auto-battle holds a rabbit, put the two decisions together above playback controls. */
+#cinemaControlsV2756.choosing-capture{
+  grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;
+}
+#cinemaControlsV2756.choosing-capture #cinemaStatusV2756{
+  grid-row:1;grid-column:1/-1;display:block;text-align:left;
+  font-size:13px;font-weight:650;line-height:1.45;color:#d5eadb;white-space:normal;
+}
+#cinemaControlsV2756.choosing-capture #cinemaCaptureBtnV2756,
+#cinemaControlsV2756.choosing-capture #cinemaCaptureIntent{
+  grid-row:2;min-height:44px;padding:6px;font-size:14px;line-height:1.3;white-space:normal;
+}
+#cinemaControlsV2756.choosing-capture #cinemaCaptureBtnV2756{
+  grid-column:1/4;background:#29523f;border-color:#a4cba9;color:#f2f7df;
+}
+#cinemaControlsV2756.choosing-capture #cinemaCaptureIntent{grid-column:4/-1}
+#cinemaControlsV2756.choosing-capture>.cinema-control-btn-v2756{grid-column:span 2}
 
 /* ===== xiantu-virtual-joystick-style ===== */
 @media (max-width:760px),(pointer:coarse){
@@ -4279,10 +4299,10 @@ html.xiantu-mobile-dedicated #combatChoices .combat-skill-btn-v212,#combatChoice
 .world-hud-actions > button { flex:0 0 auto; min-height:44px; }
 .world-hud-actions:focus-visible { outline:2px solid #f1d186; outline-offset:2px; }
 /* 2.5D pilot: full-body stage replaces portrait cards only in wolf encounters. */
-#combatArena.duel25-active{display:block!important;padding:0!important;overflow:hidden;min-height:0!important;height:auto!important;aspect-ratio:12/7;background:#19382f;border:1px solid #a6af7b55;border-radius:16px;}
+#combatArena:is(.duel25-active,.duel25-still){display:block!important;padding:0!important;overflow:hidden;min-height:0!important;height:auto!important;aspect-ratio:12/7;background:#19382f;border:1px solid #a6af7b55;border-radius:16px;}
 .duel25-canvas{display:block;width:100%;height:auto;aspect-ratio:12/7;}
-#combatArena.duel25-active>.combatant,#combatArena.duel25-active>#cinemaLayerV2756,#combatArena.duel25-active>.vs-text{display:none!important;}
-#combatArena.duel25-active::before,#combatArena.duel25-active::after{display:none!important;}
+#combatArena:is(.duel25-active,.duel25-still)>.combatant,#combatArena:is(.duel25-active,.duel25-still)>#cinemaLayerV2756,#combatArena:is(.duel25-active,.duel25-still)>.vs-text{display:none!important;}
+#combatArena:is(.duel25-active,.duel25-still)::before,#combatArena:is(.duel25-active,.duel25-still)::after{display:none!important;}
 html body #gameScreen #combatPanel.duel25-panel{position:fixed!important;inset:12px!important;z-index:20000!important;margin:0 auto!important;width:calc(100% - 24px)!important;max-width:980px!important;max-height:calc(100dvh - 24px)!important;overflow:auto!important;display:flex!important;flex-direction:column;gap:12px;padding:12px!important;background:#122720!important;}
 html body #gameScreen #combatPanel.duel25-panel>*{order:5;flex-shrink:0;margin:0!important;}
 html body #gameScreen #combatPanel.duel25-panel>#combatArena{order:0;}
@@ -4302,8 +4322,8 @@ html body #gameScreen #combatPanel.duel25-panel>#combatMpStatusV2820{grid-column
 html body #gameScreen #combatPanel.duel25-panel>#battleReadoutV2856{grid-column:2;grid-row:3;}
 }
 
-#combatArena:not(.duel25-active) > .duel25-canvas{display:none}
-html body #gameScreen #combatPanel.duel25-panel #combatArena.duel25-active{padding:0!important;min-height:0!important;height:auto!important;aspect-ratio:12/7;}
+#combatArena:not(.duel25-active,.duel25-still) > .duel25-canvas{display:none}
+html body #gameScreen #combatPanel.duel25-panel #combatArena:is(.duel25-active,.duel25-still){padding:0!important;min-height:0!important;height:auto!important;aspect-ratio:12/7;}
 /* V28.68.29: one status surface, direct skills and optional battle settings. */
 #combatPanel.battle-clean-v286816 #combatMpStatusV2820,
 #combatPanel.battle-clean-v286816 .battle-vitals-v2865,
@@ -4338,8 +4358,8 @@ html body #gameScreen #combatPanel.battle-clean-v286816>#combatChoices{order:2}
 html body #gameScreen #combatPanel.battle-clean-v286816>#cinemaControlsV2756{order:3}
 html body #gameScreen #combatPanel.battle-clean-v286816>#reportLogV2857{order:4}
 html body #gameScreen #combatPanel.battle-clean-v286816>#battleSettingsV286816{order:5}
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) #battleVitalsV286816{position:relative;inset:auto;grid-column:1/-1;width:100%;}
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) .health-bar,#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) .health-text{display:none!important}
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) #battleVitalsV286816{position:relative;inset:auto;grid-column:1/-1;width:100%;}
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) .health-bar,#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) .health-text{display:none!important}
 @media(orientation:landscape) and (min-width:640px){
  html body #gameScreen #combatPanel.battle-clean-v286816{gap:8px;grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr);}
  html body #gameScreen #combatPanel.battle-clean-v286816>#combatArena{grid-column:1;grid-row:1/7;position:sticky;top:0;}
@@ -4352,14 +4372,14 @@ html body #gameScreen #combatPanel.battle-clean-v286816>#battleSettingsV286816{o
  html body #gameScreen #combatPanel.battle-clean-v286816>#battleSettingsV286816{grid-column:2;grid-row:5;}
 }
 /* Reserve space for readable status/subtitles instead of covering heads and feet. */
-html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena.duel25-active{aspect-ratio:auto!important;}
+html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:is(.duel25-active,.duel25-still){aspect-ratio:auto!important;}
 #combatPanel.battle-clean-v286816 .duel25-canvas{margin-top:28px;margin-bottom:20px;}
 #combatPanel.battle-clean-v286816 .combat-quick-v286816{order:-1;}
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active){flex-wrap:wrap;}
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) .combatant-hp-bar,
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) .combatant-hp-text{display:none!important}
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) #battleVitalsV286816{order:-1;flex-basis:100%;}
-#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) #battleRecentV286816{position:relative;inset:auto;order:3;flex-basis:100%;}
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still){flex-wrap:wrap;}
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) .combatant-hp-bar,
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) .combatant-hp-text{display:none!important}
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) #battleVitalsV286816{order:-1;flex-basis:100%;}
+#combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) #battleRecentV286816{position:relative;inset:auto;order:3;flex-basis:100%;}
 
 html body #gameScreen.world-mode #combatPanel.battle-clean-v286816:not(.hidden){position:fixed!important;inset:12px!important;z-index:999999!important;margin:0 auto!important;width:calc(100% - 24px)!important;max-width:980px!important;height:auto!important;max-height:calc(100dvh - 24px)!important;overflow:auto!important;display:flex!important;flex-direction:column;gap:8px;padding:12px!important;background:#122720!important;}
 html body #gameScreen #combatPanel.battle-clean-v286816>*{flex-shrink:0;margin:0!important;}
@@ -4371,11 +4391,72 @@ html body #gameScreen #combatPanel.battle-clean-v286816.hidden{display:none!impo
 
 .combat-quick-heading-v286819,.combat-quick-empty-v286819{grid-column:1/-1;font-size:12px;color:#d5c79d;line-height:1.5}.combat-quick-empty-v286819{padding:8px;color:#aebbad}
 
+/* First-frame paper and silhouettes are embedded so a stalled connection cannot blank the arena.
+   The full static art is fetched only for the current opponent. Both layers share the live 720 × 420 framing. */
+.duel25-poster{
+ position:relative;width:100%;isolation:isolate;aspect-ratio:12/7;overflow:hidden;pointer-events:none;
+ background:#a7a68c url("./duel-stills/stage.webp") center/100% 100% no-repeat;
+ background-image:url("./duel-stills/stage.webp"),url(data:image/webp;base64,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);
+}
+.duel25-still-foe{
+ position:absolute;left:43.333333%;top:19.047619%;width:53.333333%;height:60.952381%;
+ background-image:url(data:image/webp;base64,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);background-size:500% 500%;background-repeat:no-repeat;
+}
+#combatPanel.battle-clean-v286816 .duel25-poster{margin-top:28px;margin-bottom:20px}
+.duel25-still-foe.detailed{background-image:none}
+.duel25-wolf-actor{
+ display:none;position:absolute;left:68.47%;top:32.6%;width:27.78%;height:36.9%;
+ transform:translateX(-50%);transform-origin:50% 91%;background-image:url(data:image/webp;base64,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);background-size:100% 200%;background-repeat:no-repeat;
+}
+#duel25WolfStill:is([data-pose="ready"],[data-pose="launch"],[data-pose="struck"],[data-pose="parried"])>.duel25-still-foe{visibility:hidden}
+#duel25WolfStill:is([data-pose="ready"],[data-pose="launch"],[data-pose="struck"],[data-pose="parried"])>.duel25-wolf-actor{display:block}
+#duel25WolfStill[data-pose="ready"]::after{
+ content:"";position:absolute;left:43%;top:65%;width:19%;height:8%;
+ background:linear-gradient(166deg,#5a4029 45%,#fce0a8 52%,#694b31 68%);
+ clip-path:polygon(0 100%,15% 59%,16% 67%,40% 48%,47% 25%,48% 40%,100% 0,80% 25%,57% 47%,57% 57%,45% 53%,24% 73%,25% 83%);
+}
+#duel25WolfStill:is([data-pose="launch"],[data-pose="struck"],[data-pose="parried"])>.duel25-wolf-actor{background-position:0 100%}
+#duel25WolfStill[data-pose="launch"]>.duel25-wolf-actor{left:59%;top:29%}
+#duel25WolfStill[data-pose="struck"]>.duel25-wolf-actor{left:46%;top:29%}
+#duel25WolfStill[data-pose="parried"]>.duel25-wolf-actor{left:61%;top:35%;transform:translateX(-50%) rotate(8deg)}
+#duel25WolfStill[data-pose="parried"]::after{
+ content:"";position:absolute;left:46.5%;top:45%;width:6%;height:10%;background:linear-gradient(130deg,#f9eacc 36%,#c88638 48%,#ffe4a3 72%);
+ clip-path:polygon(41% 58%,20% 16%,43% 40%,61% 0,56% 47%,95% 22%,66% 57%,100% 67%,60% 66%,46% 100%,44% 70%,0 80%);
+}
+@media(prefers-reduced-motion:no-preference){
+ #duel25WolfStill>.duel25-wolf-actor{transition:left .15s ease-out,top .15s ease-out,transform .15s ease-out}
+}
+.duel25-still-foe img{display:block;width:100%;height:100%}
+#combatPanel #combatArena.duel25-active>.duel25-poster,
+#combatArena.duel25-still:not(.duel25-active)>.duel25-stage:not(.duel25-poster),
+#combatArena.duel25-still:not(.duel25-active)+.duel-tools-v2892{display:none!important}
+/* Keep an authored story opponent at the far footing when it has no animated roster entry. */
+#combatPanel #combatArena.duel25-portrait>#enemyCombatant{
+ display:block!important;position:absolute!important;z-index:2;left:68.47%!important;top:calc(72% - 7px)!important;
+ width:30%!important;height:43%!important;transform:translate(-50%,-100%)!important;margin:0!important;
+ padding:0!important;background:none!important;border:none!important;box-shadow:none!important;pointer-events:none;
+}
+#combatPanel #combatArena.duel25-portrait #enemyAvatarContainer{
+ position:relative!important;inset:auto!important;width:100%!important;height:100%!important;margin:0!important;
+ border:none!important;box-shadow:none!important;background:none!important;
+}
+#combatPanel #combatArena.duel25-portrait #enemyChar{
+ display:block!important;width:100%!important;height:100%!important;object-fit:contain;object-position:center bottom;
+}
+#combatArena.duel25-portrait>#enemyCombatant::before{
+ content:"";position:absolute;left:23%;bottom:-1.5%;width:54%;height:7%;border-radius:50%;background:#102d2c66;
+}
+#combatArena.duel25-portrait #enemyAvatarContainer::after,
+#combatArena.duel25-portrait #enemyCombatant>:not(#enemyAvatarContainer):not(#enemyName){display:none!important}
+#combatArena.duel25-portrait #enemyName{
+ display:block!important;position:relative;max-width:100%!important;margin:2px auto 0!important;
+ font:600 12px/1.2 serif!important;color:#fff4d4!important;text-shadow:0 1px 3px #1c2723,0 0 2px #1c2723!important;
+}
 /* Static scenery stays composited while only actors and effects repaint. */
 .duel25-stage{position:relative;width:100%;isolation:isolate;}
 .duel25-backdrop{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 .duel25-stage>.duel25-canvas{position:relative;margin:0!important;}
-#combatArena:not(.duel25-active)>.duel25-stage{display:none;}
+#combatArena:not(.duel25-active,.duel25-still)>.duel25-stage{display:none;}
 #combatPanel.battle-clean-v286816 .duel25-stage{margin-top:28px;margin-bottom:20px;}
 #combatPanel{touch-action:manipulation;user-select:none;-webkit-user-select:none;}
 #combatPanel input,#combatPanel textarea,#combatLog{user-select:text;-webkit-user-select:text;}
@@ -4527,15 +4608,15 @@ body:has(#storyPanel.loop-panel-v286840:not(.hidden)) .save-controls,body:has(#s
   width:auto!important;max-width:none!important;margin:0!important;
   max-height:calc(var(--combat-view-height-v286884) - var(--combat-inset-top-v286884) - var(--combat-inset-bottom-v286884))!important;
  }
- html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena.duel25-active{
+ html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:is(.duel25-active,.duel25-still){
   width:min(100%,calc((var(--combat-available-v286884) - 50px) * 12 / 7 + 2px))!important;
   min-height:0!important;max-height:none!important;height:auto!important;align-self:center;justify-self:center;
  }
- html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active){
+ html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still){
   min-height:0!important;height:var(--combat-available-v286884)!important;max-height:var(--combat-available-v286884)!important;
  }
- html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) #playerAvatarContainer,
- html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active) #enemyAvatarContainer{
+ html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) #playerAvatarContainer,
+ html body #gameScreen #combatPanel.battle-clean-v286816 #combatArena:not(.duel25-active,.duel25-still) #enemyAvatarContainer{
   width:clamp(80px,calc(var(--combat-available-v286884) * .28),120px)!important;
   height:clamp(104px,calc(var(--combat-available-v286884) * .36),154px)!important;
  }
