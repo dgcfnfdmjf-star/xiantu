@@ -7,15 +7,18 @@
   },
   "scripts": {
     "start": "node scripts/serve.cjs",
+    "pretest": "node scripts/update-boot-weights.cjs --check",
     "test": "node scripts/test.cjs",
     "test:browser": "playwright test",
     "test:all": "npm test && npm run test:browser",
     "package:cloud": "python3 scripts/package-cloud.py",
+    "prepackage:game": "node scripts/update-boot-weights.cjs --check",
     "package:game": "python3 scripts/package-game.py",
     "audit:wrappers": "node scripts/map-wrappers.cjs",
     "test:wrappers": "node --test tests/map-wrappers.cjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.62.1"
+    "@playwright/test": "1.62.1",
+    "terser": "5.51.4"
   }
 }

@@ -55,7 +55,8 @@ function world({seen=false,skip=false,saveData=false,reduced=false,width=390,net
   choice.checked=true;await w.I.start();a.equal(w.requests.length,0);a(choice.disabled);
  }
  const files=JSON.parse(html.match(/var files=(\[[^;]+\]);/)[1]),sizes=JSON.parse(html.match(/var sizesV286891=(\{[^;]*\}),cssSizeV286891=/)[1]);
- a.equal(files.length,40);for(const name of files)a.equal(sizes[name],fs.statSync(path.join(root,name)).size,name+' weight');
+ const coreFile=html.match(/id="xiantuCorePreload" href="\.\/([^"?]+)\?/)[1];
+ a.equal(files.length,40);for(const name of files)a.equal(sizes[name],fs.statSync(path.join(root,name===files[0]?coreFile:name)).size,name+' weight');
  a.equal(+html.match(/cssSizeV286891=(\d+)/)[1],fs.statSync(path.join(root,'xiantu-v2762.css')).size);
  for(const name of ['intro-v286891-360.mp4','intro-poster-v286891.jpg','boot-bg-v286891.jpg'])a(fs.statSync(path.join(root,name)).size>0);
  const mp4=fs.readFileSync(path.join(root,'intro-v286891-360.mp4'));let offset=0,atoms=[];

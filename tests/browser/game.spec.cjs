@@ -48,13 +48,16 @@ test('stylesheet precedes parallel scripts and version failure remains actionabl
  const requested=new Set();let releaseCore;
  const preloadBatch=new Promise(resolve=>{releaseCore=resolve;});
  page.on('request',request=>{const url=request.url();if(/\.js\?/.test(url)&&!url.includes('core.js')){requested.add(url);if(requested.size===39)releaseCore();}});
- await boot(page,()=>page.route('**/xiantu-v2762-core.js?*',async route=>{await preloadBatch;await route.continue();}));
- await page.unroute('**/xiantu-v2762-core.js?*');const resources=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('.js?')).map(r=>({name:r.name,start:r.startTime,end:r.responseEnd})));
+ await boot(page,()=>page.route('**/compact-xiantu-v2762-core.js?*',async route=>{await preloadBatch;await route.continue();}));
+ await page.unroute('**/compact-xiantu-v2762-core.js?*');const resources=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('.js?')).map(r=>({name:r.name,start:r.startTime,end:r.responseEnd})));
  const styles=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('xiantu-v2762.css')).map(r=>({end:r.responseEnd})));
  expect(styles).toHaveLength(1);expect(Math.min(...resources.filter(r=>!r.name.includes('core.js')).map(r=>r.start))).toBeGreaterThanOrEqual(styles[0].end);
+ const core=resources.filter(r=>r.name.includes('core.js'));
+ expect(core.map(r=>new URL(r.name).pathname)).toEqual(['/compact-xiantu-v2762-core.js']);
+ expect(core[0].name).toBe(await page.locator('#xiantuCorePreload').evaluate(link=>link.href));
  expect(resources).toHaveLength(40);expect(new Set(resources.map(r=>r.name)).size).toBe(40);
  const last=resources.at(-1),first=resources.find(r=>r.name.includes('core.js'));expect(last.start).toBeLessThanOrEqual(first.end);
- await page.route('**/xiantu-v2762-core.js?*',async route=>{const response=await route.fetch();const original=await response.text(),body=original.replaceAll(JSON.stringify(require('../../package.json').version),'"bad-version"');expect(body).not.toBe(original);await route.fulfill({response,body});});await page.reload();
+ await page.route('**/compact-xiantu-v2762-core.js?*',async route=>{const response=await route.fetch();const original=await response.text(),body=original.replaceAll(JSON.stringify(require('../../package.json').version),'"bad-version"');expect(body).not.toBe(original);await route.fulfill({response,body});});await page.reload();
  await page.locator('#xiantuSafeBootButton').click();await expect(page.locator('#xiantuSafeBootError')).toContainText('文件版本不一致');
 });
 test('rabbit turtle and bat use the new artwork in map and battle',async({page})=>{

@@ -3,6 +3,7 @@ const {test,expect}=require('@playwright/test');
 const fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.resolve(__dirname,'../../xiantu-v2831-scroll/game-v2762.html'),'utf8');
 const files=JSON.parse(html.match(/var files=(\[[^;]+\]);/)[1]);
+const coreFile=html.match(/id="xiantuCorePreload" href="\.\/([^"?]+)\?/)[1];
 const build=html.match(/var expectedBuild='([^']+)'/)[1];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
@@ -13,7 +14,8 @@ async function isolate(page){
 }
 async function scripts(page,intercept=async()=>false){
   await page.route('**/*.js?*',async route=>{
-    const url=new URL(route.request().url()),name=url.pathname.split('/').pop();
+    const url=new URL(route.request().url()),file=url.pathname.split('/').pop();
+    const name=file===coreFile?files[0]:file;
     if(!files.includes(name))return route.continue();
     if(await intercept(route,url,name))return;
     const response=await route.fetch();
@@ -55,9 +57,9 @@ test('a failed CSS download retries only the stylesheet and continues',async({pa
   expect(await page.locator('link[rel="stylesheet"]').count()).toBe(1);
 });
 
-test('repeated script failure waits for manual retry and preserves completed modules',async({page})=>{
+for(const failedIndex of [0,3])test(`repeated failure of ${files[failedIndex]} waits for manual retry and preserves completed modules`,async({page})=>{
   await isolate(page);
-  const failedIndex=3,target=files[failedIndex],retries=[];
+  const target=files[failedIndex],retries=[];
   await scripts(page,async(route,url,name)=>{
     if(name!==target)return false;
     const retry=url.searchParams.get('retry');retries.push(retry);

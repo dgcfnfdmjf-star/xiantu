@@ -5,12 +5,14 @@ const loader=html.match(/<script id="xiantu-v2762-loader">([\s\S]*?)<\/script>/)
 const build=html.match(/var expectedBuild='([^']+)'/)[1],cssBuild=build.replaceAll('.',''),files=JSON.parse(loader.match(/var files=(\[[^;]+\]);/)[1]);
 const preload=html.match(/<link rel="preload" as="style"[^>]+>/)[0],href=preload.match(/href="([^"]+)"/)[1];
 a(preload.includes('fetchpriority="high"'));a(html.indexOf(preload)<html.indexOf('<body'));a(loader.includes("link.href='"+href+"'"));a.equal(files.length,40);
+const coreHref=html.match(/id="xiantuCorePreload" href="([^"]+)"/)[1];
 function harness(styleBuild=cssBuild){
  const nodes=new Map(),added=[],evaluated=[],timers=new Map();let tid=0,stopped=0,now=0;
  const cls=()=>({add(){},remove(){},contains(){return false;}});
  function el(id){return {id,style:{},textContent:'',classList:cls(),addEventListener(k,f){this[k]=f;},appendChild(n){added.push(n);},remove(){}};}
  for(const id of ['xiantuSafeBootButton','xiantuSafeBootProgress','xiantuSafeBootError','xiantuSafeBoot','characterUtilityActions','bootMeterV286891','bootTipV286891','bootReloadV2868105'])nodes.set(id,el(id));
- const context={document:{getElementById:id=>nodes.get(id),createElement:tag=>({...el(''),tag}),querySelectorAll:()=>[],documentElement:{classList:cls()},body:{classList:cls(),appendChild(n){added.push(n);if(n.src)queueMicrotask(()=>{const name=n.src.split('/').pop().split('?')[0];evaluated.push(name);context.window.__xiantuBuildFilesV2814??={};context.window.__xiantuBuildFilesV2814[name]=build;n.onload();});}},head:{appendChild:n=>added.push(n)}},window:{XiantuIntroV2860:{start:()=>Promise.resolve(),wait:()=>Promise.resolve(),ready(){},dispose:()=>stopped++},addEventListener(){},removeEventListener(){}},Date:{now:()=>now},setInterval:(f,ms)=>{timers.set(++tid,{f,ms});return tid;},clearInterval:id=>timers.delete(id),getComputedStyle:()=>({getPropertyValue:()=>styleBuild}),setTimeout:(f,ms)=>{const id=++tid;if(ms===0)queueMicrotask(f);else timers.set(id,{f,ms});return id;},clearTimeout:id=>timers.delete(id),requestAnimationFrame:queueMicrotask,Event:class{},location:{reload(){}},bootJevFriendsV2850(){}};
+ nodes.set('xiantuCorePreload',{href:coreHref});
+ const context={document:{getElementById:id=>nodes.get(id),createElement:tag=>({...el(''),tag}),querySelectorAll:()=>[],documentElement:{classList:cls()},body:{classList:cls(),appendChild(n){added.push(n);if(n.src)queueMicrotask(()=>{const name=n.src===coreHref?files[0]:n.src.split('/').pop().split('?')[0];evaluated.push(name);context.window.__xiantuBuildFilesV2814??={};context.window.__xiantuBuildFilesV2814[name]=build;n.onload();});}},head:{appendChild:n=>added.push(n)}},window:{XiantuIntroV2860:{start:()=>Promise.resolve(),wait:()=>Promise.resolve(),ready(){},dispose:()=>stopped++},addEventListener(){},removeEventListener(){}},Date:{now:()=>now},setInterval:(f,ms)=>{timers.set(++tid,{f,ms});return tid;},clearInterval:id=>timers.delete(id),getComputedStyle:()=>({getPropertyValue:()=>styleBuild}),setTimeout:(f,ms)=>{const id=++tid;if(ms===0)queueMicrotask(f);else timers.set(id,{f,ms});return id;},clearTimeout:id=>timers.delete(id),requestAnimationFrame:queueMicrotask,Event:class{},location:{reload(){}},bootJevFriendsV2850(){}};
  vm.runInNewContext(loader,context);return {nodes,added,evaluated,timers,context,advance(ms){now+=ms;},get stopped(){return stopped;}};
 }
 (async()=>{
@@ -19,6 +21,7 @@ function harness(styleBuild=cssBuild){
  a.equal(h.added[0].rel,'stylesheet');a.equal(h.added[0].fetchPriority,'high');a.equal(h.added[0].href,href);
  await h.nodes.get('xiantuSafeBootButton').click();a.equal(h.added.length,1,'double tap does not duplicate bootstrap');
  h.added[0].onload();await done;a.deepEqual(h.evaluated,files,'original script evaluation order');
+ a.equal(h.added.filter(n=>n.src===coreHref).length,1,'execute the preloaded compact core once');
  const links=h.added.filter(n=>n.as==='script');a.equal(links.length,39);a(links.every(n=>n.fetchPriority==='high'));a(!links.some(n=>n.href.includes(files[0])),'core already preloaded in head');
  for(const mode of ['slow','automatic-retry','manual-retry','wrong-version']){
  const x=harness(mode==='wrong-version'?'old':cssBuild),p=x.nodes.get('xiantuSafeBootButton').click(),button=x.nodes.get('xiantuSafeBootButton');
