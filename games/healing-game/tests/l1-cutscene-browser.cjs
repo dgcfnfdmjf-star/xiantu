@@ -71,6 +71,13 @@ const KEY = 'healingGarden.butterflies.v1';
     assert.equal(await cardHidden(page), true);
     assert.equal(await page.evaluate(() => window.__bf.state().endingUp), false);
   };
+  // Item 8: the level's holo keepsake card comes between the film (or the old timer) and the original card.
+  const takeHolo = async page => {
+    await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });
+    assert.equal(await page.evaluate(() => window.__holoCards.state().level), 1, 'level-1 holo card');
+    await page.locator('#holoTake').click();
+    assert.equal(await page.evaluate(() => window.__holoCards.playing()), false);
+  };
   try {
     /* ---- B first: the old behaviour is the reference ---- */
     let { context, page } = await fresh();
@@ -81,6 +88,7 @@ const KEY = 'healingGarden.butterflies.v1';
     assert.equal(await cardHidden(page), true, 'old card not before 5.2 s');
     assert.equal(await page.evaluate(() => window.__l1Cutscene.state()), 'idle', 'no cutscene with ?l1cutscene=0');
     assert.equal(await page.locator('#l1cs').isVisible(), false);
+    await takeHolo(page);
     await page.waitForFunction(() => !document.getElementById('bfEnding').classList.contains('hidden'), null, { timeout: 6000 });
     const oldSave = await save(page);
     assert.equal(oldSave.ended, true);
@@ -186,7 +194,9 @@ const KEY = 'healingGarden.butterflies.v1';
     assert.equal(await page.evaluate(() => window.__l1Cutscene.state()), 'closed');
     music = await page.evaluate(() => ({ s: __l1Score.state(), scored: __l1Cutscene.scored() }));
     assert(!music.s.active && !music.scored && music.s.musicOn && music.s.track === themeBefore, 'level music returns: ' + JSON.stringify(music.s));
-    assert.equal(await cardHidden(page), false, 'the original card follows the cutscene');
+    assert.equal(await cardHidden(page), true, 'the holo card comes first');
+    await takeHolo(page);
+    assert.equal(await cardHidden(page), false, 'the original card follows the cutscene and its holo card');
     assert.equal(await page.locator('#l1cs').isVisible(), false);
     assert.equal(await page.locator('#l1csPaper').isVisible(), false);
     await page.waitForTimeout(400);

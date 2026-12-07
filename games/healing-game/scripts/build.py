@@ -248,6 +248,10 @@ exec((ROOT / 'scripts/perf-trail.py').read_text())
 exec((ROOT / 'scripts/perf-matrices.py').read_text())
 exec((ROOT / 'scripts/perf-lazyload.py').read_text())
 exec((ROOT / 'scripts/perf-particles-audio.py').read_text())
+# Holo keepsake cards last: perf-lazyload rewrites the GardenJourney GP.init block whole.
+exec((ROOT / 'scripts/holo-card-v96.py').read_text())
+# Level 7 「鸢鸢春信」 (V9.7) after the cards: it adds card 7's reveal and the album count.
+exec((ROOT / 'scripts/l7-chapter-v97.py').read_text())
 baseline = ROOT / 'site/healing-game-v9.5-baseline/index.html'
 baseline.parent.mkdir(parents=True, exist_ok=True)
 baseline.write_text(release_html)
@@ -277,4 +281,4 @@ with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         entry.external_attr = 0o100644 << 16
         z.writestr(entry, data)
 archive.with_name('healing-game-v9.5-SHA256SUMS.txt').write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name + '\n')
-print(f'Built V9.5 package + V9.6 working site: {len(out.read_bytes())} bytes; cats: {sum(len(data) for _, data in package_files[2:])} bytes; ZIP: {archive.stat().st_size} bytes')
+print(f'Built V9.5 package + V9.7 working site: {len(out.read_bytes())} bytes; cats: {sum(len(data) for _, data in package_files[2:])} bytes; ZIP: {archive.stat().st_size} bytes')

@@ -66,6 +66,13 @@ const SAVES = {
   };
   const cardShown = page => page.evaluate(() => !document.getElementById('starEnding').hidden);
   const progress = page => page.evaluate(key => { const d = JSON.parse(localStorage.getItem(key)); return JSON.stringify({ lamps: d.lamps, charge: d.charge, completed: d.completed, caught: d.caught }); }, KEY);
+  // Item 8: the level's holo keepsake card comes between the film (or the old timer) and the original card.
+  const takeHolo = async page => {
+    await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });
+    assert.equal(await page.evaluate(() => window.__holoCards.state().level), 3, 'level-3 holo card');
+    await page.locator('#holoTake').click();
+    assert.equal(await page.evaluate(() => window.__holoCards.playing()), false);
+  };
   try {
     /* ---- A: the old behaviour is the reference ---- */
     let { context, page } = await fresh();
@@ -73,7 +80,8 @@ const SAVES = {
     assert.equal(await page.evaluate(() => window.__l3Cutscene.enabled()), false);
     await clear(page);
     await page.waitForTimeout(300);
-    assert.equal(await cardShown(page), true, '?l3cutscene=0: the card shows straight after the finale');
+    await takeHolo(page);
+    assert.equal(await cardShown(page), true, '?l3cutscene=0: the card shows straight after the finale (and its holo card)');
     assert.equal(await page.evaluate(() => window.__l3Cutscene.state()), 'idle');
     const refSave = await progress(page);
     assert.equal(await page.locator('#chimeNext, #starEnding button').count() >= 3, true, 'stay / journal / next chapter buttons');
@@ -153,6 +161,7 @@ const SAVES = {
     assert.equal(await cardShown(page), false);
     await page.waitForTimeout(750);
     await page.locator('#l3csGo').tap();
+    await takeHolo(page);
     await page.waitForFunction(() => !document.getElementById('starEnding').hidden);
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => window.__shown), 1, '#starEnding shown exactly once');
@@ -226,6 +235,7 @@ const SAVES = {
     await page.evaluate(() => { window.__l3Cutscene.skip(); window.__l3Cutscene.proceed(true); });
     quiet = await page.evaluate(() => ({ s: __l3Score.state(), cs: __l3Cutscene.state() }));
     assert(quiet.cs === 'closed' && !quiet.s.active && quiet.s.musicOn === false && quiet.s.steps === 0 && quiet.s.track === quietTheme, 'closed with the film, switch still off: ' + JSON.stringify(quiet));
+    await takeHolo(page);
     assert.equal(await cardShown(page), true, 'the card still follows a silent film');
     await page.evaluate(() => GardenAudio.setMusic(true));
     await page.waitForTimeout(1200);

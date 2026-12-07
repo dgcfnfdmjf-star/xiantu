@@ -67,6 +67,14 @@ const SAVES = {
     await page.locator('#chimeKey5').click();
   };
   const cardShown = page => page.evaluate(() => !document.getElementById('chimeEnding').hidden);
+  // Item 9: the level's holo keepsake card comes between the film (or the old finale) and the original card.
+  const takeHolo = async page => {
+    await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });
+    assert.equal(await page.evaluate(() => window.__holoCards.state().level), 4, 'level-4 holo card');
+    assert.equal(await page.evaluate(() => !document.getElementById('chimeEnding').hidden), false, 'the original card waits for 收下');
+    await page.locator('#holoTake').click();
+    assert.equal(await page.evaluate(() => window.__holoCards.playing()), false);
+  };
   const opens = page => page.evaluate(() => new Promise(r => setTimeout(() => r(window.__cardOpens), 50)));
   const progress = page => page.evaluate(key => { const d = JSON.parse(localStorage.getItem(key)); return JSON.stringify({ chimes: d.chimes, completed: d.completed, caught: d.caught }); }, KEY);
   const csState = page => page.evaluate(() => window.__l4Cutscene.state());
@@ -80,6 +88,7 @@ const SAVES = {
     assert(JSON.parse(savedA).completed.includes(4) && JSON.parse(savedA).chimes.round === 3, 'completion saved before the finale');
     assert.equal(await page.locator('#chimeSkip').isVisible(), true, '?l4cutscene=0: the old short finale runs');
     assert.equal(await cardShown(page), false); assert.equal(await page.locator('#chimeKey0').isDisabled(), true, 'input disabled during the old finale');
+    await takeHolo(page);
     await page.waitForFunction(() => !document.getElementById('chimeEnding').hidden, null, { timeout: 6000 });
     assert.equal(await page.locator('#chimeSkip').isHidden(), true);
     assert.equal(await csState(page), 'idle'); assert.equal(await opens(page), 1);
@@ -156,6 +165,7 @@ const SAVES = {
     await page.screenshot({ path: path.join(OUT, 'ingame-end.png') });
     await page.locator('#l4csGo').tap();
     assert.equal(await csState(page), 'closed');
+    await takeHolo(page);
     assert.equal(await cardShown(page), true, 'the card follows the film'); assert.equal(await opens(page), 1, 'the card opens exactly once');
     assert.equal(await page.locator('#chimeEndTitle').textContent(), '风把早安送到了');
     assert.equal(await page.locator('#chimeSkip').isHidden(), true);
@@ -205,6 +215,7 @@ const SAVES = {
     assert.equal(await cardShown(page), false, 'the film waits for the tap'); assert.equal(await page.locator('#l4csSkip').isVisible(), false);
     await page.waitForTimeout(700);
     await page.locator('#l4csGo').tap();
+    await takeHolo(page);
     assert.equal(await csState(page), 'closed'); assert.equal(await cardShown(page), true); assert.equal(await opens(page), 1, 'exactly one card after the full film');
     assert.equal(await page.locator('#chimeSkip').isHidden(), true); assert.equal(await progress(page), savedA);
     await context.close();
@@ -222,6 +233,7 @@ const SAVES = {
     await page.evaluate(() => { window.__l4Cutscene.skip(); window.__l4Cutscene.proceed(true); });
     quiet = await page.evaluate(() => ({ s: __l4Score.state(), cs: __l4Cutscene.state() }));
     assert(quiet.cs === 'closed' && !quiet.s.active && quiet.s.musicOn === false && quiet.s.steps === 0 && quiet.s.track === quietTheme, 'closed with the film, switch still off: ' + JSON.stringify(quiet));
+    await takeHolo(page);
     assert.equal(await cardShown(page), true, 'the card still follows a silent film'); assert.equal(await opens(page), 1);
     await page.evaluate(() => GardenAudio.setMusic(true));
     await page.waitForTimeout(1200);
@@ -232,6 +244,7 @@ const SAVES = {
     ({ context, page } = await fresh(null, undefined, { reducedMotion: 'reduce' }));
     await page.goto(url);
     await clear(page);
+    await takeHolo(page);
     assert.equal(await cardShown(page), true, 'reduced motion: the card opens immediately'); assert.equal(await page.locator('#chimeSkip').isHidden(), true);
     assert.equal(await csState(page), 'idle'); assert.equal(await opens(page), 1); assert.equal(await progress(page), savedA);
     await context.close();

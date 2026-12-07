@@ -120,6 +120,13 @@ async function checkStroll(page, reduced) {
     }, [KEY, { level: 2, total: 19, ended: false, caught: { orange: 3, calico: 2, black: 2, white: 1, tabby: 2 }, companions: {} }]);
     const cs = fn => page.evaluate(fn);
     const save = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), KEY);
+    // Item 8: the level's holo keepsake card comes between the film (or the old timer) and the original card.
+    const takeHolo = async page => {
+      await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });
+      assert.equal(await page.evaluate(() => window.__holoCards.state().level), 2, 'level-2 holo card');
+      await page.locator('#holoTake').click();
+      assert.equal(await page.evaluate(() => window.__holoCards.playing()), false);
+    };
     const cardHidden = () => page.evaluate(() => document.getElementById('kitEnding').classList.contains('hidden'));
     const open = async () => { await page.goto(url); await page.locator('#start').click(); await page.waitForTimeout(1500); };
     const pick = async () => {
@@ -206,6 +213,7 @@ async function checkStroll(page, reduced) {
     await page.waitForTimeout(1500);
     assert(await cs(() => __l2Score.state().lastStep) >= 168, 'closing bars play after skip');
     await page.locator('#l2csGo').tap();
+    await takeHolo(page);
     await page.waitForFunction(() => !document.getElementById('kitEnding').classList.contains('hidden'), null, { timeout: 3000 });
     assert.equal(await cs(() => __l2Cutscene.state()), 'closed');
     assert.equal(await cs(() => __l2Cutscene.stage().staged), false, 'island handed back');

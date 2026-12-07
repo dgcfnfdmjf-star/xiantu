@@ -21,7 +21,7 @@
         })) return undefined;
         if ((data.total !== undefined && (!Number.isSafeInteger(data.total) || data.total < 0)) ||
             (data.ended !== undefined && typeof data.ended !== 'boolean') ||
-            (data.level !== undefined && (!Number.isInteger(data.level) || data.level < 1 || data.level > 5)) ||
+            (data.level !== undefined && (!Number.isInteger(data.level) || data.level < 1 || data.level > 7)) ||
             (data.caught !== undefined && !counts(data.caught)) ||
             (data.companions !== undefined && !counts(data.companions))) return undefined;
       }

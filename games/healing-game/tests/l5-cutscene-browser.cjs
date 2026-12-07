@@ -66,6 +66,14 @@ const SAVES = {
     await page.locator('#lotusNote1').click();
   };
   const cardShown = page => page.evaluate(() => !document.getElementById('lotusEnding').hidden);
+  // Item 9: the level's holo keepsake card comes between the film (or the old finale) and the original card.
+  const takeHolo = async page => {
+    await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });
+    assert.equal(await page.evaluate(() => window.__holoCards.state().level), 5, 'level-5 holo card');
+    assert.equal(await page.evaluate(() => !document.getElementById('lotusEnding').hidden), false, 'the original card waits for 收下');
+    await page.locator('#holoTake').click();
+    assert.equal(await page.evaluate(() => window.__holoCards.playing()), false);
+  };
   const opens = page => page.evaluate(() => new Promise(r => setTimeout(() => r(window.__cardOpens), 50)));
   const progress = page => page.evaluate(key => { const d = JSON.parse(localStorage.getItem(key)); return JSON.stringify({ lotus: d.lotus, completed: d.completed }); }, KEY);
   const csState = page => page.evaluate(() => window.__l5Cutscene.state());
@@ -80,6 +88,7 @@ const SAVES = {
     assert.equal(await page.locator('#lotusSkip').isVisible(), true, '?l5cutscene=0: the old 7 s 归航演出 runs');
     assert.equal(await cardShown(page), false);
     await page.locator('#lotusSkip').click();
+    await takeHolo(page);
     assert.equal(await cardShown(page), true); assert.equal(await csState(page), 'idle'); assert.equal(await opens(page), 1);
     await context.close();
 
@@ -136,6 +145,7 @@ const SAVES = {
     music = await page.evaluate(() => __l5Score.state());
     assert(music.active && music.free && music.track === '月汐晚安', 'score settles into its goodnight bars after skip: ' + JSON.stringify(music));
     await page.waitForTimeout(700); await page.locator('#l5csGo').click();
+    await takeHolo(page);
     assert.equal(await csState(page), 'closed'); assert.equal(await cardShown(page), true); assert.equal(await opens(page), 1, '#lotusEnding exactly once');
     assert.equal(await page.evaluate(() => window.__l5Hide.every(g => g.visible) && !document.body.classList.contains('l5cs-on')), true, 'gameplay lotus group restored');
     assert.equal(await page.locator('#lotusSkip').isHidden(), true);
@@ -165,6 +175,7 @@ const SAVES = {
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => document.getElementById('lotusSkip').hidden), true, 'replay does not run the old 演出');
     await page.locator('#l5csSkip').click(); await page.waitForTimeout(700); await page.locator('#l5csGo').click();
+    await takeHolo(page);
     assert.equal(await opens(page), 2); assert.equal(await page.evaluate(() => __journey.state().xp), xpA, 'replay cannot award twice');
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => GardenAudio.currentTrackName()), themeBefore, 'level music returns after the replay too');
@@ -180,6 +191,7 @@ const SAVES = {
     await page.waitForFunction(() => window.__l5Cutscene.state() === 'ended', null, { timeout: 8000 });
     await page.waitForTimeout(700);
     await page.locator('#l5csGo').click();
+    await takeHolo(page);
     assert.equal(await cardShown(page), true); assert.equal(await opens(page), 1, 'natural end: #lotusEnding exactly once');
     await context.close();
 
@@ -187,6 +199,7 @@ const SAVES = {
     ({ context, page } = await fresh(null, { reducedMotion: 'reduce' }));
     await page.goto(url);
     await clear(page);
+    await takeHolo(page);
     assert.equal(await cardShown(page), true, 'reduced motion: card at once');
     assert.equal(await csState(page), 'idle'); assert.equal(await page.locator('#lotusSkip').isHidden(), true);
     await context.close();

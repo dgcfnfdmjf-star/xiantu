@@ -48,7 +48,7 @@ async root => {
  await p.screenshot({path:'output/playwright/healing-v8-ch4-phone.png',scale:'css'});checks.push('V7 migration / music / journal / preview / background / world tap / silent feedback / mistakes / partial reload');
  for(const n of [0,3,2,5])await p.locator('#chimeKey'+n).click();
  const won=await st();assert(won.progress.completed.includes(4)&&won.xp===before.xp+50,'fourth gives exactly 30 collection +20 clear XP');
- assert(await p.locator('#chimeSkip').isVisible(),'short ending presentation starts');await p.locator('#chimeSkip').click();assert(await p.locator('#chimeEnding').isVisible(),'skip opens ending');
+ assert(await p.locator('#chimeSkip').isVisible(),'short ending presentation starts');await p.locator('#chimeSkip').click();assert(await p.locator('#chimeEnding').isHidden(),'holo card first (V9.6)');await p.locator('#holoTake').click();assert(await p.locator('#chimeEnding').isVisible(),'skip opens ending');
  await p.screenshot({path:'output/playwright/healing-v8-ch4-ending.png',scale:'css'});await p.locator('#chimeStay').click();
  for(const n of [0,1,2,3,4,5,0,1,2])await p.locator('#chimeKey'+n).click();assert((await st()).xp===won.xp,'free play cannot award again');
  await p.reload();await start();assert((await st()).xp===won.xp&&(await st()).progress.chimes.round===3,'completion reload idempotence');
@@ -72,7 +72,7 @@ async root => {
  await p.addInitScript(()=>{if(sessionStorage.getItem('fixture-ch4-fail'))return;sessionStorage.setItem('fixture-ch4-fail','1');const s=JSON.parse(localStorage.getItem('healingGarden.journey.v1'));s.chimes={round:2,step:3,found:[]};s.completed=[1,2,3];localStorage.setItem('healingGarden.journey.v1',JSON.stringify(s));});
  await p.emulateMedia({reducedMotion:'reduce'});await p.reload();await start();
  await p.evaluate(()=>{window.__set=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='healingGarden.journey.v1')throw new DOMException('full','QuotaExceededError');return __set.call(this,k,v)}});
- await p.locator('#chimeKey5').click();assert(await p.locator('#starSaveWarning').isVisible(),'save failure surfaced');assert(await p.locator('#chimeEnding').isVisible(),'reduced-motion opens result immediately');assert(await p.locator('#chimeSkip').isHidden(),'no lengthy effect for reduced motion');
+ await p.locator('#chimeKey5').click();assert(await p.locator('#starSaveWarning').isVisible(),'save failure surfaced');await p.locator('#holoTake').click();assert(await p.locator('#chimeEnding').isVisible(),'reduced-motion opens result immediately (after the holo card)');assert(await p.locator('#chimeSkip').isHidden(),'no lengthy effect for reduced motion');
  await p.evaluate(()=>{Storage.prototype.setItem=__set;document.dispatchEvent(new Event('visibilitychange'))});await p.waitForTimeout(200);assert(await p.locator('#starSaveWarning').isHidden(),'pending state saved after storage recovers');
  await p.reload();await start();assert((await st()).progress.chimes.round===3&&(await st()).progress.completed.includes(4),'recovered completion persisted');
  checks.push('landscape / desktop / save isolation / write failure recovery / reduced motion');

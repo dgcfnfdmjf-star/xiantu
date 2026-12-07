@@ -4,7 +4,7 @@ async root => {
  for(const c of browser.contexts())if(c!==root.context())await c.close();
  const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
- const url='http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/';
+ const url='http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/?holo=0';
  await page.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1'){external.push(r.request().url());return r.abort()}
   if(r.request().resourceType()!=='document')return r.continue();
   const res=await r.fetch();let body=await res.text();body=body.replace('  renderer.setPixelRatio(DPR);','  window.__testRenderer=renderer; window.__draws=0; var oldRender=renderer.render; renderer.render=function(){window.__draws++;return oldRender.apply(this,arguments)};\n  renderer.setPixelRatio(DPR);');await r.fulfill({response:res,body});
