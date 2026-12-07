@@ -457,4 +457,4 @@ function create(host,read,enemyKey='wolf'){
 }
 window.XiantuDuel25D={create,readCombatElements,petKey:petVisualKeyV286818,roster:ROSTER.map(({key,name})=>({key,name}))};
 })();
-;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814['xiantu-v2868124-duel-scene.js']='28.68.124';
+;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814['xiantu-v2868124-duel-scene.js']='28.68.126';
