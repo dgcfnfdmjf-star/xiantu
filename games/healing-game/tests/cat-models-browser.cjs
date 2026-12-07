@@ -359,7 +359,7 @@ async function rulesAndFallback() {
     assert.equal(last.second.total, 20, 'unchanged twenty-point goal');
     assert(await test.page.evaluate(() => __kittens.state().ended), 'goal completion persisted');
     await test.page.waitForFunction(() => GardenJourney.unlocked(3));
-    // The clear plays the 60s cutscene first: skip to its end card, tap to continue, then the same card appears.
+    // The film hands off to the chapter's keepsake, then to the original replay screen.
     await test.page.waitForFunction(() => __l2Cutscene.playing(), null, { timeout: 20000 });
     await test.page.waitForFunction(() => __l2Cutscene.staged());
     assert.equal(await test.page.evaluate(() => __catTestAmbient.root.visible), false, 'decorative orange is hidden while the seven cutscene cats own the island');
@@ -368,6 +368,11 @@ async function rulesAndFallback() {
     assert(await test.page.evaluate(() => document.getElementById('kitEnding').classList.contains('hidden')), 'end title still needs its own tap');
     await test.page.waitForTimeout(700);
     await test.page.locator('#l2csGo').tap();
+    const keepsake = test.page.locator('#holoOv');
+    await keepsake.waitFor({ state: 'visible' });
+    assert.equal(await keepsake.locator('.hc-title').innerText(), '猫咪午后 · SAR');
+    assert(await test.page.evaluate(() => document.getElementById('kitEnding').classList.contains('hidden')), 'replay waits for the keepsake');
+    assert.deepEqual(await test.page.evaluate(() => __holoCards.state().owned), [2], 'claim adds the chapter-two keepsake to the album');
     await test.page.waitForFunction(() => !document.getElementById('kitEnding').classList.contains('hidden'), null, { timeout: 20000 });
     assert(await test.page.evaluate(() => __catTestAmbient.root.visible), 'chapter-two decorative orange returns when the cutscene closes');
     await test.page.waitForFunction(() => __kittens.list.some(k => k.state === 'sleep'), null, { timeout: 20000 });
@@ -377,9 +382,10 @@ async function rulesAndFallback() {
     assert.equal(replay.total, 0, 'explicit replay resets run points');
     assert.deepEqual(replay.companions, {}, 'explicit replay resets per-coat cap');
     assert.deepEqual(replay.caught, last.second.save.caught, 'replay preserves all six lifetime coats');
+    await test.page.waitForFunction(() => JSON.parse(localStorage.getItem('healingGarden.journey.v1'))?.holo?.owned.includes(2));
     report.rules = { fourth, fifth, last, replay };
     await clean(test);
-    report.checks.push('failed GLB playable fallback; fourth/fifth same-coat cap; legacy six-coat saves; goal20/chapter3 unlock/replay');
+    report.checks.push('failed GLB playable fallback; fourth/fifth same-coat cap; legacy six-coat saves; goal20/chapter3 unlock; film → 猫咪午后 → replay with saved card 2');
   } finally { await test.context.close(); await server.close(); }
 }
 
