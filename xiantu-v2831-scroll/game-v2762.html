@@ -391,11 +391,30 @@ body.xiantu-v2762-booting>:not(#xiantuSafeBoot){display:none!important}
           <div class="alchemy-stage-head-v110"><b>铜炉蕴灵</b><button type="button" id="alchemyFxToggleV2868110" onclick="toggleAlchemyFxV2868110()" aria-pressed="true">丹炉动效：开</button><button type="button" onclick="closeWorldOverlay()">返回地图</button></div>
           <div id="alchemyStageV2868110" class="alchemy-stage-v110">
             <svg class="alchemy-still-v110" viewBox="0 0 400 300" aria-hidden="true">
-              <defs><linearGradient id="alchemyBronze110"><stop stop-color="#60451b"/><stop offset=".36" stop-color="#e2c879"/><stop offset=".64" stop-color="#b99a47"/><stop offset="1" stop-color="#594c2a"/></linearGradient><radialGradient id="alchemyAura110"><stop stop-color="#35c4a3" stop-opacity=".45"/><stop offset="1" stop-color="#12362f" stop-opacity="0"/></radialGradient></defs>
-              <ellipse cx="200" cy="174" rx="180" ry="118" fill="url(#alchemyAura110)"/>
-              <g fill="none" stroke="#c1b86a"><ellipse cx="200" cy="252" rx="142" ry="31"/><ellipse cx="200" cy="252" rx="131" ry="24"/><path d="M70 250h25m210 0h25M200 224v13m0 30v12M108 234l16 8m152 20 16 8m-184 0 16-8m152-20 16-8"/></g>
-              <g fill="url(#alchemyBronze110)" stroke="#e4ce87" stroke-width="2"><path d="m143 214-12 39h20l16-34m66 0 16 34h20l-12-39"/><path d="M128 112C99 158 113 222 200 229c87-7 101-71 72-117Z"/><path d="M125 116h150C257 91 241 73 212 68v-9h-24v9c-29 5-45 23-63 48Z"/><path d="M127 122c-32-29-37 24-16 27m162-27c32-29 37 24 16 27" fill="none" stroke-width="7"/><ellipse cx="200" cy="118" rx="78" ry="8"/><path d="M125 149h150"/></g>
-              <circle cx="200" cy="52" r="9" fill="#a3f6d9"/><circle cx="200" cy="183" r="24" fill="#285b49" stroke="#dfc875" stroke-width="5"/><text x="200" y="193" fill="#e5d493" text-anchor="middle" font-size="30" font-family="serif">丹</text>
+              <defs>
+                <linearGradient id="alchemyBronze110" x2=".94" y2=".65"><stop stop-color="#a48a64"/><stop offset=".28" stop-color="#947046"/><stop offset=".7" stop-color="#72563d"/><stop offset="1" stop-color="#424638"/></linearGradient>
+                <radialGradient id="alchemyShadow110"><stop stop-color="#071611" stop-opacity=".95"/><stop offset="1" stop-color="#071611" stop-opacity="0"/></radialGradient>
+                <radialGradient id="alchemyPill110" cx=".32" cy=".24" r=".8"><stop stop-color="#f7d78e"/><stop offset=".45" stop-color="#d5a455"/><stop offset="1" stop-color="#8c5d35"/></radialGradient>
+                <circle id="alchemyStillPill110" r="5" fill="url(#alchemyPill110)" stroke="#845c36" stroke-width=".6"/>
+              </defs>
+              <ellipse cx="205" cy="250" rx="153" ry="30" fill="#394038"/>
+              <g fill="none" stroke="#98855c" opacity=".65"><ellipse cx="205" cy="245" rx="149" ry="29"/><ellipse cx="205" cy="245" rx="135" ry="22"/><path d="M65 244h23m227 0h24M205 219v9m0 32v11M110 226l11 6m163 23 13 6m-185 0 12-6m157-23 13-6"/></g>
+              <ellipse cx="199" cy="243" rx="97" ry="21" fill="url(#alchemyShadow110)"/>
+              <g fill="url(#alchemyBronze110)" stroke="#ba9869" stroke-width="2">
+                <path d="m143 207-12 36q8 6 20 1l17-34m54 0 17 34q12 5 20-1l-12-36"/>
+                <path d="M126 112c-29 49-13 104 69 111 82-7 98-62 69-111Z"/>
+                <path d="M125 125c-31-32-37 18-18 22m158-22c31-32 37 18 18 22" fill="none" stroke-width="6"/>
+                <path d="M120 115c18-22 34-40 62-47l5-12h16l5 12c28 7 44 25 62 47Z"/>
+                <ellipse cx="195" cy="116" rx="76" ry="6"/><path d="M138 99q57-8 114 0" fill="none"/>
+              </g>
+              <path d="M125 143q70 16 140 0l2 9q-72 19-144 0Z" fill="#415548" stroke="#ab916a" stroke-width="1.5"/>
+              <circle cx="195" cy="52" r="7" fill="#72977d" stroke="#b09867" stroke-width="2"/>
+              <circle cx="195" cy="183" r="21" fill="#5c7760" stroke="#b99b69" stroke-width="4"/><text x="195" y="192" fill="#edd5a0" text-anchor="middle" font-size="27" font-family="serif">丹</text>
+              <ellipse cx="290" cy="246" rx="31" ry="10" fill="url(#alchemyShadow110)"/>
+              <path d="M261 240q2 11 29 12 25-1 29-12" fill="#31483a" stroke="#89774f"/>
+              <ellipse cx="290" cy="239" rx="29" ry="8" fill="#354d41" stroke="#b89b69" stroke-width="2"/>
+              <g id="alchemyStillPillsV2868124"><use href="#alchemyStillPill110" x="289" y="234"/><use href="#alchemyStillPill110" x="279" y="236"/><use href="#alchemyStillPill110" x="299" y="236"/><use href="#alchemyStillPill110" x="287" y="240"/><use href="#alchemyStillPill110" x="294" y="240"/><use href="#alchemyStillPill110" x="270" y="236"/><use href="#alchemyStillPill110" x="307" y="235"/><use href="#alchemyStillPill110" x="283" y="232"/><use href="#alchemyStillPill110" x="295" y="231"/><use href="#alchemyStillPill110" x="289" y="227"/></g>
+              <g class="alchemy-still-smoke" fill="none" stroke="#b0b1a4" stroke-width="3" stroke-linecap="round" opacity=".7"><path d="M216 88q19-12 10-25t9-26M230 96q19-12 14-25"/></g>
             </svg>
           </div>
           <div id="alchemyPhaseV2868110" class="alchemy-phase-v110">静候开炉</div>
