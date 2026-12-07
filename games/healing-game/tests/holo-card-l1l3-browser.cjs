@@ -210,7 +210,7 @@ const LEVELS = {
       assert.equal(await page.evaluate(() => window.__holoCards.openAlbum()), true);
       await page.waitForTimeout(400);
       const slots = await page.evaluate(() => [...document.querySelectorAll('.hc-album .hc-slot')].map(e => (e.classList.contains('owned') ? 'own:' : 'lock:') + e.querySelector('span').firstChild.textContent));
-      assert.deepEqual(slots, ['own:蝴蝶来信', 'own:猫咪午后', 'own:星灯夜航', 'lock:晨风铃谷', 'lock:月汐莲湾', 'own:雪灯归林']);
+      assert.deepEqual(slots, ['own:蝴蝶来信', 'own:猫咪午后', 'own:星灯夜航', 'lock:晨风铃谷', 'lock:月汐莲湾', 'own:雪灯归林', 'lock:暮色春信']);
       await page.screenshot({ path: path.join(OUT, 'album-l1l3-390x844.png') });
       for (const n of [1, 2, 3]) {
         await page.locator('[data-holo-card="' + n + '"]').click();
@@ -224,7 +224,7 @@ const LEVELS = {
         await page.waitForTimeout(200);
       }
       assert.deepEqual(await page.evaluate(() => window.__journey.state().progress.holo.owned), [1, 2, 3, 6], 'viewer never re-grants');
-      assert.equal(await page.locator('.hc-album .hc-slot.locked').count(), 2, 'levels 4-5 stay silhouettes');
+      assert.equal(await page.locator('.hc-album .hc-slot.locked').count(), 3, 'levels 4-5 and 7 stay silhouettes');
       await context.close();
     }
     assert.deepEqual(errors, [], 'no page errors');

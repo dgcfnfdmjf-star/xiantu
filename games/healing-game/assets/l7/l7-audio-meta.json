@@ -1,0 +1,25 @@
+{
+  "sr": 32000,
+  "format": "mp3",
+  "bgm": {
+    "loopSec": 60.0,
+    "bpm": 64,
+    "key": "D Lydian",
+    "meter": "4/4"
+  },
+  "wind": {
+    "loopSec": 8.0
+  },
+  "clear": {
+    "beatSheetSec": 52.15,
+    "durSec": 55.65,
+    "bpm": "72-80",
+    "key": "D major",
+    "meter": "3/4",
+    "stringsPeakSec": [
+      26,
+      34
+    ],
+    "chimeAtSec": 50.2
+  }
+}

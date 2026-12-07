@@ -49,8 +49,8 @@ class Package(unittest.TestCase):
         scripts = re.findall(r'<script[^>]*>([\s\S]*?)</script>', self.site.decode())
         # V9.5's 19, the five films and their five scores, the working
         # player's focus, persistence, instrument worker and target controls,
-        # and the level-6 chapter, cutscene and its score, and the holo keepsake cards.
-        self.assertEqual(len(scripts), 37)
+        # the level-6 chapter, cutscene and its score, the holo keepsake cards and level 7 (鸢鸢春信).
+        self.assertEqual(len(scripts), 38)
         with tempfile.TemporaryDirectory() as tmp:
             for i, script in enumerate(scripts):
                 path = Path(tmp) / f'{i}.js'
@@ -95,8 +95,10 @@ class Package(unittest.TestCase):
         module = (ROOT / 'src/l2-cutscene.js').read_bytes()
         self.assertIn(module, self.site)
         self.assertIn(b'name="garden-working" content="9.6-l2-cutscene"', self.site)
-        self.assertIn(b'name="garden-version" content="9.5.0"', self.site)
-        self.assertIn('<title>暮色浮岛 · 雪灯归林 V9.6</title>'.encode(), self.site)
+        # V9.7 (level 7 鸢鸢春信) bumps the working site's visible version and its meta; the release stays 9.5.0.
+        self.assertIn(b'name="garden-version" content="9.7.0"', self.site)
+        self.assertIn('<title>暮色浮岛 · 鸢鸢春信 V9.7</title>'.encode(), self.site)
+        self.assertIn(b'name="garden-version" content="9.5.0"', self.html)
         self.assertIn('<title>暮色浮岛 · 月汐莲湾 V9.5</title>'.encode(), self.html)
         self.assertNotIn(b'__l2Cutscene', self.html)
         self.assertIn((ROOT / 'src/l1-cutscene.js').read_bytes(), self.site)
@@ -117,8 +119,9 @@ class Package(unittest.TestCase):
         self.assertNotIn(b'garden-working', self.html)
         # Level 6 (雪灯归林) lives only in the working site.
         # The level-6 cutscene hook adds one line (naming __l6Cutscene) inside the chapter; without it the chapter is verbatim.
-        # The holo-card hook (holo-card-v96.py) wraps showEnding in one line naming __holoCards and renames the original showEnding0.
-        self.assertIn((ROOT / 'src/snow-chapter.js').read_bytes(), b'\n'.join(l for l in self.site.split(b'\n') if b'__l6Cutscene' not in l and b'__holoCards' not in l).replace(b'function showEnding0(', b'function showEnding('))
+        # The holo-card hook (holo-card-v96.py) wraps showEnding in one line naming __holoCards and renames the original showEnding0;
+        # l7-chapter-v97.py adds one line (springFromSnow: the level-6 card's way on to level 7).
+        self.assertIn((ROOT / 'src/snow-chapter.js').read_bytes(), b'\n'.join(l for l in self.site.split(b'\n') if b'__l6Cutscene' not in l and b'__holoCards' not in l and b'springFromSnow' not in l).replace(b'function showEnding0(', b'function showEnding('))
         self.assertIn((ROOT / 'src/holo-card.js').read_bytes(), self.site)
         self.assertNotIn(b'__holoCards', self.html)
         self.assertNotIn(b'HoloRules', self.html)

@@ -1,5 +1,5 @@
 'use strict';
-// Holo keepsake card rules (src/holo-card-data.js): data for all six cards, normalisation of garbage saves, grant once,
+// Holo keepsake card rules (src/holo-card-data.js): data for all seven cards (7 「暮色春信」 since V9.7), normalisation of garbage saves, grant once,
 // replay never duplicates, a save round trip keeps the album, and the hook wiring in the working build only.
 // node games/healing-game/tests/holo-card-rules.cjs
 const assert = require('node:assert/strict');
@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const R = require('../src/holo-card-data.js');
 
-const want = [['蝴蝶来信', '001'], ['猫咪午后', '002'], ['星灯夜航', '003'], ['晨风铃谷', '004'], ['月汐莲湾', '005'], ['雪灯归林', '006']];
-assert.equal(R.cards.length, 6);
+const want = [['蝴蝶来信', '001'], ['猫咪午后', '002'], ['星灯夜航', '003'], ['晨风铃谷', '004'], ['月汐莲湾', '005'], ['雪灯归林', '006'], ['暮色春信', '007']];
+assert.equal(R.cards.length, 7);
 const SRC = fs.readFileSync(path.join(__dirname, '../src/holo-card.js'), 'utf8');
 for (const c of R.cards) assert.ok(SRC.includes('    ' + c.sound + ': {'), 'cue ' + c.sound + ' exists');
 R.cards.forEach((c, i) => {
@@ -19,7 +19,7 @@ R.cards.forEach((c, i) => {
   // no magenta placeholder rims
   assert.ok(c.rim.every(h => !/^#ff00ff$/i.test(h)));
 });
-assert.deepEqual(R.cards.filter(c => c.live).map(c => c.n), [1, 2, 3, 4, 5, 6], 'all six levels are hooked');
+assert.deepEqual(R.cards.filter(c => c.live).map(c => c.n), [1, 2, 3, 4, 5, 6, 7], 'all seven levels are hooked');
 assert.ok(R.card(6).faceAt > 30 && R.card(6).faceAt < 43.5, 'L6 face is a film frame before the title');
 // Levels 1-3: a film frame from the heart of each film (before its title beat), their own rim palette, eyebrow,
 // back mark and a tinted reveal cue; short single-line labels.
@@ -30,16 +30,17 @@ for (const n of [1, 2, 3, 4, 5]) {
   assert.ok(c.eyebrow && c.eyebrow.length <= 9 && c.mark, 'L' + n + ' eyebrow + back mark');
   assert.notEqual(c.sound, 'snowWaltz', 'L' + n + ' has its own tinted cue');
 }
-assert.equal(new Set(R.cards.map(c => c.sound)).size, 6, 'six distinct cues');
-assert.equal(new Set(R.cards.map(c => c.rim.join())).size, 6, 'six distinct rims');
-assert.equal(new Set(R.cards.map(c => c.foil.join())).size, 6, 'six distinct foil palettes');
-assert.equal(new Set(R.cards.map(c => c.mark)).size, 6, 'six distinct back marks');
-assert.equal(new Set(R.cards.map(c => c.eyebrow)).size, 6, 'six distinct eyebrows');
+assert.equal(new Set(R.cards.map(c => c.sound)).size, 7, 'seven distinct cues');
+assert.equal(new Set(R.cards.map(c => c.rim.join())).size, 7, 'seven distinct rims');
+assert.equal(new Set(R.cards.map(c => c.foil.join())).size, 7, 'seven distinct foil palettes');
+assert.equal(new Set(R.cards.map(c => c.mark)).size, 7, 'seven distinct back marks');
+assert.equal(new Set(R.cards.map(c => c.eyebrow)).size, 7, 'seven distinct eyebrows');
 // Theme tints: L4 morning sage + pale gold + sky blue; L5 moonlight silver + lotus pink + teal.
 const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 { const [a, b, c] = R.card(4).rim.map(hx); assert.ok(a[0] > 230 && a[1] > 240, 'L4 pale'); assert.ok(b[0] > b[2] + 60, 'L4 gold'); assert.ok(c[2] > c[0] + 40, 'L4 sky blue'); }
 { const [a, b, c] = R.card(5).rim.map(hx); assert.ok(a.every(v => v > 235), 'L5 silver'); assert.ok(b[0] > b[1] + 40 && b[2] > b[1], 'L5 lotus pink'); assert.ok(c[1] > c[0] + 60 && c[2] > c[0] + 60, 'L5 teal'); }
-assert.equal(R.card(0), null); assert.equal(R.card(7), null); assert.equal(R.card('x'), null); assert.equal(R.card(2.5), null);
+assert.equal(R.card(0), null); assert.equal(R.card(8), null);
+assert.ok(R.card(7).eyebrow.length <= 9 && R.card(7).mark && R.card(7).sound === 'springKite', 'L7 eyebrow, mark and its own cue'); assert.equal(R.card('x'), null); assert.equal(R.card(2.5), null);
 
 // Normalisation: an old save has no field; garbage becomes an empty album; good values survive, ordered, unique.
 for (const bad of [undefined, null, 0, 1, 'x', [], [6], { owned: 'x' }, { owned: null }, { owned: {} }, true])
@@ -52,7 +53,7 @@ const s = R.normalize(null);
 assert.equal(R.owned(s, 6), false);
 assert.equal(R.grant(s, 6), true); assert.equal(R.grant(s, 6), false); assert.equal(R.grant(s, '6'), false);
 assert.deepEqual(s.owned, [6]); assert.equal(R.owned(s, 6), true);
-assert.equal(R.grant(s, 7), false); assert.equal(R.grant(s, 0), false); assert.equal(R.grant(null, 6), false);
+assert.equal(R.grant(s, 8), false); assert.equal(R.grant(s, 0), false); assert.equal(R.grant(null, 6), false);
 assert.equal(R.grant(s, 2), true); assert.deepEqual(s.owned, [2, 6]);
 
 // Persist: a journey save round trip keeps the album; a level 1-5 save gains an empty one.

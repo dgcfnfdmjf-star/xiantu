@@ -1,5 +1,5 @@
 """Holographic keepsake cards (V9.6 working build only), applied after the V9.5 release HTML is frozen and after the
-level-6 chapter, cutscene and polish hooks. Uses the strict replace() of build.py (each old string occurs exactly once).
+level-6, audit, codex-ui and perf hooks (last in build.py). Uses the strict replace() of build.py (each old string occurs exactly once).
 Shared system: src/holo-card-data.js (six cards + save rules), src/holo-card.js/.css (reveal, viewer, album).
 Wired for all six levels (1-3 and 6 in items 7-8, 4-5 in item 9)."""
 
@@ -9,9 +9,10 @@ replace("lotus: window.LotusRules.normalize(null), snow: window.SnowRules.normal
 replace("    S.snow = window.SnowRules.normalize(d.snow);\n",
         "    S.snow = window.SnowRules.normalize(d.snow);\n    S.holo = window.HoloRules.normalize(d.holo);\n")
 # The card module writes through the journey save (its own grant is debounced; pagehide flushes S as before).
-replace("    API.ready = true; onLevel(level());\n",
+# (Runs after audit-saves / perf-lazyload, so the anchor is their rewritten ready line.)
+replace("    savedJourney = JSON.stringify(S); API.ready = true; onLevel(level()); showSaveWarning();\n",
         "    if (window.__holoCards) window.__holoCards.attach({ progress: S, save: function () { save(); if (!$('journeyPanel').hidden) render(); }, open: open });\n"
-        "    API.ready = true; onLevel(level());\n")
+        "    savedJourney = JSON.stringify(S); API.ready = true; onLevel(level()); showSaveWarning();\n")
 # While a card is up it counts as an open dialog.
 replace("    if (window.__l6Cutscene && window.__l6Cutscene.busy()) return true;\n",
         "    if (window.__l6Cutscene && window.__l6Cutscene.busy()) return true;\n"
@@ -30,6 +31,10 @@ replace("    } else if (tab === 'collection') {\n      var books = [\n",
 replace("  function showEnding(){finale=0;elapsed=FIN;render();lastFocus=document.activeElement;$('snowEnding').hidden=false;$('snowStay').focus();}\n",
         "  function showEnding(){finale=0;elapsed=FIN;render();if(window.__holoCards&&window.__holoCards.reveal(6,showEnding0))return;showEnding0();}\n"
         "  function showEnding0(){finale=0;elapsed=FIN;render();lastFocus=document.activeElement;$('snowEnding').hidden=false;$('snowStay').focus();}\n")
+# The focus manager (audit-focus) makes every body child except the front-most registered panel inert. The card
+# overlay (z-index 200, shown over a film or an ending) joins its panel list, otherwise 收下 / 放回 would be inert.
+replace("'#journeyPanel,#starEnding,#chimeEnding,#lotusEnding,#l1cs,#l2cs,#l3cs,#l4cs,#l5cs';",
+        "'#journeyPanel,#starEnding,#chimeEnding,#lotusEnding,#l1cs,#l2cs,#l3cs,#l4cs,#l5cs,#holoOv';")
 # Styles, the card data/rules and the module load beside the other cutscenes, before kittens.js and before journey.js
 # reads window.HoloRules (it chains GardenPlay.update after the films).
 replace('<script>/* kittens.js',
@@ -60,6 +65,7 @@ replace("    lastFocus = document.activeElement; $('chimeEnding').hidden = false
         "  var chimeCard0 = showEnding; showEnding = function () { if (!active) return; if (window.__holoCards && window.__holoCards.reveal(4, chimeCard0)) return; chimeCard0(); }; // __holoCards\n")
 # Level 5: one added line after the l5 cutscene's startFinale wrap. The film's onContinue:showEnding, ?l5cutscene=0's
 # 7 s finale / #lotusSkip, reduced motion and 「重看月汐归航」 all reach the wrapped showEnding; 收下 opens #lotusEnding once.
-replace("window.__l5Cutscene.play({source:'level5',onContinue:showEnding});return;}l5Finale();}; // for __l5Cutscene\n",
-        "window.__l5Cutscene.play({source:'level5',onContinue:showEnding});return;}l5Finale();}; // for __l5Cutscene\n"
+# (audit-saves wraps that play() in GardenSaves.afterWrite, so anchor on the line's unchanged tail.)
+replace("l5Finale();}; // for __l5Cutscene\n",
+        "l5Finale();}; // for __l5Cutscene\n"
         "  var lotusCard0=showEnding;showEnding=function(){if(window.__holoCards&&window.__holoCards.reveal(5,lotusCard0))return;lotusCard0();}; // __holoCards\n")

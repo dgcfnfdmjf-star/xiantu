@@ -189,8 +189,8 @@ const LEVELS = {
       assert.equal(await page.evaluate(() => window.__holoCards.openAlbum()), true);
       await page.waitForTimeout(400);
       const slots = await page.evaluate(() => [...document.querySelectorAll('.hc-album .hc-slot')].map(e => (e.classList.contains('owned') ? 'own:' : 'lock:') + e.querySelector('span').firstChild.textContent));
-      assert.deepEqual(slots, ['own:蝴蝶来信', 'own:猫咪午后', 'own:星灯夜航', 'own:晨风铃谷', 'own:月汐莲湾', 'own:雪灯归林']);
-      // Six slots fit the screen width, titles on one line.
+      assert.deepEqual(slots, ['own:蝴蝶来信', 'own:猫咪午后', 'own:星灯夜航', 'own:晨风铃谷', 'own:月汐莲湾', 'own:雪灯归林', 'lock:暮色春信']);
+      // Seven slots (card 7 is still locked here) fit the screen width, titles on one line.
       const geo = await page.evaluate(() => [...document.querySelectorAll('.hc-album .hc-slot')].map(e => { const r = e.getBoundingClientRect(), sp = e.querySelector('span'); return { l: r.left, r: r.right, w: r.width, sw: sp.scrollWidth, cw: sp.clientWidth }; }));
       for (const g of geo) assert.ok(g.l >= 0 && g.r <= vp.width && g.w >= 70 && g.sw <= g.cw + 1, 'album slot fits ' + vp.width + ': ' + JSON.stringify(g));
       assert.equal(await page.locator('.hc-album .hc-slot.owned img').count(), Object.values(faces).filter(Boolean).length, 'seeded faces show');

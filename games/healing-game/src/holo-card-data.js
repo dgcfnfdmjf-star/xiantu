@@ -1,10 +1,11 @@
-/* holo-card-data.js: the six holographic keepsake cards of 暮色浮岛 (one per chapter) and their save rules.
- * V9.6 working build only. Plain ES5; window.HoloRules in the page, module.exports in node (tests/holo-card-rules.cjs).
- * Save shape (journey save, field S.holo): { owned: [card numbers 1..6, ascending, unique] }. Anything else normalises
+/* holo-card-data.js: the seven holographic keepsake cards of 暮色浮岛 (one per chapter) and their save rules.
+ * V9.6+ working build only (card 7 「暮色春信」 since V9.7). Plain ES5; window.HoloRules in the page, module.exports in node (tests/holo-card-rules.cjs).
+ * Save shape (journey save, field S.holo): { owned: [card numbers 1..7, ascending, unique] }. Anything else normalises
  * to an empty album; granting is idempotent, so a replayed reveal never adds a second copy.
  * Per card: title / number / rarity, the rim + foil palette the reveal shader uses, the reveal sound cue (all six share
- * a felt-piano + celesta cue; levels 1-5 have their own tinted phrase), and where its face comes from (a still of that level's
- * clear cutscene, captured in-game; `live` is false until that level's hook exists: all six are hooked). */
+ * a felt-piano + celesta cue; levels 1-5 and 7 have their own tinted phrase), and where its face comes from (a still of that level's
+ * clear cutscene, captured in-game; `live` is false until that level's hook exists: all seven are hooked; level 7's film is a DOM film, so its face is
+ * painted by the level-7 glue from the chapter art instead of a WebGL still). */
 (function (root) {
   'use strict';
   var CARDS = [
@@ -19,7 +20,9 @@
     { n: 5, title: '月汐莲湾', no: '005', rarity: 'SAR', theme: 'moon lotus', live: true, film: 'l5', faceAt: 38, eyebrow: '月夜纪念 · 闪卡', mark: '❀',
       rim: ['#f4f6ff', '#e6a9c4', '#3f9a9c'], foil: [330, 178, 205], tint: [240, 226, 246], glow: 'rgba(120,214,214,.5)', sound: 'moonLotus' },
     { n: 6, title: '雪灯归林', no: '006', rarity: 'SAR', theme: 'snow lanterns', live: true, film: 'l6', faceAt: 37.5, eyebrow: '雪夜纪念 · 闪卡', mark: '❄',
-      rim: ['#f8fbff', '#dcc58e', '#8fa4c6'], foil: [205, 42, 225], tint: [236, 242, 255], glow: 'rgba(196,216,255,.55)', sound: 'snowWaltz' }
+      rim: ['#f8fbff', '#dcc58e', '#8fa4c6'], foil: [205, 42, 225], tint: [236, 242, 255], glow: 'rgba(196,216,255,.55)', sound: 'snowWaltz' },
+    { n: 7, title: '暮色春信', no: '007', rarity: 'SAR', theme: 'spring kite', live: true, film: 'l7', faceAt: 44, eyebrow: '春分纪念 · 闪卡', mark: '✉',
+      rim: ['#fff4ea', '#f0a1a8', '#7b5aa6'], foil: [330, 28, 262], tint: [255, 222, 214], glow: 'rgba(240,161,168,.55)', sound: 'springKite' }
   ];
   var NUMS = CARDS.map(function (c) { return c.n; });
   function card(n) { return CARDS[(+n | 0) - 1] && CARDS[(+n | 0) - 1].n === +n ? CARDS[+n - 1] : null; }

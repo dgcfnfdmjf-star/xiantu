@@ -2,7 +2,7 @@
 // Holographic keepsake card, level 6 (「雪灯归林 · SAR」) on the built page. Synthetic saves only (one kitten from done).
 //  F. real clear, film plays through its face frame -> end card -> 轻触继续 -> holo reveal (film still as the face, tilt by
 //     drag, shader running) -> 收下 -> #snowEnding exactly once, same save + S.holo.owned [6]; album (卡册 tab and the
-//     收藏 entry): 6 slots, 1 owned, viewer opens without re-granting; 重看 -> skip -> reveal again, no duplicate, no XP.
+//     收藏 entry): 7 slots (card 7 since V9.7), 1 owned, viewer opens without re-granting; 重看 -> skip -> reveal again, no duplicate, no XP.
 //  O. ?l6cutscene=0: old 7 s finale -> 跳过 -> reveal -> 收下 -> #snowEnding once.
 //  R. reduced motion at 360x780: reveal at once (no fly-in), still grants; one-line labels at 360px; album at 360x780.
 //  G. garbage S.holo in an old save normalises to an empty album; the rest of the save loads unchanged.
@@ -115,10 +115,10 @@ const saves = extra => ({
     await page.locator('#snowStay').click(); await page.waitForTimeout(300);
     // Album from the menu: 卡册 tab, and the entry at the top of 收藏 (where 📖 雪灯 lands).
     await page.evaluate(() => window.GardenJourney.open('collection')); await page.waitForTimeout(300);
-    assert.match(await page.textContent('#journeyPanel .jr-holo-entry'), /闪卡卡册 · 1 \/ 6/);
+    assert.match(await page.textContent('#journeyPanel .jr-holo-entry'), /闪卡卡册 · 1 \/ 7/);
     await page.locator('#journeyPanel .jr-holo-entry').click(); await page.waitForTimeout(300);
     const slots = await page.evaluate(() => [...document.querySelectorAll('#journeyPanel .hc-slot')].map(s => ({ owned: s.classList.contains('owned'), text: s.textContent, img: !!s.querySelector('img') })));
-    assert.equal(slots.length, 6); assert.deepEqual(slots.map(s => s.owned), [false, false, false, false, false, true]);
+    assert.equal(slots.length, 7); assert.deepEqual(slots.map(s => s.owned), [false, false, false, false, false, true, false]);
     assert.ok(slots[5].img && /雪灯归林/.test(slots[5].text)); assert.ok(/蝴蝶来信/.test(slots[0].text) && /未获得/.test(slots[0].text));
     await page.screenshot({ path: path.join(OUT, 'album-390x844.png') });
     await page.locator('#journeyPanel .hc-slot.owned').click(); await waitHolo(page); await page.waitForTimeout(900);

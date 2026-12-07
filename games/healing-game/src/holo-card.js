@@ -137,6 +137,14 @@
       left: [[0, 39, 0.1], [0.05, 58, 0.05], [2, 44, 0.1], [2.05, 60, 0.05], [4, 46, 0.1], [4.05, 62, 0.05], [5, 39, 0.1], [5.05, 55, 0.06]],
       bells: [[1, 86, 0.045], [2, 91, 0.04], [5, 94, 0.045], [5.5, 98, 0.03]]
     },
+    // 「风筝春信」 D Lydian, 4/4 (the level-7 key): the piano lifts D-F#-A, leans on the bright G#, climbs to D6 like a
+    // kite catching the gust and settles on A over D; the celesta twinkles the first star. New material.
+    springKite: {
+      beat: 0.4,
+      felt: [[0, 62, 0.15], [0.5, 66, 0.15], [1, 69, 0.19], [2, 68, 0.14], [2.5, 69, 0.15], [3, 74, 0.2], [4, 73, 0.14], [4.5, 71, 0.14], [5, 69, 0.19]],
+      left: [[0, 38, 0.1], [0.05, 57, 0.05], [2, 40, 0.1], [2.05, 59, 0.05], [3, 43, 0.1], [3.05, 62, 0.05], [5, 38, 0.1], [5.05, 54, 0.06], [5.1, 57, 0.05]],
+      bells: [[1, 93, 0.045], [3, 90, 0.045], [5, 98, 0.05], [5.5, 93, 0.035]]
+    },
     snowWaltz: {
       beat: 0.42,
       felt: [[0, 72, 0.17], [0.5, 75, 0.15], [1, 80, 0.21], [2.5, 79, 0.15], [3, 80, 0.17], [3.5, 82, 0.16], [4, 84, 0.2], [5.5, 82, 0.12], [6, 80, 0.19]],
@@ -493,6 +501,8 @@
     owned: function (n) { return R.owned(state(), n); },
     grant: grant,
     faceReady: function (n) { return !!faces[n]; },
+    // A level whose film is not drawn by the shared WebGL renderer (level 7's DOM film) hands in its own face.
+    setFace: function (n, url) { if (!R.card(n) || typeof url !== 'string' || url.indexOf('data:image/') !== 0) return false; setFace(+n, url, 'film'); return faceSrc[+n] === 'film'; },
     faceSource: function (n) { return faceSrc[n] || null; },
     openAlbum: function () { if (hooks && hooks.open) { hooks.open('cards'); return true; } return false; },
     albumHTML: albumHTML,
