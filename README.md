@@ -1,6 +1,6 @@
-# 仙途 V28.68.124
+# 仙途 V28.68.126
 
-[下载 V28.68.124 完整游戏包](downloads/xiantu-v2831-scroll.zip) · [SHA-256 校验值](downloads/SHA256SUMS.txt) · [上传步骤](downloads/README.md)
+[下载 V28.68.126 完整游戏包](downloads/xiantu-v2831-scroll.zip) · [SHA-256 校验值](downloads/SHA256SUMS.txt) · [上传步骤](downloads/README.md)
 
 以下为各版本发布时的记录。
 

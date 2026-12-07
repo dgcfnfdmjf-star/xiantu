@@ -10,7 +10,7 @@ window.playInkSkillV2854=function(name,element,side,source){
 // network failures on a later battle. Never execute a mismatched module twice.
 const loadBattlePresentationV2868124=(()=>{
  const files=['xiantu-v2855-skill-fx.js','xiantu-v2868124-duel-scene.js'];
- const build='28.68.124';
+ const build='28.68.126';
  const requests=new Map();
  const query=document.currentScript?.src.split('?')[1]?.split('&')[0]||'v=2868124-mobile-20261203';
  const matches=name=>window.__xiantuBuildFilesV2814?.[name]===build;
@@ -31,4 +31,4 @@ const loadBattlePresentationV2868124=(()=>{
   Promise.all(files.map(load)).then(results=>{if(results.every(Boolean))attach(window.XiantuDuel25D);});
  };
 })();
-;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814['xiantu-v2868124-battle-loader.js']='28.68.124';
+;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814['xiantu-v2868124-battle-loader.js']='28.68.126';

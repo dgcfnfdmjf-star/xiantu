@@ -104,7 +104,7 @@ function worldDepthV2770(o){return o.y+(o.t==='tree'?28*(o.s||1):0);}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseAvatar25DV2770();});
 window.addEventListener('pagehide',releaseAvatar25DV2770);
 
-;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814["xiantu-v2770-avatar.js"]="28.68.124";
+;window.__xiantuBuildFilesV2814=window.__xiantuBuildFilesV2814||{};window.__xiantuBuildFilesV2814["xiantu-v2770-avatar.js"]="28.68.126";
 
 // Sole positions in the source atlas. Only the planted boot casts the small contact shadow during a step.
 const PAINTED_ACTOR_ROWS_V2838=[
