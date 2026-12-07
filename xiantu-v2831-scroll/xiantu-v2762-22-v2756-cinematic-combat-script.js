@@ -1,7 +1,7 @@
 (() => {
   const MODE_KEY='xiantu_battle_presentation_v2756';
   const SPEED_KEY='xiantu_battle_speed_v2756';
-  const state={mode:'cinema',speed:1,paused:false,active:false,starting:false,timer:0,round:0,skillCursor:0,narrationTimer:0,capturePending:false,light:false};
+  const state={mode:'cinema',speed:1,paused:false,active:false,starting:false,timer:0,turnRevision:0,captureIntent:null,round:0,skillCursor:0,narrationTimer:0,capturePending:false,light:false};
   const pendingTimers=new Set();
   function cinemaLater(fn,ms){const id=setTimeout(()=>{pendingTimers.delete(id);fn()},ms);pendingTimers.add(id);return id}
   function cinemaCancel(id){clearTimeout(id);pendingTimers.delete(id)}
@@ -20,7 +20,7 @@
   function readSpeed(){try{const v=Number(localStorage.getItem(SPEED_KEY));return[1,2,3].includes(v)?v:1}catch(_){return 1}}
   function savePref(){try{localStorage.setItem(MODE_KEY,state.mode);localStorage.setItem(SPEED_KEY,String(state.speed))}catch(_){}}
   function delay(base){return Math.max(170,Math.round(base/Math.max(1,state.speed)))}
-  function clearAuto(){cinemaCancel(state.timer);state.timer=0}
+  function clearAuto(){cinemaCancel(state.timer);state.timer=0;state.turnRevision++}
   function currentModeAllowed(mode){return mode!=='cinema'||!(currentEnemy?._isTutorial)}
 
   const STRATEGY_KEY_V2819='xiantu_auto_strategy_v2819';
@@ -59,12 +59,13 @@
     }
     if(!document.getElementById('cinemaControlsV2756')){
       const controls=document.createElement('div');controls.id='cinemaControlsV2756';controls.className='cinema-controls-v2756';
-      controls.innerHTML='<button id="cinemaPauseBtnV2756" class="cinema-control-btn-v2756 primary" type="button">⏸ 暂停</button><button id="cinemaSpeedBtnV2756" class="cinema-control-btn-v2756" type="button">⏩ 1倍</button><button id="cinemaCaptureBtnV2756" class="cinema-control-btn-v2756" type="button" hidden>🪄 收服</button><button id="cinemaSkipBtnV2756" class="cinema-control-btn-v2756 warn" type="button">📜 跳到战报</button><button id="cinemaLightBtnV2776" class="cinema-control-btn-v2756" type="button">轻量特效</button><span id="cinemaStatusV2756" class="cinema-status-v2756">自动演武中</span>';
+      controls.innerHTML='<button id="cinemaPauseBtnV2756" class="cinema-control-btn-v2756 primary" type="button">⏸ 暂停</button><button id="cinemaSpeedBtnV2756" class="cinema-control-btn-v2756" type="button">⏩ 1倍</button><button id="cinemaCaptureBtnV2756" class="cinema-control-btn-v2756" type="button" hidden>🪄 收服</button><button id="cinemaSkipBtnV2756" class="cinema-control-btn-v2756 warn" type="button">📜 跳到战报</button><button id="cinemaLightBtnV2776" class="cinema-control-btn-v2756" type="button">轻量特效</button><button id="cinemaCaptureIntent" class="cinema-control-btn-v2756" type="button" hidden>本场想收服</button><span id="cinemaStatusV2756" class="cinema-status-v2756">自动演武中</span>';
       arena.insertAdjacentElement('afterend',controls);
       controls.querySelector('#cinemaLightBtnV2776').onclick=toggleCinemaLightV2776;
       controls.querySelector('#cinemaPauseBtnV2756').onclick=toggleCinemaPauseV2756;
       controls.querySelector('#cinemaSpeedBtnV2756').onclick=cycleCinemaSpeedV2756;
       controls.querySelector('#cinemaCaptureBtnV2756').onclick=cinematicCaptureV2756;
+      controls.querySelector('#cinemaCaptureIntent').onclick=toggleCaptureIntent;
       controls.querySelector('#cinemaSkipBtnV2756').onclick=()=>setBattlePresentationV2756('report');
     }
     const prose=document.getElementById('cinemaNarrationV2756');
@@ -95,6 +96,7 @@
   function setBattlePresentationV2756(mode,opts={}){
     if(!['report','cinema'].includes(mode))return;
     if(!currentModeAllowed(mode)){showFloatingText?.('📖 首次演武请亲自完成新手攻击','#ffd76a');return}
+    if(state.mode!==mode)state.captureIntent=null;
     clearAuto();clearCinemaFx();state.mode=mode;state.active=typeof gameState!=='undefined'&&gameState==='combat';state.paused=false;
     if(opts.save!==false)savePref();syncCinemaControls();
     if(state.active&&mode==='cinema'){
@@ -247,35 +249,71 @@
   }
   function scheduleCinemaTurn(wait=0){
     clearAuto();if(document.hidden||state.capturePending||state.starting||state.mode!=='cinema'||!state.active||state.paused||typeof gameState==='undefined'||gameState!=='combat'||!currentEnemy||currentEnemy.hp<=0||!isPlayerTurn||player?.petCapture?.isCapturing)return;
+    const owner=player,enemy=currentEnemy,revision=state.turnRevision,combatToken=COMBAT_FINISH_V2764.token;
+    const sameTurn=()=>state.turnRevision===revision&&owner===player&&enemy===currentEnemy&&COMBAT_FINISH_V2764.token===combatToken;
+    if(holdForCapture())return;
     let turnWait=Math.max(120,wait||delay(980));
     try{const pd=typeof getPetData==='function'?getPetData(currentEnemy.name):null,c=pd&&typeof canCaptureTarget==='function'?canCaptureTarget(currentEnemy):null;if(c?.ok)turnWait=Math.max(turnWait,1800)}catch(_){}
     state.timer=cinemaLater(async()=>{
-      state.timer=0;if(document.hidden||state.capturePending||!state.active||state.mode!=='cinema'||state.paused||gameState!=='combat'||!currentEnemy||currentEnemy.hp<=0||!isPlayerTurn||player?.petCapture?.isCapturing)return;
+      state.timer=0;if(!sameTurn()||document.hidden||state.capturePending||!state.active||state.mode!=='cinema'||state.paused||gameState!=='combat'||!currentEnemy||currentEnemy.hp<=0||!isPlayerTurn||player?.petCapture?.isCapturing)return;
       if(document.getElementById('skillLoadoutOverlayV212')){scheduleCinemaTurn(250);return;}
-      state.round++;updateRound();
-      const owner=player,enemy=currentEnemy,round=state.round,combatToken=COMBAT_FINISH_V2764.token;
-      const valid=()=>!document.hidden&&!state.paused&&state.active&&state.mode==='cinema'&&!state.capturePending&&!player.petCapture?.isCapturing&&gameState==='combat'&&isPlayerTurn&&player===owner&&currentEnemy===enemy&&enemy.hp>0&&state.round===round&&COMBAT_FINISH_V2764.token===combatToken&&!document.getElementById('skillLoadoutOverlayV212');
+      if(holdForCapture())return;
+      const valid=()=>sameTurn()&&!document.hidden&&!state.paused&&state.active&&state.mode==='cinema'&&!state.capturePending&&!player.petCapture?.isCapturing&&gameState==='combat'&&isPlayerTurn&&enemy.hp>0&&!document.getElementById('skillLoadoutOverlayV212');
       let pick=chooseCinemaAction();
       if(typeof choosePlayerJevV2846==='function')pick=await choosePlayerJevV2846(pick,valid,strategyV2819);
-      if(!valid())return;
+      if(!valid()||holdForCapture())return;
       if(pick.action==='skill'&&!getAvailableCombatSkillsV2769().some(x=>x.index===pick.index&&x.skill===pick.skill))pick=chooseCinemaAction();
 
+      state.round++;updateRound();
       window.combat?.(pick.action,pick.index);
     },turnWait);
   }
+  function canChooseCaptureIntent(){
+    return state.mode==='cinema'&&state.active&&gameState==='combat'&&currentEnemy?.name==='灵纹野兔'&&
+      currentMonsterRef?.regionId==='south'&&fieldEncounterV2870(currentEnemy,isBossFight,isTribulation,currentMonsterRef)&&
+      !currentEnemy._isElite&&!currentEnemy._miniRunV2778&&!currentEnemy._firstJourneyV28687;
+  }
+  function toggleCaptureIntent(){
+    if(!canChooseCaptureIntent()||state.capturePending||player.petCapture?.isCapturing)return;
+    state.captureIntent=state.captureIntent===currentEnemy?null:currentEnemy;
+    syncCinemaControls();
+    scheduleCinemaTurn(delay(520));
+  }
+  function holdForCapture(){
+    if(!state.captureIntent||state.captureIntent!==currentEnemy||!isPlayerTurn||!canCaptureTarget(currentEnemy).ok)return false;
+    syncCinemaCaptureButton();
+    return true;
+  }
   function syncCinemaCaptureButton(){
     const b=document.getElementById('cinemaCaptureBtnV2756');if(!b)return;let c=null,pd=null;try{pd=typeof getPetData==='function'&&currentEnemy?getPetData(currentEnemy.name):null;c=pd&&typeof canCaptureTarget==='function'?canCaptureTarget(currentEnemy):null}catch(_){}
-    b.hidden=!pd;if(!pd)return;b.disabled=!c?.ok||!isPlayerTurn||state.capturePending||!!player?.petCapture?.isCapturing;b.textContent=c?.ok?`🪄 ${pd.canBond?'结缘':'收服'}`:`🔒 ${pd.canBond?'结缘':'收服'}`;b.title=c?.ok?`使用${c.bestItem}，无需压低血量`:(c?.reason||'当前无法收服');
-    const status=document.getElementById('cinemaStatusV2756');if(status&&!state.paused&&c?.ok&&isPlayerTurn)status.textContent='可收服目标 · 点击按钮或等待继续攻击';
+    const intent=document.getElementById('cinemaCaptureIntent');
+    const available=canChooseCaptureIntent(),capturing=!!player?.petCapture?.isCapturing;
+    if(!available||state.captureIntent!==currentEnemy||capturing)state.captureIntent=null;
+    const armed=!!state.captureIntent,waiting=armed&&c?.ok&&isPlayerTurn&&!state.paused;
+    intent.hidden=!available;intent.disabled=state.capturePending||capturing;
+    intent.textContent=waiting?'继续攻击':armed?'取消留手':'本场想收服';
+    intent.title=armed?'取消本场留手，恢复自动出招':'首次可收服时停手，由你决定是否使用道具';
+    intent.setAttribute('aria-pressed',String(armed));
+    b.hidden=!pd;if(!pd)return;b.disabled=!c?.ok||!isPlayerTurn||state.paused||state.capturePending||capturing;b.textContent=c?.ok?`🪄 ${pd.canBond?'结缘':'收服'}`:`🔒 ${pd.canBond?'结缘':'收服'}`;b.title=c?.ok?`使用${c.bestItem}`:(c?.reason||'当前无法收服');
+    const status=document.getElementById('cinemaStatusV2756');
+    if(!status||state.paused)return;
+    if(waiting)status.textContent=state.capturePending?'准备收服':'已留手 · 请选择收服或继续攻击';
+    else if(armed)status.textContent=c?.reason||'等候下次出手机会';
+    else if(c?.ok&&isPlayerTurn)status.textContent='可收服目标 · 点击按钮或等待继续攻击';
   }
   function cinematicCaptureV2756(){
     if(document.hidden||state.paused||state.capturePending||state.mode!=='cinema'||!state.active||!isPlayerTurn||!currentEnemy)return;const c=typeof canCaptureTarget==='function'?canCaptureTarget(currentEnemy):{ok:false,reason:'无法收服'};if(!c.ok){showFloatingText?.(`❌ ${c.reason}`,'#ff7770');return}
-    clearAuto();state.capturePending=true;const captureTarget=currentEnemy;syncCinemaCaptureButton();const fx=document.getElementById('cinemaCaptureFxV2756');if(fx){fx.classList.remove('play');void fx.offsetWidth;fx.classList.add('play');cinemaLater(()=>fx.classList.remove('play'),delay(1160))}
-    showCinemaNarration(player?.name||'你',`缚灵之光化作层层法阵，向${currentEnemy.name}缓缓收拢……`);cinemaLater(()=>{state.capturePending=false;if(state.active&&state.mode==='cinema'&&!document.hidden&&!state.paused&&gameState==='combat'&&currentEnemy===captureTarget&&currentEnemy.hp>0&&isPlayerTurn)window.attemptCapture?.(captureTarget);syncCinemaCaptureButton();scheduleCinemaTurn(delay(980))},delay(720));
+    clearAuto();state.capturePending=true;const captureTarget=currentEnemy,owner=player,token=COMBAT_FINISH_V2764.token;syncCinemaCaptureButton();const fx=document.getElementById('cinemaCaptureFxV2756');if(fx){fx.classList.remove('play');void fx.offsetWidth;fx.classList.add('play');cinemaLater(()=>fx.classList.remove('play'),delay(1160))}
+    showCinemaNarration(player?.name||'你',`缚灵之光化作层层法阵，向${currentEnemy.name}缓缓收拢……`);cinemaLater(()=>{
+      state.capturePending=false;
+      if(player!==owner||currentEnemy!==captureTarget||COMBAT_FINISH_V2764.token!==token)return;
+      if(state.active&&state.mode==='cinema'&&!document.hidden&&!state.paused&&gameState==='combat'&&currentEnemy.hp>0&&isPlayerTurn)window.attemptCapture?.(captureTarget);
+      syncCinemaCaptureButton();scheduleCinemaTurn(delay(980));
+    },delay(720));
   }
   function cleanupCinema(){
     if(typeof clearSkillFxV2786==='function')clearSkillFxV2786();
-    clearAuto();clearCinemaFx();state.active=false;state.paused=false;proseSequence=0;proseParts=[];
+    clearAuto();clearCinemaFx();state.captureIntent=null;state.active=false;state.paused=false;proseSequence=0;proseParts=[];
     const portrait=document.getElementById('cinemaCutinV2756')?.querySelector('canvas');if(portrait){portrait.width=1;portrait.height=1}
     const panel=document.getElementById('combatPanel');
     if(panel?.classList.contains('cinema-mode-v2756'))panel.classList.remove('cinema-mode-v2756');

@@ -73,7 +73,7 @@ async function finishGuideBattle(page) {
   while (await page.evaluate(() => gameState === 'combat')) {
     await page.waitForFunction(() => gameState !== 'combat' || isPlayerTurn);
     if (await page.evaluate(() => gameState !== 'combat')) break;
-    await page.locator('#combatChoices .quick-skill-v286816').filter({ hasText: '御剑术' }).click();
+    await page.locator('#combatChoices .quick-skill-v286816').filter({ hasText: /^\s*御剑术/ }).click();
   }
 }
 
@@ -154,7 +154,7 @@ async function runBattle(browser, strategy) {
 
     const choices = page.locator('#combatChoices');
     const attack = choices.getByRole('button', { name: /普攻/ });
-    const sword = choices.locator('.quick-skill-v286816:not(:disabled)').filter({ hasText: '御剑术' });
+    const sword = choices.locator('.quick-skill-v286816:not(:disabled)').filter({ hasText: /^\s*御剑术/ });
     if (strategy === 'default-auto') {
       await page.waitForFunction(() => !!window.firstBattleSample.result, null, { timeout: 150000 });
     } else {

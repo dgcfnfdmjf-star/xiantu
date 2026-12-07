@@ -2958,6 +2958,7 @@ html.mobile-game body{background-attachment:scroll!important;} html.mobile-game 
 }
 .cinema-control-btn-v2756.primary{border-color:rgba(117,226,173,.38);background:rgba(28,84,59,.7);color:#b9f2d3}
 .cinema-control-btn-v2756.warn{border-color:rgba(235,171,103,.32);background:rgba(90,51,22,.58);color:#f1cc91}
+#cinemaCaptureIntent[aria-pressed=true]{border-color:#9fd4b0;color:#c9f4d7}
 .cinema-control-btn-v2756:disabled{opacity:.42;cursor:not-allowed}
 .cinema-status-v2756{align-self:center;min-width:0;text-align:right;color:#8fa39a;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -3011,6 +3012,7 @@ html.mobile-game body{background-attachment:scroll!important;} html.mobile-game 
   html.xiantu-mobile-dedicated #combatPanel.cinema-mode-v2756 #playerAvatarContainer,
   html.xiantu-mobile-dedicated #combatPanel.cinema-mode-v2756 #enemyAvatarContainer{width:68px!important;height:84px!important}
   .cinema-narration-v2756{min-height:34px;line-height:1.35}.cinema-controls-v2756{grid-template-columns:auto auto auto auto}.cinema-status-v2756{display:none}
+  #cinemaCaptureIntent[aria-pressed=true]+.cinema-status-v2756{display:block;grid-column:2/-1;text-align:left;white-space:normal}
 }
 @media (max-width:640px) and (orientation:portrait){
   #combatPanel.cinema-mode-v2756 #combatArena{min-height:290px!important;max-height:330px!important;padding:20px 10px 68px!important}

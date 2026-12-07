@@ -6565,12 +6565,15 @@
       const lowHealth=player.hp<getMaxHp()*.5;
       if(!lowHealth&&!firstOrdinary)return false;
       const seq=++taskBattleSeqV2868103;
-      wildContactPromptV2868114={seq,owner:player,monster,region:monster.regionId};
+      const offerPill=firstOrdinary&&player.hp<getMaxHp();
+      wildContactPromptV2868114={seq,owner:player,monster,region:monster.regionId,offerPill};
       monster.battleCooldown=8;   // same grace as after fleeing, so declining lets the player walk away
       stopNavigationV2830?.();FLAT_WORLD.keys={};FLAT_WORLD.target=null;FLAT_WORLD.moving=false;
       const title=lowHealth?'⚠️ 气血不足，先整备再迎战':'初次野外遇敌';
       const preparation=firstOrdinary?`对手气血 ${Math.ceil(enemy.hp)} / ${Math.ceil(enemy.maxHp||enemy.hp)}。你可以暂且避开，先穿戴装备、补足状态，再回来应战。`:'';
-      showStory(`<section id="taskBattlePromptV2868103" data-prompt="${seq}" data-kind="wild"><h3>${title}</h3><p>${discipleEscV2815(enemy?.name||'妖兽')}挡在路前。你的气血 ${Math.floor(player.hp)} / ${getMaxHp()}${lowHealth?'，不足一半':''}。${preparation}战败会损失身上灵石的20%，且仅保留1点气血。</p><button class="choice-btn" onclick="showTaskSuppliesV2868103()">💧 先去补给</button><button class="choice-btn" onclick="confirmWildContactV2868114(${seq})">仍要出战</button></section>`,[{text:'暂且避开',action:'return_to_map'}]);
+      if(offerPill)player.tutorial.fieldPillPrep='offered';
+      showStory(`<section id="taskBattlePromptV2868103" data-prompt="${seq}" data-kind="wild"><h3>${title}</h3><p>${discipleEscV2815(enemy?.name||'妖兽')}挡在路前。你的气血 ${Math.floor(player.hp)} / ${getMaxHp()}${lowHealth?'，不足一半':''}。${preparation}战败会损失身上灵石的20%，且仅保留1点气血。</p><button class="choice-btn" onclick="showTaskSuppliesV2868103()">💧 先去补给</button>${offerPill?fieldPillButton('accept','暂避，备一枚小还丹'):''}<button class="choice-btn" onclick="confirmWildContactV2868114(${seq})">仍要出战</button></section>`,[{text:'暂且避开',action:'return_to_map'}]);
+      if(offerPill)bindFieldPillButtons(document.getElementById('storyPanel'));
       if(firstOrdinary){read.push('first_wild_contact');autoSave();}
       document.getElementById('storyText').scrollTop=0;
       document.querySelector('#taskBattlePromptV2868103 button')?.focus();
@@ -6581,12 +6584,74 @@
       if(!p||p.seq!==seq||p.owner!==player||document.getElementById('storyPanel')?.classList.contains('hidden')||document.getElementById('taskBattlePromptV2868103')?.dataset.prompt!==String(seq)||gameState!=='exploring'||COMBAT_FINISH_V2764.settling||player.breakthrough?.isAnimating)return false;
       wildContactPromptV2868114=null;
       if(!m.alive||m.inCombat||!FLAT_WORLD.monsters.includes(m)||m.regionId!==(currentRegion||getPlayerRegion())){closeWorldOverlay();showFloatingText('妖兽已经离开。','#e5cf87');return false;}
+      if(p.offerPill&&player.tutorial.fieldPillPrep==='offered')delete player.tutorial.fieldPillPrep;
       closeWorldOverlay();
       m.inCombat=true;FLAT_WORLD.target=null;FLAT_WORLD.moving=false;
       startCombat({...m.enemy,maxHp:m.enemy.maxHp||m.enemy.hp},false,false,m);
       return true;
     }
     window.confirmWildContactV2868114=confirmWildContactV2868114;
+    function fieldPillButton(action,label){
+      return `<button type="button" class="choice-btn" data-field-pill="${action}">${label}</button>`;
+    }
+    function fieldPillJournalEntry(){
+      switch(player.tutorial?.fieldPillPrep){
+        case 'offered':return fieldPillButton('accept','备一枚小还丹');
+        case 'active':return fieldPillButton('open','继续备药');
+        case 'packed':return fieldPillButton('return',player.inventory.includes('小还丹')?'带药返回野外':'结束备药，返回野外');
+        default:return '';
+      }
+    }
+    function saveFieldPillStep(step){
+      const tutorial=player.tutorial,previous=tutorial.fieldPillPrep;
+      if(step)tutorial.fieldPillPrep=step;else delete tutorial.fieldPillPrep;
+      if(saveGame())return true;
+      tutorial.fieldPillPrep=previous;
+      showFloatingText('备药进度未能保存，可稍后重试。','#ff8a80');
+      return false;
+    }
+    function showFieldPillPlan(){
+      if(player.tutorial?.fieldPillPrep!=='active'||gameState!=='exploring'||!forgeAllowedV2825()||COMBAT_FINISH_V2764.settling)return;
+      const recipe=RECIPES['小还丹'],cost=alchemyFireCostV2868112(recipe.materials['灵草'],'steady');
+      const have=player.materials['灵草']||0,need=Math.max(0,cost-have);
+      const rate=Math.floor(alchemyFireRateV2868112(recipe,'steady',player.alchemyLevel)*100);
+      const progress=explorationProgressV2829(),map=explorationV2828(),here=FLAT_WORLD.player;
+      const distance=p=>Math.hypot(p.x-here.x,p.y-here.y);
+      const herb=progress.found.filter(p=>p.exploreTypeV2828===0&&!map.claimed[p.id]).sort((a,b)=>distance(a)-distance(b))[0];
+      const undiscovered=progress.points.some(p=>p.exploreTypeV2828===0&&!map.claimed[p.id]);
+      const shop=FLAT_WORLD.pois.find(p=>p.action==='shop'&&scrollPoiAccessV2837(p).allowed);
+      const stock=GENERAL_SHOP_V2801.find(item=>item.name==='灵草');
+      const herbTip=herb?'靠近已发现的野生灵草，点交互采下。':undiscovered?'沿地图走进未探索处，发现野生灵草后靠近采下。':'本地草点已采尽。南域沿路行走仍有机会采到灵草。';
+      const shopTip=shop&&stock?`青云杂货铺的「常用灵材」售灵草，每株 ${stock.cost} 灵石。你有 ${player.gold} 灵石。`:'南域青云杂货铺也出售灵草。';
+      const gather=herb?fieldPillButton('herb','前往已发现的野生灵草'):fieldPillButton('search','回到野外找灵草');
+      const market=shop?fieldPillButton('shop','前往青云杂货铺'):'';
+      const guidance=need?`${gather}<p>${herbTip}</p>${market}<p>${shopTip}</p>`:
+        `${fieldPillButton('workshop','打开百艺工坊')}<p>选「前往炼丹」，在小还丹丹方下点 ×1 开炉。</p><details><summary>再采些灵草</summary>${gather}<p>${herbTip}</p>${market}<p>${shopTip}</p></details>`;
+      showStory(`<section class="main-overview-v2822"><h3>备一枚小还丹 · ${need?'还差 '+need+' 株灵草':'灵草已备齐'}</h3>${guidance}<p>现有灵草 ${have} 株。稳火每炉需 ${cost} 株，成功率 ${rate}%，失败也会耗材。小还丹可${recipe.desc}。</p><p>离开后可从探索手册继续。</p>${fieldPillButton('pause','暂放备药')}</section>`,[{text:'返回地图',action:'return_to_map'}]);
+      document.getElementById('storyText').scrollTop=0;
+      bindFieldPillButtons(document.getElementById('storyPanel'),{herb,shop});
+    }
+    function bindFieldPillButtons(panel,targets={}){
+      const owner=player,step=player.tutorial?.fieldPillPrep,region=currentRegion;
+      if(!step||!panel)return;
+      for(const button of panel.querySelectorAll('[data-field-pill]'))button.onclick=()=>{
+        if(owner!==player||region!==currentRegion||step!==player.tutorial?.fieldPillPrep||!button.isConnected||
+           panel.classList.contains('hidden')||!forgeAllowedV2825()||COMBAT_FINISH_V2764.settling||
+           gameState!==(panel.id==='alchemyPanel'?'alchemy':'exploring'))return;
+        const action=button.dataset.fieldPill;
+        if(action==='accept'&&step==='offered'){
+          if(saveFieldPillStep('active'))showFieldPillPlan();
+        }else if(action==='return'&&step==='packed'){
+          if(saveFieldPillStep(null)){closeWorldOverlay();window.leaveInteriorV286886?.();}
+        }else if(step==='active'){
+          if(action==='open'){if(gameState==='alchemy')closeWorldOverlay();showFieldPillPlan();}
+          if(action==='search'){closeWorldOverlay();window.leaveInteriorV286886?.();}
+          if(action==='pause'&&saveFieldPillStep('offered'))closeWorldOverlay();
+          if(action==='workshop')window.showMaterialWorkshop('all');
+          if((action==='herb'||action==='shop')&&FLAT_WORLD.pois.includes(targets[action]))startNavigationV2830(targets[action].id);
+        }
+      };
+    }
     function showTaskSuppliesV2868103(){
       if(!taskInteractionAllowedV2822()||gameState!=='exploring')return;
       taskBattlePromptV2868103=null;closeTaskPanel();
@@ -7461,8 +7526,11 @@
       if(!currentEnemy || !skill.guardRatio)return;
       const old=guardsV2785.get(currentEnemy);
       const ratio=Math.max(old?.owner===player?old.ratio:0,skill.guardRatio);
+      const retain=old?.owner===player&&old.ratio>skill.guardRatio;
+      const monster=typeof monsterStateV2844==='function'?monsterStateV2844():null;
+      if(!retain&&(monster?.wolfIntent==='stalking'||monster?.wolfIntent==='ready'))monster.wolfGuardName=skill.name;
       guardsV2785.set(currentEnemy,{owner:player,ratio});
-      notifySwordVfxV286887('guard',{name:skill.name,retain:old?.owner===player&&old.ratio>skill.guardRatio});
+      notifySwordVfxV286887('guard',{name:skill.name,retain});
       addCombatLog(`护体生效：本场下一次命中伤害降低${Math.round(ratio*100)}%（同类取最高，不叠加）。`,'heal');
     }
     function consumeGuardV2785(damage) {
@@ -8181,8 +8249,13 @@
         applyPressureToPlayer(enemyAttackResult);
         if(currentEnemy._pressureTurns>0)currentEnemy._pressureTurns--;
         
+        const pouncing=decision?.pounce?monsterStateV2844():null;
         // 法宝效果 - 闪避
         if (applyArtifactEffects('defense')) {
+          if(pouncing){
+            pouncing.wolfResult='野狼扑空，本次未受伤';
+            addCombatLog(pouncing.wolfResult+'。','heal');
+          }
           isPlayerTurn = true;
           applyMpRegen();
           updateCombatChoices();
@@ -8200,16 +8273,22 @@
         enemyDamage=reduceSetDamageV2789(enemyDamage);
         enemyDamage=defendTacticsV286821(enemyDamage);
         enemyDamage=Math.floor(enemyDamage*(1-Math.min(.2,miniBoonV286840('reduce'))));
+        const beforeGuard=enemyDamage;
         enemyDamage=consumeGuardV2785(enemyDamage);
+        const guarded=beforeGuard-enemyDamage;
         if(typeof companionGuardV2849==='function')enemyDamage=companionGuardV2849(enemyDamage);
         enemyDamage=absorbElementGuardV286818(enemyDamage);
         if(typeof abyssIncomingV2882==='function')enemyDamage=abyssIncomingV2882(currentEnemy,enemyDamage);
+        const hpBeforeHit=player.hp;
         player.hp = Math.max(0, player.hp - enemyDamage);
-        showDamageNumber(enemyDamage, 'player', false, isCrit, !!enemySkill, false, enemySkill?.name||currentEnemy.name+'·攻击');
+        showDamageNumber(enemyDamage, 'player', false, isCrit, !!enemySkill, false, pouncing?'野狼扑击':enemySkill?.name||currentEnemy.name+'·攻击');
         playHitEffect('player');
         
         const critText = isCrit ? '【暴击】' : '';
-        addCombatLog(`${critText}${currentEnemy.name}对你造成 ${enemyDamage} 点伤害！`, 'damage');
+        if(pouncing){
+          pouncing.wolfResult=`野狼扑击 · ${guarded>0?`${pouncing.wolfGuardName||'护体'}挡下 ${guarded} 点，`:''}气血减少 ${hpBeforeHit-player.hp} 点`;
+          addCombatLog(critText+escapeGameText(pouncing.wolfResult)+'。','damage');
+        }else addCombatLog(`${critText}${currentEnemy.name}对你造成 ${enemyDamage} 点伤害！`, 'damage');
 
         // 雷神附体反伤：敌方实际命中后触发，最低不会把敌方气血扣成负数。
         if ((player._thunderArmorTurns||0)>0 && (player._thunderReflectRatio||0)>0 && enemyDamage>0 && currentEnemy.hp>0) {
@@ -9331,8 +9410,11 @@
     function updateAlchemyPanel() {
       // 更新炼丹等级显示
       const successBonus = Math.floor((player.alchemyLevel - 1) * 3);
+      const prep=player.tutorial?.fieldPillPrep;
       document.getElementById('alchemyLevel').innerHTML = 
-        `🔥 炼丹等级: <b>${player.alchemyLevel}</b> | 成功率加成: <b>+${successBonus}%</b> | 炼制次数: <b>${player.alchemyCount}</b>`;
+        `🔥 炼丹等级: <b>${player.alchemyLevel}</b> | 成功率加成: <b>+${successBonus}%</b> | 炼制次数: <b>${player.alchemyCount}</b>`+
+        (prep==='packed'?`<p>小还丹已炼成。${fieldPillJournalEntry()}</p>`:prep==='active'?fieldPillButton('open','查看备药去向'):'');
+      bindFieldPillButtons(document.getElementById('alchemyPanel'));
       
       // 更新材料库存
       const matInv = document.getElementById('materialInventory');
@@ -9348,7 +9430,9 @@
       // 更新丹方列表
       const recipeList = document.getElementById('recipeList');
       const fire=alchemyFireV2868112;
-      recipeList.innerHTML = `<div class="alchemy-fire-v2868112" role="group" aria-label="火候" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(ALCHEMY_FIRE_V2868112).map(([id,f])=>`<button type="button" class="craft-btn" style="min-height:40px" aria-pressed="${id===fire}" onclick="setAlchemyFireV2868112('${id}')">${f.label}</button>`).join('')}</div><p class="recipe-materials" style="margin:0 0 10px">火候 · ${ALCHEMY_FIRE_V2868112[fire].label}：${ALCHEMY_FIRE_V2868112[fire].hint}</p>`+Object.entries(RECIPES).map(([name, recipe]) => {
+      const recipes=Object.entries(RECIPES);
+      if(prep==='active')recipes.sort(([a],[b])=>Number(b==='小还丹')-Number(a==='小还丹'));
+      recipeList.innerHTML = `<div class="alchemy-fire-v2868112" role="group" aria-label="火候" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(ALCHEMY_FIRE_V2868112).map(([id,f])=>`<button type="button" class="craft-btn" style="min-height:40px" aria-pressed="${id===fire}" onclick="setAlchemyFireV2868112('${id}')">${f.label}</button>`).join('')}</div><p class="recipe-materials" style="margin:0 0 10px">火候 · ${ALCHEMY_FIRE_V2868112[fire].label}：${ALCHEMY_FIRE_V2868112[fire].hint}</p>`+recipes.map(([name, recipe]) => {
         const successRate = alchemyFireRateV2868112(recipe,fire,player.alchemyLevel);
         
         const materialText = Object.entries(recipe.materials)
@@ -9406,6 +9490,7 @@
           updateAchievementProgress('alchemy');
         }
       }
+      if(success&&recipeName==='小还丹'&&player.tutorial?.fieldPillPrep==='active')player.tutorial.fieldPillPrep='packed';
       const panel=document.getElementById('alchemyPanel');
       if(gameState!=='alchemy'||!panel||panel.classList.contains('hidden'))showFloatingText?.(`🔥 投入 ${attempted} 炉 · ${plan.recipe.result} ×${pills} · 失败 ${attempted-success} 炉${player.alchemyLevel>initialLevel?' · 炼丹升至 Lv.'+player.alchemyLevel:''}`,success?'#69f0ae':'#ff8a80');
       if(success)playSound(player.alchemyLevel>initialLevel?'levelup':'item');
@@ -14334,6 +14419,7 @@ function villageEnhanceV286897(){
     function closeWorldOverlay() {
       // Only combat settlement may release the opponent and the pre-battle checkpoint.
       if(gameState==='combat'||gameState==='combat-ending')return;
+      if(gameState==='alchemy'&&player.tutorial?.fieldPillPrep==='packed')saveFieldPillStep(null);
       alchemyStageStopV2868110();
       if(typeof mapFxCancelV2868104==='function')mapFxCancelV2868104();
       taskBattlePromptV2868103=null;
@@ -14894,7 +14980,9 @@ function villageEnhanceV286897(){
       let html=`<section class="main-overview-v2822"><h3><span class="xt-inline-glyph-v2868122">${exploreIconV2868122(p)}</span> ${esc(p.name)}</h3><p>${['沿着叶脉的微光，你找到一丛成熟灵草。采下后，这处灵根需要漫长岁月休养。','旧行囊半埋在荒草中，里面留有无主灵石。','风霜磨损了碑文，尚能辨认出一段修行心得。你可以原地参悟，或整理拓本换取灵石。'][p.exploreTypeV2828]}</p><p>本地图探索点仅领取一次，切图和重载不会刷新。不会自动推进游戏日期。</p>`;
       if(done)html+='<p>✓ 此处已探索，奖励已领取。</p>';
       else for(const choice of p.exploreTypeV2828===2?['study','copy']:['take'])html+=`<button class="choice-btn" onclick="claimExplorationV2828('${id}','${choice}')">${choice==='study'?'参悟碑文':choice==='copy'?'整理拓本':'领取资源'} · ${text(explorationRewardV2828(p,choice))}</button>`;
+      if(done&&p.exploreTypeV2828===0&&player.tutorial?.fieldPillPrep==='active')html+=fieldPillJournalEntry();
       html+='</section>';showStory(html,[{text:'返回地图',action:'return_to_map'}]);
+      bindFieldPillButtons(document.getElementById('storyPanel'));
     }
     function claimExplorationV2828(id,choice){
       if(!forgeAllowedV2825())return;const p=FLAT_WORLD.pois.find(p=>p.id===id&&p.action==='explore_v2828');if(!p||p.region!==(currentRegion||'south')||Math.hypot(p.x-FLAT_WORLD.player.x,p.y-FLAT_WORLD.player.y)>p.r+70)return;
@@ -15224,8 +15312,9 @@ function villageEnhanceV286897(){
       const pending=progress.found.filter(p=>!map.claimed[p.id]).sort((a,b)=>distance(a)-distance(b));
       const services=FLAT_WORLD.pois.filter(p=>p.action==='rest'||p.buildingId==='spirit_spring'||p.id==='travel_gate'||p.action==='shop').sort((a,b)=>distance(a)-distance(b));
       const row=p=>`<article class="task-card"><strong><span class="xt-inline-glyph-v2868122">${exploreIconV2868122(p)}</span> ${esc(p.name)}</strong><p>${esc(explorationDirectionV2829(p))}</p><button class="choice-btn" onclick="markExplorationV2829('${p.id}')">${marked?.id===p.id?'已标记 · 更新指引':'标记方向'}</button><button class="choice-btn" onclick="startNavigationV2830('${p.id}')">自动前往</button>${p.action==='explore_v2828'&&distance(p)<p.r+62?`<button class="choice-btn" onclick="showExplorationV2828('${p.id}')">查看探索点</button>`:''}</article>`;
-      showStory(`<section class="main-overview-v2822"><h3>🧭 ${esc(getRegionInfo(currentRegion||'south').name)} · 探索手册</h3><p>地面探索 ${progress.percent}% · 地点发现 ${progress.found.length}/${progress.points.length} · 已领取 ${progress.claimed.length}/${progress.points.length}</p><progress value="${progress.percent}" max="100" aria-label="地图探索进度"></progress><p>可选择方向标记或自动前往。自动寻路绕开静态障碍，到附近停下；摇杆、键盘或点地图可接管，遭遇战会停止。未发现探索点不显示坐标。</p>${marked?`<p>当前标记：${esc(marked.name)} · ${esc(explorationDirectionV2829(marked))}</p><button class="choice-btn" onclick="markExplorationV2829(null)">清除标记</button>`:''}${autoNavigationV2830?`<button class="choice-btn" onclick="stopNavigationV2830();showExplorationJournalV2829()">停止自动寻路</button>`:""}${surveyCardV2868124()}${typeof roamingNoticeV286818==='function'?roamingNoticeV286818():''}<button class="choice-btn" onclick="showEliteBoardV2883()">四域凶煞 · 悬赏榜</button><h4>已发现 · 待领取</h4>${pending.length?pending.map(row).join(''):'<p>暂无待领取地点，继续探索周围区域吧。</p>'}<details><summary>补给与返回入口</summary>${services.map(row).join('')}</details><p>每处探索资源仅领取一次。切换地图后，仅显示当前地图的标记。</p></section>`,[{text:'返回地图',action:'return_to_map'}]);
+      showStory(`<section class="main-overview-v2822"><h3>🧭 ${esc(getRegionInfo(currentRegion||'south').name)} · 探索手册</h3><p>地面探索 ${progress.percent}% · 地点发现 ${progress.found.length}/${progress.points.length} · 已领取 ${progress.claimed.length}/${progress.points.length}</p><progress value="${progress.percent}" max="100" aria-label="地图探索进度"></progress><p>可选择方向标记或自动前往。自动寻路绕开静态障碍，到附近停下；摇杆、键盘或点地图可接管，遭遇战会停止。未发现探索点不显示坐标。</p>${marked?`<p>当前标记：${esc(marked.name)} · ${esc(explorationDirectionV2829(marked))}</p><button class="choice-btn" onclick="markExplorationV2829(null)">清除标记</button>`:''}${autoNavigationV2830?`<button class="choice-btn" onclick="stopNavigationV2830();showExplorationJournalV2829()">停止自动寻路</button>`:""}${fieldPillJournalEntry()}${surveyCardV2868124()}${typeof roamingNoticeV286818==='function'?roamingNoticeV286818():''}<button class="choice-btn" onclick="showEliteBoardV2883()">四域凶煞 · 悬赏榜</button><h4>已发现 · 待领取</h4>${pending.length?pending.map(row).join(''):'<p>暂无待领取地点，继续探索周围区域吧。</p>'}<details><summary>补给与返回入口</summary>${services.map(row).join('')}</details><p>每处探索资源仅领取一次。切换地图后，仅显示当前地图的标记。</p></section>`,[{text:'返回地图',action:'return_to_map'}]);
       bindSurveyV2868124();
+      bindFieldPillButtons(document.getElementById('storyPanel'));
     }
 
     const SCROLL_ART_V2831={started:false,landscape:null,palace:null};
