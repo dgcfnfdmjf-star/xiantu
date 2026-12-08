@@ -352,7 +352,7 @@ async function rulesAndFallback() {
     assert.equal(last.second.total, 20, 'unchanged twenty-point goal');
     assert(await test.page.evaluate(() => __kittens.state().ended), 'goal completion persisted');
     await test.page.waitForFunction(() => GardenJourney.unlocked(3));
-    // The clear plays the 60s cutscene first: skip to its end card, tap to continue, then the same card appears.
+    // Collect the chapter keepsake between the film and the original ending panel.
     await test.page.waitForFunction(() => __l2Cutscene.playing(), null, { timeout: 20000 });
     await test.page.waitForFunction(() => __l2Cutscene.staged());
     assert.equal(await test.page.evaluate(() => __catTestAmbient.root.visible), false, 'decorative orange is hidden while the seven cutscene cats own the island');
@@ -361,6 +361,7 @@ async function rulesAndFallback() {
     assert(await test.page.evaluate(() => document.getElementById('kitEnding').classList.contains('hidden')), 'end title still needs its own tap');
     await test.page.waitForTimeout(700);
     await test.page.locator('#l2csGo').tap();
+    await test.page.locator('#holoTake').tap();
     await test.page.waitForFunction(() => !document.getElementById('kitEnding').classList.contains('hidden'), null, { timeout: 20000 });
     assert(await test.page.evaluate(() => __catTestAmbient.root.visible), 'chapter-two decorative orange returns when the cutscene closes');
     await test.page.waitForFunction(() => __kittens.list.some(k => k.state === 'sleep'), null, { timeout: 20000 });
