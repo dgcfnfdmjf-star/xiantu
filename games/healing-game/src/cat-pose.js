@@ -1,4 +1,4 @@
-/* Display poses for the four authored coats. Rest coordinates are in glTF metres,
+/* Display poses for the shared kitten rigs. Rest coordinates are in glTF metres,
  * +Y up, +Z forward. Every idle gesture can be sampled at any timeline second. */
 (function (window) {
   'use strict';
@@ -94,6 +94,9 @@
     '  float f = catAnatomy.w;',
     '  p.x += f * mix(catMotion.z,catMotion.w,f);',
     '  p.y += f*f * (.009+.22*catMotion.w);',
+    '#ifdef KITTEN_LIMBS',
+    '  p.z += catKitten.w * smoothstep(.085,.32,p.y) * (1.-neck);',
+    '#endif',
     '  return mix(p,(catHead*vec4(p,1.0)).xyz,neck);',
     '}',
     'vec3 catSeatNormal(vec3 p, vec3 n) {',
@@ -119,6 +122,7 @@
     var f = mask.getW(i);
     p.x += f * (motion.z + (motion.w-motion.z)*f);
     p.y += f*f * (.009+.22*motion.w);
+    if (pose.kitten) p.z += pose.shape.value.w * smooth(.085,.32,p.y) * (1-neck);
     if (neck) {
       if (!point) point = new T.Vector3();
       p.lerp(point.copy(p).applyMatrix4(pose.uHeadMatrix.value), neck);
@@ -178,12 +182,176 @@
     tip.quaternion.premultiply(rotation);
   }
 
+  function makeArm(pose, side) {
+    var bones = ['FrontUpper', 'FrontLower', 'FrontPaw'].map(function (name) {
+      var bone = pose.bones[name + side];
+      return { bone: bone, rest: bone.position.clone(), p: new T.Vector3(), q: new T.Quaternion() };
+    });
+    var upper = bones[1].rest.clone().sub(bones[0].rest), lower = bones[2].rest.clone().sub(bones[1].rest);
+    return { joints: bones, upper: upper, lower: lower, a: upper.length(), b: lower.length(),
+      sign: side === 'L' ? -1 : 1, advance: 0, lastAdvance: 0, lastSwat: new T.Vector4(), lastWeight: 0 };
+  }
+  var angles, elbowQ;
+
+  // The exported shoulder, elbow and paw are siblings. Carry each distal pivot
+  // around its parent, just as the directed film poses do.
+  function bendArm(arm, wrist) {
+    var upper = arm.joints[0], lower = arm.joints[1], paw = arm.joints[2];
+    var shoulder = turn(angles.x, angles.z, angles.w);
+    upper.bone.quaternion.premultiply(shoulder);
+    upper.bone.position.z += arm.advance;
+    lower.bone.position.copy(arm.upper).applyQuaternion(shoulder).add(upper.bone.position);
+    elbowQ.copy(shoulder).multiply(turn(angles.y, 0, 0));
+    lower.bone.quaternion.premultiply(elbowQ);
+    paw.bone.position.copy(arm.lower).applyQuaternion(elbowQ).add(lower.bone.position);
+    paw.bone.quaternion.premultiply(elbowQ.multiply(turn(wrist, 0, 0)));
+  }
+
+  // Aim the contact pose at the near surface of the ball. The negative
+  // elbow solution folds behind the chest. Clamp unreachable tosses at reach.
+  function swat(arm, k, u, strength) {
+    var wind = smooth(0,.23,u) * (1-smooth(.29,.58,u));
+    var tap = smooth(.23,.58,u) * (1-smooth(.64,.99,u));
+    var shoulder = arm.joints[0].rest, dx = -shoulder.x, dz = .34, dy = -.22;
+    if (k.yarn) {
+      var scale = k.catWalkScale * k.size, x = k.yarn.position.x-k.x, z = k.yarn.position.z-k.z;
+      var sin = Math.sin(k.yaw), cos = Math.cos(k.yaw);
+      dx = (x*cos-z*sin)/scale - shoulder.x;
+      dz = Math.max(.07, (x*sin+z*cos-.10)/scale - shoulder.z);
+      dy = (k.yarn.position.y - k.root.position.y + .033)/scale - shoulder.y;
+    }
+    // The shoulder blade slides forward under the fur on a long reach.
+    // Move the shoulder and chest together while the other sole stays planted.
+    arm.advance = T.MathUtils.clamp(Math.hypot(dx,dy,dz)-arm.a-arm.b+.015,0,.075)*tap*strength;
+    dz -= arm.advance;
+    var ahead = Math.hypot(dx, dz), d = T.MathUtils.clamp(Math.hypot(ahead,dy), .10, arm.a+arm.b-.002);
+    var upper = Math.atan2(ahead,-dy) - Math.acos(T.MathUtils.clamp((arm.a*arm.a+d*d-arm.b*arm.b)/(2*arm.a*d),-1,1));
+    var bend = Math.acos(T.MathUtils.clamp((d*d-arm.a*arm.a-arm.b*arm.b)/(2*arm.a*arm.b),-1,1));
+    var a = Math.atan2(arm.upper.z,-arm.upper.y), b = Math.atan2(arm.lower.z,-arm.lower.y);
+    angles.set(-.07*wind + (a-upper)*tap, -.95*wind + (b-a-bend)*tap,
+      T.MathUtils.clamp(Math.atan2(dx,dz),-.75,.75)*tap, arm.sign*.12*wind).multiplyScalar(strength);
+    return Math.max(wind, tap, smooth(0,.14,u)*(1-smooth(.80,1,u)));
+  }
+
+  function gesture(pose, k, motion, strength, stand) {
+    if (!angles) { angles = new T.Vector4(); elbowQ = new T.Quaternion(); }
+    var hug = k.state === 'hug', play = k.state === 'play', h = k.hugT || 0;
+    var lift = hug ? smooth(.095,.35,h) * (1-smooth(.67,.94,h)) : 0;
+    var wrap = hug ? smooth(.32,.55,h) * (1-smooth(.69,.94,h)) : 0;
+    var carry = hug ? 1-smooth(0,.15,h) : 0;
+    var beat = (k.playT || 0)/.60 + (k.phase > Math.PI ? 1 : 0);
+    var head = pose.head, shape = pose.shape.value, strongest = 0;
+    shape.w = 0;
+    for (var i = 0; i < 2; i++) {
+      var arm = pose.arms[i], weight = 0, wrist = 0;
+      angles.set(0,0,0,0); arm.advance = 0;
+      if (play) {
+        var u = (beat+i)%2;
+        if (u < 1) weight = swat(arm,k,u,strength);
+        wrist = .45 * weight * strength;
+        arm.lastSwat.copy(angles); arm.lastWeight = weight; arm.lastAdvance = arm.advance;
+      } else if (hug) {
+        weight = smooth(.035,.16,h)*(1-smooth(.78,.98,h));
+        angles.set(-1.00*lift, -.90*lift-.55*wrap, arm.sign*(.22*lift-.54*wrap), arm.sign*.31*lift).multiplyScalar(strength);
+        if (arm.lastWeight) angles.lerp(arm.lastSwat,carry);
+        arm.advance = arm.lastAdvance*carry;
+        weight += (arm.lastWeight-weight)*carry;
+        wrist = (.23*lift-.28*wrap+.45*carry*arm.lastWeight)*strength;
+      } else { arm.lastWeight = 0; arm.lastAdvance = 0; }
+      shape.setComponent(i,weight);
+      shape.w = Math.max(shape.w,arm.advance);
+      strongest = Math.max(strongest,weight);
+      if (!weight) continue;
+      bendArm(arm,wrist);
+      if (stand > 0) arm.joints.forEach(function (j) { j.p.copy(j.bone.position); j.q.copy(j.bone.quaternion); });
+    }
+    if (!strongest) return;
+    var lean = play ? .15*strongest : -.16*lift;
+    head.quaternion.premultiply(turn(lean*strength,0,(shape.y-shape.x)*.065*strength));
+    head.position.z += (play ? .014*strongest : -.012*wrap)*strength + shape.w;
+    if (hug) {
+      motion.blink = Math.max(motion.blink, .93*smooth(.2,.46,h)*(1-smooth(.67,.92,h)));
+      pose.uMotion.value.z += .018*Math.sin(h*15)*lift*strength;
+      pose.uMotion.value.w += .052*Math.sin(h*15-.8)*lift*strength;
+    }
+    window.GardenCatSurface.captureSeat(pose);
+  }
+
+  function kittenWalk(pose, stand) {
+    for (var i = 0; i < pose.pads.length; i++) {
+      var pad = pose.pads[i];
+      pad.bone.scale.x *= 1.12;
+      if (pad.height) {
+        // Expand upwards about the sole, including on pitched swing frames.
+        var extra = pad.bone.scale.y * .12;
+        pad.bone.position.add(rump.set(0,pad.height*extra,0).applyQuaternion(pad.bone.quaternion));
+        pad.bone.scale.y += extra;
+      }
+    }
+    // During a moving tap, the walking and the reaching endpoints can coexist.
+    if (stand === 1) return;
+    pose.arms.forEach(function (arm,i) {
+      if (!pose.shape.value.getComponent(i)) return;
+      arm.joints.forEach(function (j) {
+        j.bone.position.lerp(j.p,1-stand); j.bone.quaternion.slerp(j.q,1-stand);
+      });
+    });
+    // Uncurl around the rump. A linear crossfade between the forward curled
+    // tail and the rearward Walk used to collapse it inside the haunch.
+    var chain = pose.tailChain;
+    for (var j = 0; j < chain.length; j++) {
+      var link = chain[j], bone = link.bone;
+      link.walkP.copy(bone.position); link.walkQ.copy(bone.quaternion);
+      if (j === 0) bone.position.lerp(link.restP,1-stand);
+      else {
+        var parent = chain[j-1];
+        rump.copy(link.walkP).sub(parent.walkP).applyQuaternion(q.copy(parent.walkQ).invert());
+        bone.position.copy(link.localOffset).lerp(rump,stand).applyQuaternion(parent.bone.quaternion).add(parent.bone.position);
+      }
+      bone.quaternion.copy(link.restQ).slerp(link.walkQ,stand);
+    }
+  }
+
+  function bodyScale(k) {
+    var strength = k.catPose.strength, sy = 1, h = k.hugT || 0;
+    if (k.state === 'hug') {
+      sy += strength * (-.06*smooth(0,.09,h)*(1-smooth(.09,.21,h))
+        + .065*smooth(.10,.29,h)*(1-smooth(.38,.74,h)) - .035*smooth(.71,.85,h)*(1-smooth(.85,1,h)));
+    } else if (k.state === 'hop') {
+      var u = T.MathUtils.clamp(k.hopT/k.hopDur,0,1);
+      sy += strength * (-.07*smooth(0,.09,u)*(1-smooth(.09,.24,u))
+        + .075*smooth(.10,.31,u)*(1-smooth(.40,.77,u)) - .05*smooth(.70,.86,u)*(1-smooth(.86,1,u)));
+    }
+    sy *= 1 - (1-(k.catStand || 0))*((k.crouch || 0)*.025+(k.curl || 0)*.015);
+    var width = 1/Math.sqrt(sy);
+    k.catVisual.scale.set(width,sy,width);
+  }
+
   window.GardenCatPose = {
     sample: sample, weights: weights, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
+    gesture: gesture, kittenWalk: kittenWalk, bodyScale: bodyScale,
     create: function (owner) {
       if (owner.catPose) return owner.catPose;
       var pose = window.GardenCatSurface.create(owner);
-      if (pose) { pose.owner = owner; owner.catPose = pose; }
+      if (pose) {
+        pose.owner = owner; owner.catPose = pose;
+        if (pose.kitten) {
+          pose.arms = [makeArm(pose,'L'),makeArm(pose,'R')];
+          pose.tailChain = [pose.tailRoot,pose.tailMid,pose.tailTip].filter(Boolean).map(function (bone,i,chain) {
+            var offset = bone.position.clone();
+            if (i) offset.sub(chain[i-1].position).applyQuaternion(chain[i-1].quaternion.clone().invert());
+            return { bone: bone, restP: bone.position.clone(), restQ: bone.quaternion.clone(),
+              localOffset: offset, walkP: new T.Vector3(), walkQ: new T.Quaternion() };
+          });
+          pose.pads = [];
+          Object.keys(pose.bones).forEach(function (name) {
+            if (/^(FrontLower|FrontPaw|RearLower|RearAnkle|RearPaw)[LR]$/.test(name)) {
+              var bone = pose.bones[name];
+              pose.pads.push({ bone: bone, height: /Paw/.test(name) ? bone.position.y : 0 });
+            }
+          });
+        }
+      }
       return pose;
     },
     blend: function (pose, amount) { window.GardenCatSurface.blend(pose, amount); },

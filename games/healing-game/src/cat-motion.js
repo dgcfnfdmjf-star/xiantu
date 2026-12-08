@@ -1,6 +1,6 @@
 /* Pose the two surfaces of a Blender cat without changing its game actor.
  * The seated sculpt and corrected Walk have different binds. Keep the action
- * at full weight and blend the rendered endpoints over 0.4 seconds. */
+ * at full weight and blend the rendered endpoints. */
 (function (window) {
   'use strict';
   var P = window.GardenCatPose;
@@ -13,9 +13,10 @@
     if (!pose) return (k.catMotion = null);
     // Only these bones receive offsets on top of the clip. The mixer skips
     // unchanged tracks, so restore its previous output before sampling again.
-    var bones = [];
+    var bones = [], animated = pose.kitten ? /^(Body|Head|Front(Upper|Lower|Paw)\.?[LR]|Rear(Lower|Ankle|Paw)\.?[LR]|Tail(Root|Mid|Tip))$/ :
+      /^(Body|Head|Front(Paw|Lower)\.?[LR]|Tail(Root|Mid|Tip))$/;
     k.catModel.traverse(function (b) {
-      if (!b.isBone || !/^(Body|Head|Front(Paw|Lower)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
+      if (!b.isBone || !animated.test(b.name)) return;
       bones.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone(),
         walkP: b.position.clone(), walkQ: b.quaternion.clone(), walkS: b.scale.clone() });
     });
@@ -34,7 +35,9 @@
   function render(k, m, t, stand, scale, dt, cycle, strength) {
     var action = k.catWalkAction, duration = action.getClip().duration;
     var sample = P.sample(t, k.phase);
+    m.pose.strength = strength;
     if (stand === 0 && m.running) {
+      m.stoppedAt = t; m.heldTime = action.time;
       action.stop();
       m.running = false;
     }
@@ -42,12 +45,16 @@
       restore(m, false);
       var curl = k.curl || 0;
       P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl));
+      if (m.pose.kitten) P.gesture(m.pose,k,sample,strength,stand);
     }
     if (stand > 0) {
       restore(m, m.running);
       if (!m.running) {
         action.reset().play();
-        action.time = (k.phase / (Math.PI * 2) % 1) * duration;
+        // At zero the clip has three paws in stance. A brief interruption
+        // resumes the same step, including a reversal during the sit blend.
+        action.time = m.pose.kitten ? (t >= m.stoppedAt && t-m.stoppedAt < .35 ? m.heldTime : 0) :
+          (k.phase / (Math.PI * 2) % 1) * duration;
         m.running = true;
       }
       action.setEffectiveTimeScale(scale);
@@ -58,6 +65,7 @@
         b.walkP.copy(b.bone.position); b.walkQ.copy(b.bone.quaternion); b.walkS.copy(b.bone.scale);
       }
       P.gait(m.pose, action.time / duration, strength);
+      if (m.pose.kitten) P.kittenWalk(m.pose,stand);
     }
     P.blend(m.pose, stand);
     P.blink(m.pose, Math.max(sample.blink, k.curl || 0));
@@ -70,7 +78,7 @@
     if (!m) return false;
     t = Number.isFinite(t) ? t : (m.time || 0) + dt;
     m.time = t;
-    m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / DURATION));
+    m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / (m.pose.kitten ? .28 : DURATION)));
     if (m.progress < 1e-8) m.progress = 0;
     if (m.progress > 1 - 1e-8) m.progress = 1;
     var stand = m.progress * m.progress * (3 - 2 * m.progress);

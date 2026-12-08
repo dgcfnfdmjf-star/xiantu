@@ -17,7 +17,7 @@ function sampleModel(kind) {
   __catTestScene.updateMatrixWorld(true);
   k.catModel.updateMatrixWorld(true);
   const inverse = new THREE.Matrix4().copy(k.catModel.matrixWorld).invert();
-  const seated = new THREE.Vector3(), vertex = new THREE.Vector3(), meshes = [], bones = [];
+  const vertex = new THREE.Vector3(), meshes = [], bones = [];
   let minY = Infinity, maxRadius = 0;
   k.catModel.traverse(node => {
     if (node.isBone && !boundsOnly) bones.push({ name: node.name, uuid: node.uuid, p: node.position.toArray(), q: node.quaternion.toArray(), s: node.scale.toArray() });
@@ -34,14 +34,7 @@ function sampleModel(kind) {
         }
       }
       if (!boundsOnly) pawSides.push(pawSide);
-      vertex.fromBufferAttribute(attr, i);
-      if (node.isSkinnedMesh && node.material.skinning) __catTestSkinVertex(node, i, vertex);
-      if (node.l2stand && node.l2stand.value < 1) {
-        const attributes = node.geometry.attributes;
-        seated.fromBufferAttribute(attributes.l2SeatPosition, i);
-        GardenCatPose.seatPoint(k.catMotion.pose, seated, attributes.catAnatomy, i);
-        vertex.lerp(seated, 1 - node.l2stand.value);
-      }
+      __catTestSurfaceVertex(k,node,i,vertex);
       vertex.applyMatrix4(node.matrixWorld).applyMatrix4(inverse);
       if (node.visible) { minY = Math.min(minY, vertex.y); maxRadius = Math.max(maxRadius, Math.hypot(vertex.x, vertex.z)); }
       if (!boundsOnly) positions.push(...vertex.toArray());
@@ -101,6 +94,36 @@ async function stop(page, kind, state = 'idle') {
   }, { kind, state });
   return page.evaluate(sampleModel, kind);
 }
+
+async function checkGestures(page, kind, rest) {
+  async function at(state, seconds) {
+    const volume = await page.evaluate(({kind,state,seconds}) => {
+      const k = __kittens.list.find(k => k.kind.id === kind);
+      k.state = state; k.moving = false;
+      if (state === 'play') k.playT = seconds;
+      if (state === 'hug') k.hugT = seconds;
+      if (state === 'hop') k.hopT = seconds*k.hopDur;
+      GardenCatModels.pose(k,seconds,0);
+      const s = k.catVisual.scale;
+      return {y:s.y, determinant:s.x*s.y*s.z};
+    }, {kind,state,seconds});
+    assert(Math.abs(volume.determinant-1) < 1e-6, kind+' preserves volume in '+state);
+    const paws = pawMarkers(rest, await page.evaluate(sampleModel,kind));
+    return {paws, height:volume.y};
+  }
+  const first = await at('play',.35), next = await at('play',.95);
+  const lead = first.paws[0][2] > first.paws[1][2] ? 0 : 1;
+  for (const [pose,i] of [[first,lead],[next,1-lead]]) {
+    assert(pose.paws[i][2] > pose.paws[1-i][2]+.12, kind+' reaches forward with alternate paws');
+    assert(pose.paws[i][1] > pose.paws[1-i][1]+.045, kind+' lifts the swatting paw');
+    assert(Math.abs(pose.paws[1-i][1]-pawMarkers(rest,rest)[1-i][1]) < .008, kind+' plants the supporting paw');
+  }
+  assert((await at('hug',.09)).height < .95, kind+' crouches before the hug');
+  const open = await at('hug',.35), tucked = await at('hug',.56);
+  assert(open.paws.every(p => p[1] > .21), kind+' raises both paws to its chest');
+  assert(open.paws[1][0]-open.paws[0][0] > tucked.paws[1][0]-tucked.paws[0][0]+.045, kind+' folds its arms inward');
+  assert((await at('hop',.31)).height > 1.04, kind+' stretches at takeoff');
+}
 async function hidden(page, value) {
   await page.evaluate(value => {
     if (value) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
@@ -150,9 +173,9 @@ async function checkScene(browser, server, mobile) {
     const stillPaused = await page.evaluate(sampleModel, 'orange');
     assert.equal(stillPaused.actionTime, paused.actionTime, 'background freezes mixer time');
     assert.equal(maxDifference(paused, stillPaused), 0, 'background freezes actual skinned surface');
-    for (const kind of f.kinds) await stop(page, kind);
+    for (const kind of f.playableKinds) await stop(page, kind);
     const rest = {};
-    for (const kind of f.kinds) rest[kind] = await page.evaluate(sampleModel, kind);
+    for (const kind of f.playableKinds) rest[kind] = await page.evaluate(sampleModel, kind);
     const clearance = await page.evaluate(() => {
       const k = __kittens.list.find(k => k.kind.id === 'orange');
       const rest = k.catFootprint, full = k.catWalkRadius * k.catWalkScale * k.size;
@@ -184,7 +207,7 @@ async function checkScene(browser, server, mobile) {
       'a true stop releases the walking reservation independently of the visible settle');
     await stop(page, 'orange');
     const phases = [];
-    for (const kind of f.kinds) {
+    for (const kind of f.playableKinds) {
       const first = await poseAt(page, kind, .25), second = await poseAt(page, kind, .75);
       const leftA = pawMarkers(rest[kind], first), leftB = pawMarkers(rest[kind], second);
       const contrastA = leftA[0][2] - leftA[1][2], contrastB = leftB[0][2] - leftB[1][2];
@@ -208,7 +231,7 @@ async function checkScene(browser, server, mobile) {
         assert.equal(seated.weight, 0); assert.equal(seated.stand, 0);
         assert(maxDifference(seated, rest[kind]) < REST_EPSILON);
       }
-      const otherKind = f.kinds.find(x => x !== kind);
+      const otherKind = f.playableKinds.find(x => x !== kind);
       assert(maxDifference(rest[otherKind], await page.evaluate(sampleModel, otherKind)) < REST_EPSILON, 'animating one actor never deforms another');
       const arrived = await stop(page, kind);
       assert(!arrived.active && maxDifference(arrived, rest[kind]) < REST_EPSILON, `${kind}: ordinary stop restores the repeatable idle pose`);
@@ -219,6 +242,7 @@ async function checkScene(browser, server, mobile) {
         assert(maxDifference(special, await stop(page, kind, state)) < REST_EPSILON,
           `${kind}: repeating the ${state} pose does not accumulate Walk transforms`);
       }
+      await checkGestures(page,kind,rest[kind]);
       await stop(page, kind);
       phases.push({ kind, minY: minimum, maxRadius: radius, pawQuarter: leftA, pawThreeQuarter: leftB, seamDifference: maxDifference(seamA, seamB), surfaceChange: maxDifference(first, second) });
       console.log('  ' + label + ' ' + kind + ': loop, floor, stop and special states passed');
@@ -268,7 +292,7 @@ async function checkScene(browser, server, mobile) {
   } finally { await test.context.close(); }
 }
 (async () => {
-  const server = await f.server({ spawnSequence: ['orange', 'calico', 'black', 'tabby', 'orange', 'calico', 'black', 'tabby'] });
+  const server = await f.server({ spawnSequence: [...f.playableKinds, 'orange', 'calico'] });
   const browser = await f.browser();
   try {
     report.browser = await browser.version();

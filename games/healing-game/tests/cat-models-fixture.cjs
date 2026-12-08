@@ -10,6 +10,7 @@ const repo = path.resolve(__dirname, '../../..');
 const site = path.join(repo, 'games/healing-game/site/healing-game');
 const output = path.join(repo, 'output/playwright/cat-models');
 const kinds = ['orange', 'calico', 'black', 'tabby'];
+const playableKinds = [...kinds, 'white', 'glow'];
 const mime = { '.cjs': 'text/javascript', '.html': 'text/html', '.js': 'text/javascript', '.glb': 'model/gltf-binary', '.png': 'image/png', '.mp3': 'audio/mpeg' };
 
 function instrument(html, spawnSequence) {
@@ -30,6 +31,31 @@ function instrument(html, spawnSequence) {
           skinMatrix.fromArray(node.skeleton.boneMatrices,joints[components[j]](index)*16);
           skinTemp.copy(skinPoint).applyMatrix4(skinMatrix);skinResult.addScaledVector(skinTemp,weight);}
         return point.copy(skinResult).applyMatrix4(node.bindMatrixInverse);
+      };
+      // CPU counterpart of the drawn surface, including the gameplay-only
+      // contact blend, foreleg masks and sole-anchored belly adjustment.
+      var seatedPoint=new THREE.Vector3(), socket=new THREE.Vector3();
+      window.__catTestSurfaceVertex=function(k,node,i,point){
+        var attrs=node.geometry.attributes, stand=node.l2stand && node.l2stand.value;
+        point.fromBufferAttribute(attrs.position,i);
+        var tail=attrs.catLimb && attrs.catLimb.getY(i) && stand>0 && stand<1;
+        var shape=k.catPose && k.catPose.shape && k.catPose.shape.value;
+        if(node.l2stand && stand<1){
+          seatedPoint.fromBufferAttribute(attrs.l2SeatPosition,i);
+          if(attrs.catSocket) seatedPoint.lerp(socket.fromBufferAttribute(attrs.catSocket,i),Math.max(shape.x,shape.y));
+          GardenCatPose.seatPoint(k.catPose,seatedPoint,attrs.catAnatomy,i);
+          if(tail) point.lerp(seatedPoint,1-stand);
+        }
+        if(node.isSkinnedMesh && node.material.skinning) __catTestSkinVertex(node,i,point);
+        if(!node.l2stand) return point;
+        var blend=tail?1:stand;
+        if(attrs.catLimb){
+          var side=attrs.catLimb.getX(i);
+          blend+=(1-blend)*Math.abs(side)*(side<0?shape.x:shape.y);
+        }
+        if(blend<1) point.lerp(seatedPoint,1-blend);
+        if(shape) point.y-=shape.z*THREE.MathUtils.smoothstep(point.y,.04,.30);
+        return point;
       };
     })();
     window.__catTestFrames=[];window.__catTestDraws=0;
@@ -129,4 +155,4 @@ function summarize(samples) {
   return { n: sorted.length, median: sorted[Math.floor(sorted.length / 2)] ?? null, p95: sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * .95) - 1)] ?? null };
 }
 
-module.exports = { fs, path, repo, site, output, kinds, server, browser, fresh, start, scene, summarize };
+module.exports = { fs, path, repo, site, output, kinds, playableKinds, server, browser, fresh, start, scene, summarize };

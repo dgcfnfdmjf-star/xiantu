@@ -15,7 +15,7 @@ const report = {
     samplesPerVariant: 3, viewport: '390×844 CSS pixels, DPR2, touch/mobile emulation',
     network: 'CDP Fast 4G: 9 Mbps down / 1.5 Mbps up / 60 ms latency',
     cache: 'Fresh browser contexts, CDP cache disabled, server Cache-Control:no-store; OS/process/GPU caches may be warm',
-    timing: 'Chapter-two entry until all four requested coat graphs and ambient orange attach; excludes initial index.html download. Two-RAF checkpoint also includes rendering/scheduling, not isolated GPU upload.',
+    timing: 'Chapter-two entry until all playable rigs in that version and ambient orange attach; excludes initial index.html download. Two-RAF checkpoint includes rendering/scheduling.',
     limitation: 'Cloud headless Chromium software rendering and network emulation; not physical-phone timing or frame rate.'
   }, assetSets: {}, loads: [], scenes: []
 };
@@ -47,7 +47,8 @@ async function oneLoad(browser, server, variant, sample) {
       };
       window.__walkLoadStart = performance.now(); __kittens.setLevel(2);
     });
-    await page.waitForFunction(() => ['orange', 'calico', 'black', 'tabby', 'ambient-orange'].every(kind => __walkReady[kind]), null, { timeout: 60000 });
+    const rigKinds = variant === 'walk' ? f.playableKinds : f.kinds;
+    await page.waitForFunction(kinds => kinds.every(kind => __walkReady[kind]), [...rigKinds, 'ambient-orange'], { timeout: 60000 });
     const result = await page.evaluate(() => {
       const start = __walkLoadStart;
       const gl = __catTestRenderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -64,7 +65,8 @@ async function oneLoad(browser, server, variant, sample) {
     assert.equal(result.cats, 6);
     assert.deepEqual(result.resources.map(r => r.kind).sort(), f.kinds.slice().sort());
     result.resources.forEach(r => assert.equal(r.encodedBytes, report.assetSets[variant].assets.find(a => a.kind === r.kind).bytes, 'measured actual immutable GLB bytes'));
-    if (variant === 'walk') assert(result.models.every(m => m.animated), 'all requested runtime models actually have their mixers');
+    assert.deepEqual(result.models.map(m => m.kind).sort(), [...rigKinds].sort());
+    if (variant === 'walk') assert(result.models.every(m => m.animated), 'all six playable coats have their own mixer');
     assert.deepEqual(test.errors, []); assert.deepEqual(test.external, []);
     report.loads.push({ variant, sample, ...result });
     console.log(JSON.stringify({ variant, sample, readyMs: result.readyMs, twoFramesMs: result.twoFramesMs }));
@@ -74,7 +76,8 @@ async function frameScenes(browser, server, variant, layout) {
   const test = await f.fresh(browser, { randomSeed: 638471 });
   try {
     await f.start(test, server.url);
-    await test.page.waitForFunction(() => __kittens.list.filter(k => ['orange', 'calico', 'black', 'tabby'].includes(k.kind.id)).every(k => k.catModel));
+    const rigKinds = variant === 'walk' ? f.playableKinds : f.kinds;
+    await test.page.waitForFunction(kinds => kinds.every(id => __kittens.list.some(k => k.kind.id === id && k.catModel)), rigKinds);
     await test.page.evaluate(layout => {
       __kittens.list.forEach((k, i) => {
         if (layout) { k.x = layout[i].x; k.z = layout[i].z; }

@@ -36,7 +36,7 @@ function installPoseProbe() {
 
 async function ready(page, except) {
   await page.waitForFunction(except => window.GardenCatModels && window.__kittens.list.length &&
-    __kittens.list.filter(k => ['orange', 'calico', 'black', 'tabby'].includes(k.kind.id) && k.kind.id !== except)
+    __kittens.list.filter(k => k.kind.id !== except)
       .every(k => k.catModel && k.catVisual && !k.inner.visible), except, { timeout: 30000 });
 }
 
@@ -115,7 +115,7 @@ async function clean(test) {
 async function inspectBounds(page) {
   return page.evaluate(() => __kittens.list.filter(k => k.catModel).map(k => {
     const rootInverse = new THREE.Matrix4().copy(k.root.matrixWorld).invert();
-    const point = new THREE.Vector3(), seat = new THREE.Vector3(), min = new THREE.Vector3(Infinity, Infinity, Infinity), max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+    const point = new THREE.Vector3(), min = new THREE.Vector3(Infinity, Infinity, Infinity), max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
     k.root.updateMatrixWorld(true);
     rootInverse.copy(k.root.matrixWorld).invert();
     const meshes = [];
@@ -125,14 +125,7 @@ async function inspectBounds(page) {
       const position = node.geometry.attributes.position;
       if (node.isSkinnedMesh) node.skeleton.update();
       for (let i = 0; i < position.count; i++) {
-        point.fromBufferAttribute(position, i);
-        if (node.isSkinnedMesh) __catTestSkinVertex(node, i, point);
-        if (node.l2stand && node.l2stand.value < 1) {
-          const attrs = node.geometry.attributes;
-          seat.fromBufferAttribute(attrs.l2SeatPosition, i);
-          GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
-          point.lerp(seat, 1 - node.l2stand.value);
-        }
+        __catTestSurfaceVertex(k,node,i,point);
         point.applyMatrix4(node.matrixWorld).applyMatrix4(rootInverse);
         min.min(point); max.max(point);
       }
@@ -384,12 +377,20 @@ async function rulesAndFallback() {
 }
 
 async function rareValues() {
-  console.log('Checking unchanged white/glow visuals and values');
+  console.log('Checking white/glow coat rigs, halo and collection values');
   const server = await f.server({ spawnSequence: ['glow', 'white', 'orange', 'calico', 'black', 'tabby'] });
   const test = await f.fresh(browser, { save: { level: 2, total: 0, ended: false, caught: { glow: 70, white: 50 }, companions: {} } });
   try {
     await f.start(test, server.url); await ready(test.page); await test.page.waitForTimeout(1000);
-    assert(await test.page.evaluate(() => __kittens.list.filter(k => ['white', 'glow'].includes(k.kind.id)).every(k => !k.catModel && k.inner.visible)), 'white and rare glow retain original visuals');
+    assert(await test.page.evaluate(() => {
+      const [orange,white,glow] = ['orange','white','glow'].map(id => __kittens.list.find(k => k.kind.id === id));
+      const fur = cat => cat.catPose.parts.find(p => p.material.name === 'Watercolor fur · runtime atlas');
+      return [white,glow].every(k => k.catPose.coat === k.kind.id && !k.inner.visible &&
+        k.catMixer !== orange.catMixer && k.catSkeletons[0] !== orange.catSkeletons[0] &&
+        fur(k).geometry.attributes.position === fur(orange).geometry.attributes.position) &&
+        fur(white).geometry.attributes.color !== fur(glow).geometry.attributes.color &&
+        glow.halo.parent === glow.root && glow.halo.material.depthTest && glow.halo.material.opacity === .18;
+    }), 'recolored kittens share the orange mesh, with private skeletons, distinct pigments, and a depth-tested rare halo');
     const glow = await twoTap(test, 'glow');
     await repeatTapNoScore(test, glow);
     assert.equal(glow.second.total, 3, 'rare glow still gives three points');

@@ -7,8 +7,8 @@ const assert = require('node:assert/strict');
 const f = require('./cat-models-fixture.cjs');
 const out = f.path.resolve(process.env.CAT_GAIT_OUTPUT || f.path.join(f.repo, 'output/playwright/cat-gait'));
 f.fs.mkdirSync(out, {recursive:true});
-const kinds = process.env.CAT_GAIT_KIND ? [process.env.CAT_GAIT_KIND] : f.kinds;
 const evidenceOnly = process.env.CAT_GAIT_BASELINE === '1';
+const kinds = process.env.CAT_GAIT_KIND ? [process.env.CAT_GAIT_KIND] : (evidenceOnly ? f.kinds : f.playableKinds);
 const captureFrames = process.env.CAT_GAIT_FRAMES === '1';
 // Maximum allowed joint separation / socket protrusion / edge tear in glTF
 // model units (cat seated height = 0.885). Pre-#110 models exceed 0.064 at the
@@ -25,7 +25,7 @@ function measure(kind) {
   k.root.updateWorldMatrix(true,true);
   const inverse = new THREE.Matrix4().copy(k.root.parent.matrixWorld).invert();
   const modelInverse = new THREE.Matrix4().copy(k.catModel.matrixWorld).invert();
-  const point = new THREE.Vector3(), seated = new THREE.Vector3();
+  const point = new THREE.Vector3();
   const normBone = name => (name || '').replace(/[^a-zA-Z]/g, '');
   const boneGroup = bn => {
     if (bn === 'Body' || bn === 'Head') return 'Body';
@@ -165,14 +165,7 @@ function measure(kind) {
   for(const [name,markers] of Object.entries(k.gaitMarkers)) {
     const sum=new THREE.Vector3();let min=Infinity;
     for(const m of markers) {
-      point.fromBufferAttribute(m.node.geometry.attributes.position,m.index);
-      __catTestSkinVertex(m.node,m.index,point);
-      if (m.node.l2stand && m.node.l2stand.value < 1) {
-        const attrs = m.node.geometry.attributes;
-        seated.fromBufferAttribute(attrs.l2SeatPosition, m.index);
-        GardenCatPose.seatPoint(k.catPose, seated, attrs.catAnatomy, m.index);
-        point.lerp(seated, 1 - m.node.l2stand.value);
-      }
+      __catTestSurfaceVertex(k,m.node,m.index,point);
       point.applyMatrix4(m.node.matrixWorld).applyMatrix4(inverse);
       sum.add(point);min=Math.min(min,point.y-k.root.position.y);
     }
@@ -180,18 +173,10 @@ function measure(kind) {
   }
   // Skin all vertices of Fur, Closures, and HindShins into catModel space (glTF model units)
   const skinMeshToModel = node => {
-    const pos = node.geometry.attributes.position, attrs = node.geometry.attributes;
+    const pos = node.geometry.attributes.position;
     const outArr = new Float32Array(pos.count * 3);
-    const hasSeat = node.l2stand && node.l2stand.value < 1 && attrs.l2SeatPosition;
-    const standVal = hasSeat ? node.l2stand.value : 1;
     for (let i = 0; i < pos.count; i++) {
-      point.fromBufferAttribute(pos, i);
-      __catTestSkinVertex(node, i, point);
-      if (hasSeat) {
-        seated.fromBufferAttribute(attrs.l2SeatPosition, i);
-        GardenCatPose.seatPoint(k.catPose, seated, attrs.catAnatomy, i);
-        point.lerp(seated, 1 - standVal);
-      }
+      __catTestSurfaceVertex(k,node,i,point);
       point.applyMatrix4(node.matrixWorld).applyMatrix4(modelInverse);
       outArr[i*3] = point.x; outArr[i*3+1] = point.y; outArr[i*3+2] = point.z;
     }
@@ -370,7 +355,7 @@ function measure(kind) {
     stride:k.catWalkStride*k.catWalkScale*k.size,paws,joints};
 }
 (async()=>{
-  const server=await f.server({root:process.env.CAT_GAIT_SITE,spawnSequence:[...f.kinds,...f.kinds]});
+  const server=await f.server({root:process.env.CAT_GAIT_SITE,spawnSequence:Array.from({length:8}, (_,i) => kinds[i % kinds.length])});
   const browser=await f.browser();const result={diagnosticOnly:evidenceOnly,jointThreshold:MAX_JOINT_GAP,cats:[]};
   try {
     const test=await f.fresh(browser,{mobile:false,randomSeed:638471}),page=test.page;
