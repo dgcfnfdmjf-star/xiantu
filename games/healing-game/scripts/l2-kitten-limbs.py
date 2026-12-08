@@ -25,6 +25,10 @@ replace("    if (!active || !k || k.dead || k.catVisual || !COATS[k.kind.id]) re
     var kind = k.kind.id, templateKind = kind === 'white' || kind === 'glow' ? 'orange' : kind;
     if (!COATS[templateKind]) return;""")
 replace("    load(k.kind.id).then(function (template) {\n", "    load(templateKind).then(function (template) {\n")
+replace("      updateFootprint(k, 1);\n    },",
+        """      updateFootprint(k, 1);
+      if (k.l2Coat && dt > 0) k.catGroundStep = true;
+    },""")
 replace("        createVisual(k, template, KITTEN_HEIGHT, true);\n        k.inner.visible = false;",
         "        createKittenVisual(k, template, KITTEN_HEIGHT, kind, true);\n        k.inner.visible = false;")
 replace("try { createVisual(cat, template, AMBIENT_HEIGHT, false); }",

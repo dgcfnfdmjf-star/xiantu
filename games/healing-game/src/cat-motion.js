@@ -13,7 +13,7 @@
     if (!pose) return (k.catMotion = null);
     // Only these bones receive offsets on top of the clip. The mixer skips
     // unchanged tracks, so restore its previous output before sampling again.
-    var bones = [], animated = pose.kitten ? /^(Body|Head|Front(Upper|Lower|Paw)\.?[LR]|Rear(Lower|Ankle|Paw)\.?[LR]|Tail(Root|Mid|Tip))$/ :
+    var bones = [], animated = pose.kitten ? /^(Body|Head|Front(Upper|Lower|Paw)\.?[LR]|Rear(Upper|Lower|Ankle|Paw)\.?[LR]|Tail(Root|Mid|Tip))$/ :
       /^(Body|Head|Front(Paw|Lower)\.?[LR]|Tail(Root|Mid|Tip))$/;
     k.catModel.traverse(function (b) {
       if (!b.isBone || !animated.test(b.name)) return;
@@ -67,6 +67,12 @@
       P.gait(m.pose, action.time / duration, strength);
       if (m.pose.kitten) P.kittenWalk(m.pose,stand);
     }
+    // Ground contacts belong to resolved island steps. A clip seek has no
+    // island trajectory. Fade the last contact through a normal stop.
+    if (m.pose.kitten && cycle === undefined && (k.catGroundStep || (!k.moving && m.pose.feet))) {
+      P.plantPaws(m.pose,k,action.time/duration,stand);
+    }
+    k.catGroundStep = false;
     P.blend(m.pose, stand);
     P.blink(m.pose, Math.max(sample.blink, k.curl || 0));
     k.catStand = stand;

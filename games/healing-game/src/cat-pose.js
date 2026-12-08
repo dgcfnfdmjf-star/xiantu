@@ -322,6 +322,64 @@
     }
   }
 
+  // Walk is authored along +Z. A collision can slide the root sideways, and
+  // turning can rotate a sole even when the distance-driven cadence is exact.
+  // Hold its island-space contact and let the elbow/stifle take up the offset.
+  var ankle, axis, upper, lower, bend, elbow, delta, direction, correction;
+  function plantPaws(pose, k, phase, stand) {
+    if (!pose.feet) {
+      pose.feet = ['FrontL','RearL','FrontR','RearR'].map(function (leg, i) {
+        var side = leg.slice(-1), name = leg.slice(0,-1), b = pose.bones;
+        return { upper:b[name+'Upper'+side], lower:b[name+'Lower'+side], pad:b[name+'Paw'+side],
+          hock:name==='Rear' ? b['RearAnkle'+side] : null, phase:i*.25, last:1, held:false };
+      });
+    }
+    var sin = Math.sin(k.yaw), cos = Math.cos(k.yaw), scale = k.root.scale.x*k.catWalkScale;
+    for (var i=0; i<pose.feet.length; i++) {
+      var foot = pose.feet[i], u = (phase+foot.phase)%1;
+      if (!stand || u<foot.last || u>=.70) foot.held = false;
+      foot.last = u;
+      if (!stand || !(scale>0) || u>=.70) continue;
+      var pad = foot.pad, pos = pad.position;
+      var x = k.x + scale*(cos*pos.x+sin*pos.z), z = k.z + scale*(cos*pos.z-sin*pos.x);
+      if (!foot.held) {
+        if (u>=.60) continue;
+        foot.x = x; foot.z = z; foot.yaw = k.yaw; foot.held = true;
+      }
+      var weight = stand*smooth(0,.08,u)*(1-smooth(.50,.70,u));
+      var dx = foot.x-x, dz = foot.z-z;
+      var yaw = Math.atan2(Math.sin(foot.yaw-k.yaw),Math.cos(foot.yaw-k.yaw));
+      if (Math.abs(dx)+Math.abs(dz)+Math.abs(yaw)<1e-7) continue;
+      if (!ankle) {
+        ankle = new T.Vector3(); axis = new T.Vector3(); upper = new T.Vector3(); lower = new T.Vector3();
+        bend = new T.Vector3(); elbow = new T.Vector3(); delta = new T.Vector3(); direction = new T.Vector3();
+        correction = new T.Quaternion();
+      }
+      delta.set(cos*dx-sin*dz,0,sin*dx+cos*dz).divideScalar(scale).clampLength(0,.11).multiplyScalar(weight);
+      if (foot.hock) ankle.copy(foot.hock.position);
+      else ankle.set(0,.05,-.009).applyQuaternion(pad.quaternion).add(pos);
+      upper.subVectors(foot.lower.position,foot.upper.position);
+      lower.subVectors(ankle,foot.lower.position);
+      var a = upper.length(), b = lower.length();
+      // Preserve the clip's bend plane and both segment lengths.
+      axis.subVectors(ankle,foot.upper.position).add(delta).normalize();
+      var d = T.MathUtils.clamp(direction.subVectors(ankle,foot.upper.position).add(delta).length(),
+        Math.abs(a-b)+1e-6,a+b-1e-6);
+      var along = (a*a-b*b+d*d)/(2*d);
+      bend.copy(upper).addScaledVector(axis,-upper.dot(axis)).normalize();
+      elbow.copy(foot.upper.position).addScaledVector(axis,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
+      direction.subVectors(elbow,foot.upper.position).normalize();
+      foot.upper.quaternion.premultiply(correction.setFromUnitVectors(upper.normalize(),direction));
+      delta.copy(foot.upper.position).addScaledVector(axis,d).sub(ankle);
+      direction.copy(ankle).add(delta).sub(elbow).normalize();
+      foot.lower.quaternion.premultiply(correction.setFromUnitVectors(lower.normalize(),direction));
+      foot.lower.position.copy(elbow);
+      if (foot.hock) foot.hock.position.add(delta);
+      pos.add(delta);
+      pad.quaternion.premultiply(turn(0,T.MathUtils.clamp(yaw,-.65,.65)*weight,0));
+    }
+  }
+
   function bodyScale(k) {
     var strength = k.catPose.strength, sy = 1, h = k.hugT || 0;
     if (k.state === 'hug') {
@@ -339,7 +397,7 @@
 
   window.GardenCatPose = {
     sample: sample, weights: weights, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
-    gesture: gesture, kittenWalk: kittenWalk, bodyScale: bodyScale,
+    gesture: gesture, kittenWalk: kittenWalk, plantPaws: plantPaws, bodyScale: bodyScale,
     create: function (owner) {
       if (owner.catPose) return owner.catPose;
       var pose = window.GardenCatSurface.create(owner);
