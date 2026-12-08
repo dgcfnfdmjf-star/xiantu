@@ -38,6 +38,15 @@ def affine(pivot, target, angle):
 body_matrix=affine(np.array([0,.235,-.047]),np.array([0,.355,-.114]),math.radians(63.5))
 reference_bones={name:body_matrix for name in BONES}
 for side,sgn in [('L',-1),('R',1)]:
+    # Mid-stance shoulder, elbow and pad from the authored clip. A foreleg
+    # attaches to a chest that pitches forward by 63.5 degrees when it stands.
+    for name,rest,walk,rotation in [
+            ('FrontUpper',(.076,.360,.105),(.056,.336,.113),.38),
+            ('FrontLower',(.076,.210,.114),(.076,.200,.069),-.15),
+            ('FrontPaw',(.077,.044,.165),(.086,.044,.136),0)]:
+        pivot=np.array(rest)*[sgn,1,1]
+        target=np.array(walk)*[sgn,1,1]
+        reference_bones[name+side]=affine(pivot,target,rotation)
     rest=np.array([[sgn*.137,.230,-.060],[sgn*.137,.210,.070],
                    [sgn*.162,.070,-.050],[sgn*.162,.064,.027],[sgn*.162,.045,.054]])
     walk=np.array([[sgn*.118,.336,-.165],[sgn*.119,.225,-.095],
@@ -63,7 +72,10 @@ WALK_REAR = [
 verts, faces, weights, reference = [], [], [], []
 relaxation = {}
 def vertex(p, w, walking=None):
-    reference.append(body_matrix[:3,:3]@p+body_matrix[:3,3] if walking is None else walking)
+    if walking is None:
+        m=sum(weight*reference_bones[bone] for bone,weight in w.items())
+        walking=m[:3,:3]@p+m[:3,3]
+    reference.append(walking)
     verts.append(tuple(p))
     weights.append(w)
     return len(verts)-1
@@ -93,7 +105,7 @@ for y, rx, rz, z in PROFILE:
         vertex(point,{'Body':1-arm,'FrontUpper'+('L' if point[0]<0 else 'R'):arm})
 
 # Rectangles in the torso's ring grid. Their perimeter survives as the root loop.
-openings = [('Front', 1, 5, 5, 9), ('Front', -5, -1, 5, 9),
+openings = [('Front', 1, 5, 7, 9), ('Front', -5, -1, 7, 9),
             ('Rear', 5, 10, 2, 6), ('Rear', -10, -5, 2, 6),
             ('Tail', 11, 13, 3, 5)]
 def in_opening(row, col):
@@ -233,6 +245,18 @@ for face in faces:
     for a,b in zip(face,face[1:]+face[:1]):
         neighbors[a].add(b)
         neighbors[b].add(a)
+# Fair the weights with the cage. Otherwise two neighboring points in the
+# armpit can land almost together while retaining very different influences.
+front_collar={i:amount for i,amount in relaxation.items()
+              if any(b.startswith('Front') for j in neighbors[i]|{i} for b in weights[j])}
+for _ in range(6):
+    previous=weights.copy()
+    for i,amount in front_collar.items():
+        adjacent=neighbors[i]
+        bones=set(previous[i]).union(*(previous[j] for j in adjacent))
+        weights[i]={b:(1-amount)*previous[i].get(b,0)
+                    + amount*sum(previous[j].get(b,0) for j in adjacent)/len(adjacent)
+                    for b in bones}
 for vertices in (verts, reference):
     for _ in range(6):
         current=np.array(vertices)
@@ -303,8 +327,8 @@ for v in mesh.vertices:
     m=sum(value/255*reference_bones[BONES[index]] for value,(_,index) in zip(packed,influences))
     # Decimation can collapse a point off its interpolated reference. Preserve
     # exact planted soles and unmodified areas outside the hip and lower leg.
-    rear=sum(value for value,(_,i) in zip(packed,influences) if BONES[i].startswith('Rear'))/255
-    amt=min(1,rear*6)
+    leg=sum(value for value,(_,i) in zip(packed,influences) if BONES[i].startswith(('Rear','Front')))/255
+    amt=min(1,leg*6)
     pos=np.linalg.solve(m[:3,:3],walk[v.index]-m[:3,3])
     walk_bind[v.index]=p[v.index]*(1-amt)+pos*amt
     normal=np.linalg.solve(m[:3,:3],walk_normal[v.index])
