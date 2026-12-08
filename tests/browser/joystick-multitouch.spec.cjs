@@ -134,6 +134,13 @@ test('a second finger can open the map drawer and character panel while walking'
 
 test('a held map contact allows one skill tap after a walking encounter', async ({page}) => {
   const touch = await openMap(page);
+  // Start the second touch on the still and lift it after the animated art arrives.
+  let showAnimation;
+  const animation = new Promise(resolve => { showAnimation = resolve; });
+  await page.route('**/xiantu-v2868124-duel-scene.js*', async route => {
+    await animation;
+    await route.continue();
+  });
   // Place a synthetic target in reach of the normal movement/encounter handler.
   await page.evaluate(() => {
     localStorage.setItem('xiantu_battle_presentation_v2756', 'report');
@@ -144,14 +151,16 @@ test('a held map contact allows one skill tap after a walking encounter', async 
   });
   const left = await contact(page.locator('#virtualJoystick'), 1, .82);
   await touch('touchStart', left);
-  // The loaded duel canvas changes the vertical position of the skill bar.
-  await expect(page.locator('#combatPanel')).toHaveClass(/duel25-panel/);
+  await expect(page.locator('#combatArena')).toHaveClass(/duel25-still/);
   const skill = page.locator('#combatChoices .quick-skill-v286816').filter({has: page.getByText('御剑术', {exact: true})});
   await expect(skill).toBeVisible();
   const right = await contact(skill, 2);
   const cost = await page.evaluate(() => player.skills.find(s => s.name === '御剑术').mpCost);
   const before = await page.evaluate(() => player.mp);
   await touch('touchStart', left, right);
+  showAnimation();
+  await expect(page.locator('#combatArena')).toHaveClass(/duel25-active/);
+  expect(await contact(skill, 2)).toEqual(right);
   await touch('touchEnd', right);
   expect(await page.evaluate(() => player.mp)).toBe(before - cost);
   await touch('touchEnd');

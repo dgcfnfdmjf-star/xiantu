@@ -6565,12 +6565,15 @@
       const lowHealth=player.hp<getMaxHp()*.5;
       if(!lowHealth&&!firstOrdinary)return false;
       const seq=++taskBattleSeqV2868103;
-      wildContactPromptV2868114={seq,owner:player,monster,region:monster.regionId};
+      const offerPill=firstOrdinary&&player.hp<getMaxHp();
+      wildContactPromptV2868114={seq,owner:player,monster,region:monster.regionId,offerPill};
       monster.battleCooldown=8;   // same grace as after fleeing, so declining lets the player walk away
       stopNavigationV2830?.();FLAT_WORLD.keys={};FLAT_WORLD.target=null;FLAT_WORLD.moving=false;
       const title=lowHealth?'⚠️ 气血不足，先整备再迎战':'初次野外遇敌';
       const preparation=firstOrdinary?`对手气血 ${Math.ceil(enemy.hp)} / ${Math.ceil(enemy.maxHp||enemy.hp)}。你可以暂且避开，先穿戴装备、补足状态，再回来应战。`:'';
-      showStory(`<section id="taskBattlePromptV2868103" data-prompt="${seq}" data-kind="wild"><h3>${title}</h3><p>${discipleEscV2815(enemy?.name||'妖兽')}挡在路前。你的气血 ${Math.floor(player.hp)} / ${getMaxHp()}${lowHealth?'，不足一半':''}。${preparation}战败会损失身上灵石的20%，且仅保留1点气血。</p><button class="choice-btn" onclick="showTaskSuppliesV2868103()">💧 先去补给</button><button class="choice-btn" onclick="confirmWildContactV2868114(${seq})">仍要出战</button></section>`,[{text:'暂且避开',action:'return_to_map'}]);
+      if(offerPill)player.tutorial.fieldPillPrep='offered';
+      showStory(`<section id="taskBattlePromptV2868103" data-prompt="${seq}" data-kind="wild"><h3>${title}</h3><p>${discipleEscV2815(enemy?.name||'妖兽')}挡在路前。你的气血 ${Math.floor(player.hp)} / ${getMaxHp()}${lowHealth?'，不足一半':''}。${preparation}战败会损失身上灵石的20%，且仅保留1点气血。</p><button class="choice-btn" onclick="showTaskSuppliesV2868103()">💧 先去补给</button>${offerPill?fieldPillButton('accept','暂避，备一枚小还丹'):''}<button class="choice-btn" onclick="confirmWildContactV2868114(${seq})">仍要出战</button></section>`,[{text:'暂且避开',action:'return_to_map'}]);
+      if(offerPill)bindFieldPillButtons(document.getElementById('storyPanel'));
       if(firstOrdinary){read.push('first_wild_contact');autoSave();}
       document.getElementById('storyText').scrollTop=0;
       document.querySelector('#taskBattlePromptV2868103 button')?.focus();
@@ -6581,12 +6584,77 @@
       if(!p||p.seq!==seq||p.owner!==player||document.getElementById('storyPanel')?.classList.contains('hidden')||document.getElementById('taskBattlePromptV2868103')?.dataset.prompt!==String(seq)||gameState!=='exploring'||COMBAT_FINISH_V2764.settling||player.breakthrough?.isAnimating)return false;
       wildContactPromptV2868114=null;
       if(!m.alive||m.inCombat||!FLAT_WORLD.monsters.includes(m)||m.regionId!==(currentRegion||getPlayerRegion())){closeWorldOverlay();showFloatingText('妖兽已经离开。','#e5cf87');return false;}
+      if(p.offerPill&&player.tutorial.fieldPillPrep==='offered')delete player.tutorial.fieldPillPrep;
       closeWorldOverlay();
       m.inCombat=true;FLAT_WORLD.target=null;FLAT_WORLD.moving=false;
       startCombat({...m.enemy,maxHp:m.enemy.maxHp||m.enemy.hp},false,false,m);
       return true;
     }
     window.confirmWildContactV2868114=confirmWildContactV2868114;
+    function fieldPillButton(action,label){
+      return `<button type="button" class="choice-btn" data-field-pill="${action}">${label}</button>`;
+    }
+    function fieldPillJournalEntry(){
+      switch(player.tutorial?.fieldPillPrep){
+        case 'offered':return fieldPillButton('accept','备一枚小还丹');
+        case 'active':return fieldPillButton('open','继续备药');
+        case 'packed':return fieldPillButton('return',player.inventory.includes('小还丹')?'带药返回野外':'结束备药，返回野外');
+        default:return '';
+      }
+    }
+    function saveFieldPillStep(step){
+      const tutorial=player.tutorial,previous=tutorial.fieldPillPrep;
+      if(step)tutorial.fieldPillPrep=step;else delete tutorial.fieldPillPrep;
+      if(saveGame())return true;
+      tutorial.fieldPillPrep=previous;
+      showFloatingText('备药进度未能保存，可稍后重试。','#ff8a80');
+      return false;
+    }
+    function showFieldPillPlan(){
+      if(player.tutorial?.fieldPillPrep!=='active'||gameState!=='exploring'||!forgeAllowedV2825()||COMBAT_FINISH_V2764.settling)return;
+      const recipe=RECIPES['小还丹'],cost=alchemyFireCostV2868112(recipe.materials['灵草'],'steady');
+      const have=player.materials['灵草']||0,need=Math.max(0,cost-have);
+      const rate=Math.floor(alchemyFireRateV2868112(recipe,'steady',player.alchemyLevel)*100);
+      const progress=explorationProgressV2829(),map=explorationV2828(),here=FLAT_WORLD.player;
+      const distance=p=>Math.hypot(p.x-here.x,p.y-here.y);
+      const herb=progress.found.filter(p=>p.exploreTypeV2828===0&&!map.claimed[p.id]).sort((a,b)=>distance(a)-distance(b))[0];
+      const undiscovered=progress.points.some(p=>p.exploreTypeV2828===0&&!map.claimed[p.id]);
+      const shop=FLAT_WORLD.pois.find(p=>p.action==='shop'&&scrollPoiAccessV2837(p).allowed);
+      const stock=GENERAL_SHOP_V2801.find(item=>item.name==='灵草');
+      const herbTip=herb?'靠近已发现的野生灵草，点交互采下。':undiscovered?'沿地图走进未探索处，发现野生灵草后靠近采下。':'本地草点已采尽。南域沿路行走仍有机会采到灵草。';
+      const shopTip=shop&&stock?`青云杂货铺的「常用灵材」售灵草，每株 ${stock.cost} 灵石。你有 ${player.gold} 灵石。`:'南域青云杂货铺也出售灵草。';
+      const gather=herb?fieldPillButton('herb','前往已发现的野生灵草'):fieldPillButton('search','回到野外找灵草');
+      const market=shop?fieldPillButton('shop','前往青云杂货铺'):'';
+      const guidance=need?`${gather}<p>${herbTip}</p>${market}<p>${shopTip}</p>`:
+        `${fieldPillButton('workshop','打开百艺工坊')}<p>选「前往炼丹」，在小还丹丹方下点 ×1 开炉。</p><details><summary>再采些灵草</summary>${gather}<p>${herbTip}</p>${market}<p>${shopTip}</p></details>`;
+      showStory(`<section class="main-overview-v2822"><h3>备一枚小还丹 · ${need?'还差 '+need+' 株灵草':'灵草已备齐'}</h3>${guidance}<p>现有灵草 ${have} 株。稳火每炉需 ${cost} 株，成功率 ${rate}%，失败也会耗材。小还丹可${recipe.desc}。</p><p>离开后可从探索手册继续。</p>${fieldPillButton('pause','暂放备药')}</section>`,[{text:'返回地图',action:'return_to_map'}]);
+      document.getElementById('storyText').scrollTop=0;
+      bindFieldPillButtons(document.getElementById('storyPanel'),{herb,shop});
+    }
+    function bindFieldPillButtons(panel,targets={}){
+      const owner=player,step=player.tutorial?.fieldPillPrep,region=currentRegion;
+      if(!step||!panel)return;
+      for(const button of panel.querySelectorAll('[data-field-pill]'))button.onclick=()=>{
+        if(owner!==player||region!==currentRegion||step!==player.tutorial?.fieldPillPrep||!button.isConnected||
+           panel.classList.contains('hidden')||!forgeAllowedV2825()||COMBAT_FINISH_V2764.settling||
+           gameState!==(panel.id==='alchemyPanel'?'alchemy':'exploring'))return;
+        const action=button.dataset.fieldPill;
+        if(action==='accept'&&step==='offered'){
+          if(saveFieldPillStep('active'))showFieldPillPlan();
+        }else if(action==='return'&&step==='packed'){
+          if(saveFieldPillStep(null)){closeWorldOverlay();window.leaveInteriorV286886?.();}
+        }else if(step==='active'){
+          if(action==='open'){if(gameState==='alchemy')closeWorldOverlay();showFieldPillPlan();}
+          if(action==='search'){closeWorldOverlay();window.leaveInteriorV286886?.();}
+          if(action==='pause'&&saveFieldPillStep('offered'))closeWorldOverlay();
+          if(action==='workshop')window.showMaterialWorkshop('all');
+          if((action==='herb'||action==='shop')&&FLAT_WORLD.pois.includes(targets[action])){
+            const poi=targets[action];
+            if(startNavigationV2830(poi.id)&&action==='herb')fieldHerbTarget={owner:player,region:currentRegion,poi};
+          }
+        }
+      };
+    }
     function showTaskSuppliesV2868103(){
       if(!taskInteractionAllowedV2822()||gameState!=='exploring')return;
       taskBattlePromptV2868103=null;closeTaskPanel();
@@ -7461,8 +7529,11 @@
       if(!currentEnemy || !skill.guardRatio)return;
       const old=guardsV2785.get(currentEnemy);
       const ratio=Math.max(old?.owner===player?old.ratio:0,skill.guardRatio);
+      const retain=old?.owner===player&&old.ratio>skill.guardRatio;
+      const monster=typeof monsterStateV2844==='function'?monsterStateV2844():null;
+      if(!retain&&(monster?.wolfIntent==='stalking'||monster?.wolfIntent==='ready'))monster.wolfGuardName=skill.name;
       guardsV2785.set(currentEnemy,{owner:player,ratio});
-      notifySwordVfxV286887('guard',{name:skill.name,retain:old?.owner===player&&old.ratio>skill.guardRatio});
+      notifySwordVfxV286887('guard',{name:skill.name,retain});
       addCombatLog(`护体生效：本场下一次命中伤害降低${Math.round(ratio*100)}%（同类取最高，不叠加）。`,'heal');
     }
     function consumeGuardV2785(damage) {
@@ -8181,8 +8252,14 @@
         applyPressureToPlayer(enemyAttackResult);
         if(currentEnemy._pressureTurns>0)currentEnemy._pressureTurns--;
         
+        const pouncing=decision?.pounce?monsterStateV2844():null;
         // 法宝效果 - 闪避
         if (applyArtifactEffects('defense')) {
+          if(pouncing){
+            pouncing.wolfPounce='missed';
+            pouncing.wolfResult='野狼扑空，本次未受伤';
+            addCombatLog(pouncing.wolfResult+'。','heal');
+          }
           isPlayerTurn = true;
           applyMpRegen();
           updateCombatChoices();
@@ -8200,16 +8277,23 @@
         enemyDamage=reduceSetDamageV2789(enemyDamage);
         enemyDamage=defendTacticsV286821(enemyDamage);
         enemyDamage=Math.floor(enemyDamage*(1-Math.min(.2,miniBoonV286840('reduce'))));
+        const beforeGuard=enemyDamage;
         enemyDamage=consumeGuardV2785(enemyDamage);
+        const guarded=beforeGuard-enemyDamage;
         if(typeof companionGuardV2849==='function')enemyDamage=companionGuardV2849(enemyDamage);
         enemyDamage=absorbElementGuardV286818(enemyDamage);
         if(typeof abyssIncomingV2882==='function')enemyDamage=abyssIncomingV2882(currentEnemy,enemyDamage);
+        const hpBeforeHit=player.hp;
         player.hp = Math.max(0, player.hp - enemyDamage);
-        showDamageNumber(enemyDamage, 'player', false, isCrit, !!enemySkill, false, enemySkill?.name||currentEnemy.name+'·攻击');
+        if(pouncing)pouncing.wolfPounce=guarded>0&&pouncing.wolfGuardName==='御剑回锋'?'parried':'struck';
+        showDamageNumber(enemyDamage, 'player', false, isCrit, !!enemySkill, false, pouncing?'野狼扑击':enemySkill?.name||currentEnemy.name+'·攻击');
         playHitEffect('player');
         
         const critText = isCrit ? '【暴击】' : '';
-        addCombatLog(`${critText}${currentEnemy.name}对你造成 ${enemyDamage} 点伤害！`, 'damage');
+        if(pouncing){
+          pouncing.wolfResult=`野狼扑击 · ${guarded>0?`${pouncing.wolfGuardName||'护体'}挡下 ${guarded} 点，`:''}气血减少 ${hpBeforeHit-player.hp} 点`;
+          addCombatLog(critText+escapeGameText(pouncing.wolfResult)+'。','damage');
+        }else addCombatLog(`${critText}${currentEnemy.name}对你造成 ${enemyDamage} 点伤害！`, 'damage');
 
         // 雷神附体反伤：敌方实际命中后触发，最低不会把敌方气血扣成负数。
         if ((player._thunderArmorTurns||0)>0 && (player._thunderReflectRatio||0)>0 && enemyDamage>0 && currentEnemy.hp>0) {
@@ -9331,8 +9415,11 @@
     function updateAlchemyPanel() {
       // 更新炼丹等级显示
       const successBonus = Math.floor((player.alchemyLevel - 1) * 3);
+      const prep=player.tutorial?.fieldPillPrep;
       document.getElementById('alchemyLevel').innerHTML = 
-        `🔥 炼丹等级: <b>${player.alchemyLevel}</b> | 成功率加成: <b>+${successBonus}%</b> | 炼制次数: <b>${player.alchemyCount}</b>`;
+        `🔥 炼丹等级: <b>${player.alchemyLevel}</b> | 成功率加成: <b>+${successBonus}%</b> | 炼制次数: <b>${player.alchemyCount}</b>`+
+        (prep==='packed'?`<p>小还丹已炼成。${fieldPillJournalEntry()}</p>`:prep==='active'?fieldPillButton('open','查看备药去向'):'');
+      bindFieldPillButtons(document.getElementById('alchemyPanel'));
       
       // 更新材料库存
       const matInv = document.getElementById('materialInventory');
@@ -9348,7 +9435,9 @@
       // 更新丹方列表
       const recipeList = document.getElementById('recipeList');
       const fire=alchemyFireV2868112;
-      recipeList.innerHTML = `<div class="alchemy-fire-v2868112" role="group" aria-label="火候" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(ALCHEMY_FIRE_V2868112).map(([id,f])=>`<button type="button" class="craft-btn" style="min-height:40px" aria-pressed="${id===fire}" onclick="setAlchemyFireV2868112('${id}')">${f.label}</button>`).join('')}</div><p class="recipe-materials" style="margin:0 0 10px">火候 · ${ALCHEMY_FIRE_V2868112[fire].label}：${ALCHEMY_FIRE_V2868112[fire].hint}</p>`+Object.entries(RECIPES).map(([name, recipe]) => {
+      const recipes=Object.entries(RECIPES);
+      if(prep==='active')recipes.sort(([a],[b])=>Number(b==='小还丹')-Number(a==='小还丹'));
+      recipeList.innerHTML = `<div class="alchemy-fire-v2868112" role="group" aria-label="火候" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(ALCHEMY_FIRE_V2868112).map(([id,f])=>`<button type="button" class="craft-btn" style="min-height:40px" aria-pressed="${id===fire}" onclick="setAlchemyFireV2868112('${id}')">${f.label}</button>`).join('')}</div><p class="recipe-materials" style="margin:0 0 10px">火候 · ${ALCHEMY_FIRE_V2868112[fire].label}：${ALCHEMY_FIRE_V2868112[fire].hint}</p>`+recipes.map(([name, recipe]) => {
         const successRate = alchemyFireRateV2868112(recipe,fire,player.alchemyLevel);
         
         const materialText = Object.entries(recipe.materials)
@@ -9406,6 +9495,7 @@
           updateAchievementProgress('alchemy');
         }
       }
+      if(success&&recipeName==='小还丹'&&player.tutorial?.fieldPillPrep==='active')player.tutorial.fieldPillPrep='packed';
       const panel=document.getElementById('alchemyPanel');
       if(gameState!=='alchemy'||!panel||panel.classList.contains('hidden'))showFloatingText?.(`🔥 投入 ${attempted} 炉 · ${plan.recipe.result} ×${pills} · 失败 ${attempted-success} 炉${player.alchemyLevel>initialLevel?' · 炼丹升至 Lv.'+player.alchemyLevel:''}`,success?'#69f0ae':'#ff8a80');
       if(success)playSound(player.alchemyLevel>initialLevel?'levelup':'item');
@@ -14061,8 +14151,16 @@ function villageEnhanceV286897(){
         const risk=enemyRiskV286817(monster.enemy);
         const title=String(monster.enemy?.name||'敌人').slice(0,12)+' · '+risk.label+(weaknessV286821(monster.enemy)?' · '+SKILL_ELEMENT_META_V212[weaknessV286821(monster.enemy)].short+'弱点':'')+(monster.battleCooldown>0?' · 警戒':'');
         ctx.font='700 11px Microsoft YaHei';const tw=ctx.measureText(title).width;
-        ctx.fillStyle='rgba(247,235,207,.96)';ctx.fillRect(-tw/2-6,27,tw+12,19);
-        ctx.fillStyle=risk.color;ctx.fillText(title,0,37);
+        const herb=fieldHerbFocus(),scale=herb&&typeof scene25dOnV2888==='function'&&scene25dOnV2888()?s25DepthScaleV2888(monster.y):1;
+        if(herb&&!monster.enemy?._isElite&&fieldHerbLabelOverlap(herb,monster.x-(tw/2+6)*scale,monster.y+27*scale,(tw+12)*scale,19*scale)){
+          // The enemy remains visible and can still initiate combat. Keep a small alert on its outside shoulder.
+          const x=monster.x<herb.x?-20:20;
+          ctx.fillStyle='#592d27';ctx.strokeStyle='#efcd95';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,24,8,0,Math.PI*2);ctx.fill();ctx.stroke();
+          ctx.fillStyle='#fff1cd';ctx.fillText('!',x,25);
+        }else{
+          ctx.fillStyle='rgba(247,235,207,.96)';ctx.fillRect(-tw/2-6,27,tw+12,19);
+          ctx.fillStyle=risk.color;ctx.fillText(title,0,37);
+        }
       }else if(monster.battleCooldown>0){ctx.font='700 10px Microsoft YaHei';ctx.fillStyle='#702f29';ctx.fillText('警戒',0,32);}
 
       ctx.restore();
@@ -14334,6 +14432,7 @@ function villageEnhanceV286897(){
     function closeWorldOverlay() {
       // Only combat settlement may release the opponent and the pre-battle checkpoint.
       if(gameState==='combat'||gameState==='combat-ending')return;
+      if(gameState==='alchemy'&&player.tutorial?.fieldPillPrep==='packed')saveFieldPillStep(null);
       alchemyStageStopV2868110();
       if(typeof mapFxCancelV2868104==='function')mapFxCancelV2868104();
       taskBattlePromptV2868103=null;
@@ -14622,12 +14721,18 @@ function villageEnhanceV286897(){
 
       let near=null, nd=1e9;
       for(const p of FLAT_WORLD.pois){ const d=Math.hypot(FLAT_WORLD.player.x-p.x,FLAT_WORLD.player.y-p.y); if(d<p.r+62 && d<nd){near=p;nd=d;} }
+      const herb=fieldHerbFocus();
+      if(herb&&near?.action==='explore_v2828'&&near!==herb&&Math.hypot(herb.x-FLAT_WORLD.player.x,herb.y-FLAT_WORLD.player.y)<herb.r+62)near=herb;
       FLAT_WORLD.nearby=near;
-      const nearId=near?.id||'';
+      const gathering=!!herb&&near===herb,harvested=near?.exploreTypeV2828===0&&player.explorationV2828?.maps?.[currentRegion]?.claimed?.[near.id];
+      const nearId=gathering?'collect:'+herb.id:harvested?'claimed:'+near.id:near?.id||'';
       if(nearId!==FLAT_WORLD._lastNearbyId){
         FLAT_WORLD._lastNearbyId=nearId;
         const hint=document.getElementById('worldInteract'),txt=document.getElementById('worldInteractText');
-        if(near){if(txt){const verb=near.id==='travel_gate'?'选择':(String(near.action||'').startsWith('npc_')?'交谈':'进入');txt.innerHTML=`${verb} <b>${near.name}</b> · ${near.desc}`;}hint?.classList.add('show')}else hint?.classList.remove('show');
+        const action=document.getElementById('touchAction');
+        if(action&&gathering){action.innerHTML='采集<small style="display:block;font-size:11px">野生灵草</small>';action.setAttribute('aria-label','采集野生灵草');}
+        else if(action?.getAttribute('aria-label')==='采集野生灵草'){action.textContent='交互';action.removeAttribute('aria-label');}
+        if(near){if(txt){const verb=near.id==='travel_gate'?'选择':(String(near.action||'').startsWith('npc_')?'交谈':'进入');txt.innerHTML=gathering?'采集<b>野生灵草</b>':harvested?'野生灵草 · 已采过':`${verb} <b>${near.name}</b> · ${near.desc}`;}hint?.classList.add('show')}else hint?.classList.remove('show');
       }
     }
 
@@ -14740,7 +14845,7 @@ function villageEnhanceV286897(){
         if(!visiblePoi(it))continue;
         if(it._warUnitV2840)drawWarUnitV2840(ctx,it);else if(it.action==='war_map_v2840')drawWarPostV2840(ctx,it);else if(it.t==='tree')drawDepthTreeV2770(ctx,it);else if(it.enemy)drawWorldMonster(ctx,it);else{
           const fade=worldDepthV2770(it)>p.y+17&&Math.abs(it.x-p.x)<82&&it.y-p.y<165;
-          ctx.save();if(fade&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))ctx.globalAlpha=.38;drawWorldPoi(ctx,it);if(typeof mapAliveBuildingV2893==='function'&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))mapAliveBuildingV2893(ctx,it);ctx.restore();
+          ctx.save();if(fade&&it!==fieldHerbFocus()&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))ctx.globalAlpha=.38;drawWorldPoi(ctx,it);if(typeof mapAliveBuildingV2893==='function'&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))mapAliveBuildingV2893(ctx,it);ctx.restore();
         }
       }
       if(!playerDrawn)drawWorldPlayer(ctx,p);
@@ -14894,7 +14999,9 @@ function villageEnhanceV286897(){
       let html=`<section class="main-overview-v2822"><h3><span class="xt-inline-glyph-v2868122">${exploreIconV2868122(p)}</span> ${esc(p.name)}</h3><p>${['沿着叶脉的微光，你找到一丛成熟灵草。采下后，这处灵根需要漫长岁月休养。','旧行囊半埋在荒草中，里面留有无主灵石。','风霜磨损了碑文，尚能辨认出一段修行心得。你可以原地参悟，或整理拓本换取灵石。'][p.exploreTypeV2828]}</p><p>本地图探索点仅领取一次，切图和重载不会刷新。不会自动推进游戏日期。</p>`;
       if(done)html+='<p>✓ 此处已探索，奖励已领取。</p>';
       else for(const choice of p.exploreTypeV2828===2?['study','copy']:['take'])html+=`<button class="choice-btn" onclick="claimExplorationV2828('${id}','${choice}')">${choice==='study'?'参悟碑文':choice==='copy'?'整理拓本':'领取资源'} · ${text(explorationRewardV2828(p,choice))}</button>`;
+      if(done&&p.exploreTypeV2828===0&&player.tutorial?.fieldPillPrep==='active')html+=fieldPillJournalEntry();
       html+='</section>';showStory(html,[{text:'返回地图',action:'return_to_map'}]);
+      bindFieldPillButtons(document.getElementById('storyPanel'));
     }
     function claimExplorationV2828(id,choice){
       if(!forgeAllowedV2825())return;const p=FLAT_WORLD.pois.find(p=>p.id===id&&p.action==='explore_v2828');if(!p||p.region!==(currentRegion||'south')||Math.hypot(p.x-FLAT_WORLD.player.x,p.y-FLAT_WORLD.player.y)>p.r+70)return;
@@ -14906,6 +15013,17 @@ function villageEnhanceV286897(){
     }
 
     let autoNavigationV2830=null;
+    let fieldHerbTarget=null;
+    // Only an explicit route from the pill plan selects a plant. Map marks may outlive a route.
+    function fieldHerbFocus(){
+      if(!fieldHerbTarget)return null;
+      const {owner,region,poi}=fieldHerbTarget;
+      if(owner===player&&region===currentRegion&&player.tutorial?.fieldPillPrep==='active'&&
+         FLAT_WORLD.pois.includes(poi)&&!player.explorationV2828?.maps?.[region]?.claimed?.[poi.id]&&
+         (autoNavigationV2830?.goal===poi.id||Math.hypot(poi.x-FLAT_WORLD.player.x,poi.y-FLAT_WORLD.player.y)<poi.r+62))return poi;
+      fieldHerbTarget=null;
+      return null;
+    }
     // Read only the route the movement controller is currently following. A target is
     // its next waypoint, not the building centre; drawing must not invent a shortcut.
     function worldRouteDisplayV2881(){
@@ -14995,7 +15113,8 @@ function villageEnhanceV286897(){
       };
       return search(40)||search(20);
     }
-    function stopNavigationV2830(message=''){
+    function stopNavigationV2830(message='',arrived=false){
+      if(!arrived)fieldHerbTarget=null;
       if(autoNavigationV2830&&FLAT_WORLD.target===autoNavigationV2830.target){FLAT_WORLD.target=null;FLAT_WORLD.tapTargetFx=null;}
       autoNavigationV2830=null;if(message)showFloatingText?.(message,'#ffd76a');
     }
@@ -15110,7 +15229,7 @@ function villageEnhanceV286897(){
       if(FLAT_WORLD.target!==nav.target&&!(FLAT_WORLD.target===null&&near))return stopNavigationV2830();
       const moved=Math.hypot(p.x-nav.lastX,p.y-nav.lastY);nav.stuck=moved<.1?nav.stuck+Math.min(dt,.1):0;nav.lastX=p.x;nav.lastY=p.y;
       if(nav.stuck>2)return stopNavigationV2830('路径受阻，已停止；可手动移动后重试。');
-      if(near){nav.index++;if(nav.index>=nav.route.length){if(nav.poi)return enterTappedPoiV2904(nav);return stopNavigationV2830(nav.silent?'':'已到目标附近，请点击交互。');}nav.target=nav.route[nav.index];FLAT_WORLD.target=nav.target;FLAT_WORLD.tapTargetFx={...nav.target,startedAt:performance.now()};}
+      if(near){nav.index++;if(nav.index>=nav.route.length){if(nav.poi)return enterTappedPoiV2904(nav);return stopNavigationV2830(nav.silent?'':'已到目标附近，请点击交互。',true);}nav.target=nav.route[nav.index];FLAT_WORLD.target=nav.target;FLAT_WORLD.tapTargetFx={...nav.target,startedAt:performance.now()};}
     }
 
     function explorationProgressV2829(){
@@ -15224,8 +15343,9 @@ function villageEnhanceV286897(){
       const pending=progress.found.filter(p=>!map.claimed[p.id]).sort((a,b)=>distance(a)-distance(b));
       const services=FLAT_WORLD.pois.filter(p=>p.action==='rest'||p.buildingId==='spirit_spring'||p.id==='travel_gate'||p.action==='shop').sort((a,b)=>distance(a)-distance(b));
       const row=p=>`<article class="task-card"><strong><span class="xt-inline-glyph-v2868122">${exploreIconV2868122(p)}</span> ${esc(p.name)}</strong><p>${esc(explorationDirectionV2829(p))}</p><button class="choice-btn" onclick="markExplorationV2829('${p.id}')">${marked?.id===p.id?'已标记 · 更新指引':'标记方向'}</button><button class="choice-btn" onclick="startNavigationV2830('${p.id}')">自动前往</button>${p.action==='explore_v2828'&&distance(p)<p.r+62?`<button class="choice-btn" onclick="showExplorationV2828('${p.id}')">查看探索点</button>`:''}</article>`;
-      showStory(`<section class="main-overview-v2822"><h3>🧭 ${esc(getRegionInfo(currentRegion||'south').name)} · 探索手册</h3><p>地面探索 ${progress.percent}% · 地点发现 ${progress.found.length}/${progress.points.length} · 已领取 ${progress.claimed.length}/${progress.points.length}</p><progress value="${progress.percent}" max="100" aria-label="地图探索进度"></progress><p>可选择方向标记或自动前往。自动寻路绕开静态障碍，到附近停下；摇杆、键盘或点地图可接管，遭遇战会停止。未发现探索点不显示坐标。</p>${marked?`<p>当前标记：${esc(marked.name)} · ${esc(explorationDirectionV2829(marked))}</p><button class="choice-btn" onclick="markExplorationV2829(null)">清除标记</button>`:''}${autoNavigationV2830?`<button class="choice-btn" onclick="stopNavigationV2830();showExplorationJournalV2829()">停止自动寻路</button>`:""}${surveyCardV2868124()}${typeof roamingNoticeV286818==='function'?roamingNoticeV286818():''}<button class="choice-btn" onclick="showEliteBoardV2883()">四域凶煞 · 悬赏榜</button><h4>已发现 · 待领取</h4>${pending.length?pending.map(row).join(''):'<p>暂无待领取地点，继续探索周围区域吧。</p>'}<details><summary>补给与返回入口</summary>${services.map(row).join('')}</details><p>每处探索资源仅领取一次。切换地图后，仅显示当前地图的标记。</p></section>`,[{text:'返回地图',action:'return_to_map'}]);
+      showStory(`<section class="main-overview-v2822"><h3>🧭 ${esc(getRegionInfo(currentRegion||'south').name)} · 探索手册</h3><p>地面探索 ${progress.percent}% · 地点发现 ${progress.found.length}/${progress.points.length} · 已领取 ${progress.claimed.length}/${progress.points.length}</p><progress value="${progress.percent}" max="100" aria-label="地图探索进度"></progress><p>可选择方向标记或自动前往。自动寻路绕开静态障碍，到附近停下；摇杆、键盘或点地图可接管，遭遇战会停止。未发现探索点不显示坐标。</p>${marked?`<p>当前标记：${esc(marked.name)} · ${esc(explorationDirectionV2829(marked))}</p><button class="choice-btn" onclick="markExplorationV2829(null)">清除标记</button>`:''}${autoNavigationV2830?`<button class="choice-btn" onclick="stopNavigationV2830();showExplorationJournalV2829()">停止自动寻路</button>`:""}${fieldPillJournalEntry()}${surveyCardV2868124()}${typeof roamingNoticeV286818==='function'?roamingNoticeV286818():''}<button class="choice-btn" onclick="showEliteBoardV2883()">四域凶煞 · 悬赏榜</button><h4>已发现 · 待领取</h4>${pending.length?pending.map(row).join(''):'<p>暂无待领取地点，继续探索周围区域吧。</p>'}<details><summary>补给与返回入口</summary>${services.map(row).join('')}</details><p>每处探索资源仅领取一次。切换地图后，仅显示当前地图的标记。</p></section>`,[{text:'返回地图',action:'return_to_map'}]);
       bindSurveyV2868124();
+      bindFieldPillButtons(document.getElementById('storyPanel'));
     }
 
     const SCROLL_ART_V2831={started:false,landscape:null,palace:null};
@@ -16034,13 +16154,49 @@ function villageEnhanceV286897(){
       const c=document.createElement('canvas');c.width=56;c.height=100;const ctx=c.getContext('2d'),rgb=['105,240,174','255,215,106','142,212,255'][type],g=ctx.createLinearGradient(0,100,0,0);
       g.addColorStop(0,`rgba(${rgb},.42)`);g.addColorStop(.6,`rgba(${rgb},.16)`);g.addColorStop(1,`rgba(${rgb},0)`);ctx.fillStyle=g;ctx.fillRect(6,0,44,100);EXPLORATION_BEACONS_V286889.set(type,c);return c;
     }
+    function drawFieldHerb(ctx,selected,claimed){
+      ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+      ctx.fillStyle='rgba(21,36,26,.45)';ctx.beginPath();ctx.ellipse(0,12,selected?24:17,6,0,0,Math.PI*2);ctx.fill();
+      if(claimed){
+        ctx.strokeStyle='#3f4c39';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-5,10);ctx.lineTo(-9,1);ctx.moveTo(0,11);ctx.lineTo(2,-1);ctx.moveTo(3,11);ctx.lineTo(10,4);ctx.stroke();
+        ctx.strokeStyle='#a39b77';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-10,1);ctx.lineTo(-8,0);ctx.moveTo(1,-1);ctx.lineTo(3,-1);ctx.stroke();
+        ctx.restore();return;
+      }
+      if(selected){
+        ctx.fillStyle='rgba(33,72,55,.36)';ctx.strokeStyle='#9ad5ae';ctx.lineWidth=2;
+        ctx.beginPath();ctx.ellipse(0,12,29,10,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.strokeStyle='#f4dca0';ctx.beginPath();ctx.ellipse(0,12,29,10,0,.12*Math.PI,.92*Math.PI);ctx.stroke();
+      }
+      ctx.strokeStyle='#314e38';ctx.lineWidth=2.8;ctx.beginPath();ctx.moveTo(0,11);ctx.quadraticCurveTo(-8,-7,0,-25);ctx.quadraticCurveTo(5,-34,6,-39);ctx.stroke();
+      // Alternating blades grow from different joints of the curved stem. Only the two youngest tips catch the light.
+      const leaf=(bx,by,upperX,upperY,x,y,lowerX,lowerY,color,lit=false)=>{
+        ctx.beginPath();ctx.moveTo(bx,by);ctx.quadraticCurveTo(upperX,upperY,x,y);ctx.quadraticCurveTo(lowerX,lowerY,bx,by);
+        ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#354c3c';ctx.lineWidth=1.2;ctx.stroke();
+        const veinX=(upperX+lowerX)/2,veinY=(upperY+lowerY)/2;
+        ctx.beginPath();ctx.moveTo(bx,by);ctx.quadraticCurveTo(veinX,veinY,x*.86+bx*.14,y*.86+by*.14);ctx.strokeStyle='#a9bc8a';ctx.lineWidth=.8;ctx.stroke();
+        if(selected&&lit){ctx.beginPath();ctx.moveTo(x*.80+veinX*.20,y*.80+veinY*.20);ctx.lineTo(x,y);ctx.strokeStyle='#fff0bb';ctx.lineWidth=2.3;ctx.stroke();}
+      };
+      leaf(-2,5,-15,-10,-24,1,-13,1,'#718d69');
+      leaf(-3,0,6,-15,24,-8,9,-6,'#82a378');
+      leaf(-3,-9,-11,-27,-24,-23,-14,-13,'#759775');
+      leaf(-1,-20,8,-37,22,-32,11,-21,'#86a97c',true);
+      leaf(2,-29,1,-41,12,-45,11,-34,'#a1b17e',true);
+      if(!selected&&typeof Path2D==='function'){
+        ctx.fillStyle='#344b38';ctx.beginPath();ctx.arc(-16,9,9,0,Math.PI*2);ctx.fill();
+        drawXtGlyphV2868122(ctx,'herb',-16,9,18,'#f0dca0',2.7);
+      }
+      ctx.restore();
+    }
     function drawExplorationPresenceV286889(ctx,o){
-      const done=!!explorationV2828().claimed[o.id],quality=mapAliveQualityV2893(),active=!done&&exploredPointV2828(o.x,o.y)&&quality!=='off';
+      const done=!!explorationV2828().claimed[o.id],selected=o===fieldHerbFocus(),quality=mapAliveQualityV2893(),active=!done&&!selected&&exploredPointV2828(o.x,o.y)&&quality!=='off';
       ctx.save();const baseAlpha=ctx.globalAlpha;
       if(active){
         const animate=quality==='high'&&!PERF_CONFIG.lowEnd&&!mapAliveCalmV2893(),pulse=animate?(Math.sin(performance.now()*.002+o.x)+1)/2:0;
         if(quality==='high'&&!PERF_CONFIG.lowEnd){ctx.globalAlpha*=.8+pulse*.2;ctx.drawImage(explorationBeaconV286889(o.exploreTypeV2828),-28,-80,56,100);}
         ctx.strokeStyle=['#69bf98','#c8a34e','#72aabf'][o.exploreTypeV2828]||'#72aabf';ctx.lineWidth=1.8;ctx.beginPath();ctx.ellipse(0,15,28+pulse*3,10+pulse,0,0,Math.PI*2);ctx.stroke();
+      }
+      if(o.exploreTypeV2828===0){
+        ctx.globalAlpha=baseAlpha;drawFieldHerb(ctx,selected,done);ctx.restore();return;
       }
       ctx.scale(1.38,1.38);ctx.fillStyle=done?'#7c8980':'#d4bd7e';ctx.beginPath();ctx.ellipse(0,13,20,7,0,0,Math.PI*2);ctx.fill();
       // V28.68.122 (A8): jade-ink medallion with a gold line glyph instead of an emoji; static, so effects-off and reduced motion need no branch.
@@ -16070,7 +16226,8 @@ function villageEnhanceV286897(){
       ctx.save();ctx.translate(o.x,o.y);
       const near=FLAT_WORLD.nearby?.id===o.id;
       const kind=getPoiVisualKind(o);
-      if(near&&!joinedArchitectureReadyV286896(o)&&!sectScenePoiV286896(o)&&!wildSceneRoomV286898(o)){ctx.fillStyle='rgba(239,201,108,.12)';ctx.beginPath();ctx.arc(0,2,o.r+16,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(239,201,108,.78)';ctx.setLineDash([8,8]);ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([])}
+      const harvested=o.exploreTypeV2828===0&&player.explorationV2828?.maps?.[currentRegion]?.claimed?.[o.id];
+      if(near&&o!==fieldHerbFocus()&&!harvested&&!joinedArchitectureReadyV286896(o)&&!sectScenePoiV286896(o)&&!wildSceneRoomV286898(o)){ctx.fillStyle='rgba(239,201,108,.12)';ctx.beginPath();ctx.arc(0,2,o.r+16,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(239,201,108,.78)';ctx.setLineDash([8,8]);ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([])}
       ctx.save();
       if(typeof landmarkPoiApplyV2893==='function')landmarkPoiApplyV2893(ctx,o);
       if(sectScenePoiV286896(o)||wildSceneRoomV286898(o)){

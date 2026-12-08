@@ -53,7 +53,11 @@ console.log('PASS one-time encounters, reload, insufficient payment, stale UI/re
 fresh();a.equal(f.run('XiantuDuel25D.petKey({type:"灵狐",name:"灵纹野兔"})'),'rabbit');a.equal(f.run('XiantuDuel25D.petKey({type:"雷鹰",name:"魔渊蝙蝠"})'),'bat');a.equal(f.run('XiantuDuel25D.petKey({type:"灵狐",name:"小白",speciesV286818:"灵纹野兔"})'),'rabbit');a.equal(f.run('XiantuDuel25D.petKey({type:"仙鹤",name:"云归"})'),'crane');
 f.warmDuel(); // Warm the action atlas for this existing presentation test.
 const art=images.find(i=>(i.src||'').includes('duel-ink-poses'));art.naturalWidth=1536;art.naturalHeight=1024;art.onload();
-let frame;f.c.requestAnimationFrame=cb=>(frame=cb,1);f.c.cancelAnimationFrame=()=>{};f.c.performance.now=()=>1000;
+// Loading a shared atlas can wake both the encounter and the pet preview on the same frame.
+const frameQueue=new Map();let nextFrame=0;
+f.c.requestAnimationFrame=cb=>{frameQueue.set(++nextFrame,cb);return nextFrame;};
+f.c.cancelAnimationFrame=id=>frameQueue.delete(id);f.c.performance.now=()=>1000;
+function frame(now){for(const [id,cb] of [...frameQueue])if(frameQueue.delete(id))cb(now);}
 f.run('var petView={playerHp:100,playerMax:100,enemyHp:100,enemyMax:100,pet:{name:"碧水灵龟",type:"玄龟"}};var petScene=XiantuDuel25D.create(document.body,()=>petView)');
 frame(1100);for(const im of images.filter(i=>/duel-(beasts|wings|fighters|bosses)-/.test(i.src||''))){im.naturalWidth=1024;im.naturalHeight=1536;im.onload();}
 const painted=[],ctx=f.run('petScene.canvas.getContext("2d")');ctx.drawImage=im=>painted.push(im.src);const snapshot=f.run('JSON.stringify(petView)');frame(1200);a(painted.some(src=>src?.includes('duel-wings')));

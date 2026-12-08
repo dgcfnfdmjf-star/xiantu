@@ -13,7 +13,10 @@ function initMonsterAiV2844() {
   cancelMonsterJevV2844('changed');
   if(currentEnemy)MONSTER_JEV_V2844.states.delete(currentEnemy);
   if(!monsterEligibleV2844())return;
-  MONSTER_JEV_V2844.states.set(currentEnemy,{owner:player,token:COMBAT_FINISH_V2764.token,round:0,mp:100,heals:0,cooldowns:{},guard:false,locked:false,requests:0,lastRequestRound:-3,failed:false,status:'本地策略 · 等待出招'});
+  const state={owner:player,token:COMBAT_FINISH_V2764.token,round:0,mp:100,heals:0,cooldowns:{},guard:false,locked:false,requests:0,lastRequestRound:-3,failed:false,status:'本地策略 · 等待出招'};
+  if(currentMonsterRef?.regionId==='south' && currentEnemy.name==='野狼' && !currentEnemy._isElite &&
+     !currentEnemy._taskId && !currentEnemy._miniRunV2778 && canFleeV286818())state.wolfIntent='stalking';
+  MONSTER_JEV_V2844.states.set(currentEnemy,state);
 }
 function monsterStateV2844() {
   const s=currentEnemy && MONSTER_JEV_V2844.states.get(currentEnemy);
@@ -124,8 +127,12 @@ function commitMonsterActionV2844(decision) {
   let choice=decision.choice;
   if(!s||!monsterAvailableV2844(s).includes(choice))choice='attack';
   const action=MONSTER_ACTIONS_V2844[choice];
-  if(s){s.mp=Math.max(0,s.mp-action.cost);s.cooldowns[choice]=s.round+action.cooldown;s.status=(decision.source==='jev'?'天机推演':'本地策略')+' · '+action.label+(decision.note?' · '+decision.note:'');}
-  addCombatLog(`${decision.source==='jev'?'☯ 天机推演':'◇ 本地策略'}：${currentEnemy.name}选择【${action.label}】${action.cost?`，消耗 ${action.cost} 灵力`:''}。`,'boss');
+  // The tell names an existing basic attack. Both local and Jev keep their original decisions.
+  const pounce=s?.wolfIntent==='ready' && choice==='attack';
+  const label=pounce?'扑击':action.label;
+  if(s){s.mp=Math.max(0,s.mp-action.cost);s.cooldowns[choice]=s.round+action.cooldown;s.status=(decision.source==='jev'?'天机推演':'本地策略')+' · '+label+(decision.note?' · '+decision.note:'');}
+  addCombatLog(`${decision.source==='jev'?'☯ 天机推演':'◇ 本地策略'}：${currentEnemy.name}选择【${label}】${action.cost?`，消耗 ${action.cost} 灵力`:''}。`,'boss');
+  if(pounce){s.wolfIntent='spent';s.wolfPounce='launch';}
   let skill=null,utility=false;
   if(choice==='retreat'&&hostileWithdrawV2849())return {utility:true,ended:true};
   if(choice==='probe')skill={name:'挑衅·试锋',damage:.85,mpCost:8};
@@ -136,21 +143,39 @@ function commitMonsterActionV2844(decision) {
   if(choice==='recover'){const gain=Math.min(22,100-s.mp);s.mp+=gain;utility=true;addCombatLog(`敌方吐纳，恢复 ${gain} 点灵力。`,'boss');}
   if(choice==='heal'){const gain=Math.max(0,Math.min(currentEnemy.maxHp-currentEnemy.hp,Math.floor(currentEnemy.maxHp*.08)));currentEnemy.hp+=gain;s.heals++;utility=true;showDamageNumber(gain,'enemy',true,false,false,false,'妖元回生');addCombatLog(`敌方回生，恢复 ${gain} 点气血（本场 ${s.heals}/2 次）。`,'boss');}
   renderMonsterAiV2844();
-  return {skill,utility};
+  return {skill,utility,pounce};
 }
 function runMonsterTurnV2844(resolve) {
   const s=monsterStateV2844();
   if(!s)return resolve();
   if(s.locked)return;
   s.guard=false;
-  if(currentEnemy._pressureStun||skipEnemyTurn||currentEnemy.hp<=0)return resolve();
+  if(currentEnemy.hp<=0)return resolve();
+  if(s.wolfPounce)delete s.wolfPounce;
+  if(s.wolfResult)delete s.wolfResult;
+  if(currentEnemy._pressureStun||skipEnemyTurn){
+    if(s.wolfIntent==='ready'){
+      s.wolfIntent='spent';
+      s.wolfResult='野狼扑势被打断';
+      addCombatLog(s.wolfResult+'。','pet');
+    }
+    return resolve();
+  }
   s.locked=true;s.round++;
   const owner=player,enemy=currentEnemy,token=s.token;
   const fresh=()=>owner===player&&enemy===currentEnemy&&COMBAT_FINISH_V2764.token===token&&gameState==='combat'&&!isPlayerTurn&&!COMBAT_FINISH_V2764.settling;
   const apply=(choice,source='local',note='')=>{
     if(!fresh()){s.locked=false;return;}
     if(currentEnemy.hp<=0){s.locked=false;checkBattleEnd();return;}
-    try{resolve({choice,source,note},()=>{s.locked=false;});}catch(error){s.locked=false;throw error;}
+    const done=()=>{
+      s.locked=false;
+      if(s.wolfIntent==='stalking' && monsterStateV2844()===s && gameState==='combat' && isPlayerTurn && !playerPressureStun){
+        s.wolfIntent='ready';
+        addCombatLog('野狼伏身蓄扑，后腿蹬紧。它的下次普攻将扑向你。','boss');
+        window.BattleClarityV2856?.sync();
+      }
+    };
+    try{resolve({choice,source,note},done);}catch(error){s.locked=false;throw error;}
   };
   const endpoint=forgeJevEndpointV2842(),snapshot=monsterSnapshotV2844(s);
   if(!MONSTER_JEV_V2844.enabled||!FORGE_ADVICE_V2842.access||!endpoint||document.hidden||s.failed||s.round-s.lastRequestRound<3||Date.now()<FORGE_ADVICE_V2842.nextAt||FORGE_ADVICE_V2842.busy||snapshot.available.length<2) {

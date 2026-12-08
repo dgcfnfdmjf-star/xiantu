@@ -33,6 +33,19 @@
         if(tactics.builds.guard)push('self','不动护体 · 盾中减伤10%');
       }
       const guard=guardsV2785.get(currentEnemy),gear=gearBattleV2790.get(currentEnemy),enemy=monsterStateV2844();
+      if(enemy?.wolfIntent==='stalking'||enemy?.wolfIntent==='ready'){
+        const available=name=>getCombatSkillAvailabilityV2769(player.skills.findIndex(s=>s?.name===name));
+        const finisher=available('御剑术');
+        if(enemy.wolfIntent==='stalking'){
+          const opener=available('清风剑诀');
+          const canCombo=opener.ok&&finisher.ok&&player.mp>=opener.cost+finisher.cost;
+          push('enemy','野狼盯住你 · '+(canCombo?'可先用清风剑诀起势':'可普攻命中回灵'));
+        }else{
+          const response=tactics?.swordOpening&&finisher.ok?'可接御剑术回锋':'可普攻命中回灵';
+          push('enemy','野狼伏身蓄扑 · 下次普攻将扑向你 · '+response);
+        }
+      }
+      if(enemy?.wolfResult)push('self',enemy.wolfResult);
       if(guard?.owner===player&&guard.ratio>0)push('self',`护体 · 下次减伤${Math.round(guard.ratio*100)}%`);
       if(gear?.owner===player&&gear.guard)push('self','镇岳霸体 · 抵挡下次命中');
       if(player._thunderArmorTurns>0)push('self',`雷甲 · 余${count(player._thunderArmorTurns)}回合`);
@@ -57,6 +70,8 @@
   }
   function tip(text){
     const tips={
+      '野狼盯住你':'野狼出手后会伏低身体。普攻命中可回灵，留意它的后腿，准备应对扑击。',
+      '野狼伏身蓄扑':'野狼后腿蹬紧，下次普攻将扑向你。可用护体承接，也可抢攻或用控制打断。',
       '最高直击':'只统计主角普攻和伤害招式造成的实际扣血，护盾减免后计算，过量伤害不计；宠物、同伴、持续伤害与反伤不计。次数是有效直接命中数，不提供连击增益。',
       '凝气护体':'玩家直接命中的雷系招式、暴击，或护体减伤前伤害达到攻击面板115%的重击，可无视本次30%护体减伤并削减敌方最多15灵力。宠物、持续伤害和显示动画不触发。',
       '同门援阵':'敌方后续两次直接攻击伤害+15%；玩家直接招式或暴击命中可提前驱散。普通非暴击普攻、宠物与持续伤害不驱散。',
@@ -108,6 +123,7 @@
   }
   function sync(){
     installReportLog();
+    if(typeof syncDuelWolfStillV2868126==='function')syncDuelWolfStillV2868126();
     if(typeof combatPetSessionV2884!=='undefined'&&combatPetSessionV2884&&(!canSwitchCombatPetV2884()||combatPetSessionV2884.owner!==player||combatPetSessionV2884.enemy!==currentEnemy||combatPetSessionV2884.token!==COMBAT_FINISH_V2764.token))closeCombatPetsV2884();
     const panel=D.getElementById('combatPanel'),arena=D.getElementById('combatArena');if(!panel||!arena)return;
     const data=read();let box=D.getElementById('battleReadoutV2856');

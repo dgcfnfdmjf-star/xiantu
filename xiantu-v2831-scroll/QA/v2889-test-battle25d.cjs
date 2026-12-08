@@ -25,10 +25,18 @@ a.equal(f.run("document.getElementById('battle25dStyleV2889')?.tagName"),'STYLE'
 
 const on=g=>g.run("setBattle25dV2889(true)"),off=g=>g.run("if(typeof setBattle25dV2889==='function')setBattle25dV2889(false)");
 function fight(g,opts='{}'){g.run(`resetRuntimeState();player=createDefaultPlayer();gameState='exploring';player.level=4;player.hp=getMaxHp();player.mp=getMaxMp();
-  (()=>{const o=${opts};if(o.region)currentRegion=o.region;const e={...getEnemy(),name:'层次测试木桩'};e._isElite=!!o.elite;startCombat(e,!!o.boss,!!o.trib);})()`);}
+  (()=>{const o=${opts};if(o.region)currentRegion=o.region;const e=o.name?{...getEnemy(),name:o.name}:{...TRIBULATION};e._isElite=!!o.elite;startCombat(e,!!o.boss,!!o.trib);})()`);}
 const panel=g=>g.run("document.getElementById('combatPanel')"),arena=g=>g.run("document.getElementById('combatArena')");
 const stage=g=>arena(g).children.find(c=>c.className==='b25-stage-v2889');
 
+// Named and illustrated fights select their poster synchronously; the dedicated tribulation
+// keeps the legacy stage whose tier, region, feedback, switch and lifecycle are exercised below.
+for(const [name,portrait] of [['演武傀儡',false],['夜无疆',true]]){
+  fight(f,JSON.stringify({name}));
+  a(arena(f).classList.contains('duel25-still'),name+' has its first frame');
+  a.equal(arena(f).classList.contains('duel25-portrait'),portrait,name+' keeps its identity');
+  a.equal(stage(f),undefined,'no competing legacy backdrop');
+}
 // ---------------------------------------------------------------- stage, tier, region ----
 on(f);fight(f,"{region:'north'}");
 {

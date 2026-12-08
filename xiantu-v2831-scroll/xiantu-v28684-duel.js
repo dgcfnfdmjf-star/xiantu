@@ -14,18 +14,23 @@ if(typeof window.startCombat==='function'){
   sceneRevision++;
   scene?.destroy();
   scene=null;
-  document.getElementById('combatArena')?.classList.remove('duel25-active');
+  const host=document.getElementById('combatArena');
+  host?.querySelector('.duel25-poster')?.remove();
+  host?.classList.remove('duel25-still','duel25-active','duel25-portrait');
+  document.getElementById('combatPanel')?.classList.remove('duel25-panel');
  }
  const start=window.startCombat;
  window.startCombat=function(...args){
   const result=start.apply(this,args);
-  if(currentEnemy!==args[0]||gameState!=='combat')return result;
+  if(result===false||currentEnemy!==args[0]||gameState!=='combat')return result;
   stop();
   const revision=sceneRevision,owner=player,foe=currentEnemy;
+  const host=document.getElementById('combatArena');
+  const key=typeof scrollMonsterKeyV2853==='function'?scrollMonsterKeyV2853(foe.name):null;
+  showDuelStillV2868126(host,key,args[2]||/天劫|雷劫/.test(foe.name));
   function attach(duel){
    if(!duel||revision!==sceneRevision||player!==owner||currentEnemy!==foe||gameState!=='combat')return;
-   const key=typeof scrollMonsterKeyV2853==='function'?scrollMonsterKeyV2853(foe.name):null;
-   scene=duel.create(document.getElementById('combatArena'),()=>{
+   scene=duel.create(host,()=>{
     const compact=!!document.getElementById('battleVitalsV286816');
     return {
      ...duel.readCombatElements(foe,owner),targetToken:foe,
@@ -43,7 +48,7 @@ if(typeof window.startCombat==='function'){
   return result;
  };
  for(const name of ['resetRuntimeState','endCombatAfterCapture']){const base=window[name];if(typeof base==='function')window[name]=function(...args){stop();return base.apply(this,args);};}
- const attack=window.playAttackAnimation;window.playAttackAnimation=function(side){if(scene?.ready){scene.act(side,side==='player'&&casting?casting.element||'sword':side==='enemy'?undefined:'sword',side==='player'&&casting?casting.name:'');return;}return attack.apply(this,arguments);};
+ const attack=window.playAttackAnimation;window.playAttackAnimation=function(side){if(scene?.ready){scene.act(side,side==='player'&&casting?casting.element||'sword':side==='enemy'?undefined:'sword',side==='player'&&casting?casting.name:'');return;}if(side==='enemy')syncDuelWolfStillV2868126();return attack.apply(this,arguments);};
  const skill=window.playSkillEffect;window.playSkillEffect=function(name,element,source,visualResult){if(scene?.ready){scene.act('player',element||'sword',name,true,visualResult);return;}return skill.apply(this,arguments);};
  const bossSkill=window.playBossSkillEffect;if(typeof bossSkill==='function')window.playBossSkillEffect=function(name){if(scene?.ready){scene.act('enemy',window.InkSkillFxV2854?.profile(name).family||'sword',name,true);return;}return bossSkill.apply(this,arguments);};
  const damage=window.showDamageNumber;window.showDamageNumber=function(amount,side,heal,crit,boss,pet,skillName){if(scene?.ready){scene.hit(side,amount,heal,crit,pet,skillName);return;}if(skillName==='灼烧引爆'&&Number(amount)>0)window.InkSkillFxV2854?.fireBatch?.detonate(side);return damage.apply(this,arguments);};
@@ -475,7 +480,7 @@ function b25ChildV2889(el,cls){return el?[...el.children].find(c=>c.classList?.c
 function b25RegionV2889(){try{return currentRegion||player?.worldMapId||'south';}catch(_){return 'south';}}
 function b25InBattleV2889(){try{return !!currentEnemy&&(gameState==='combat'||gameState==='combat-ending');}catch(_){return false;}}
 function b25TierV2889(){try{return isTribulation?'tribulation':isBossFight?'boss':currentEnemy?._isElite?'elite':'normal';}catch(_){return 'normal';}}
-function b25DuelV2889(){return !!document.getElementById('combatArena')?.classList.contains('duel25-active');}
+function b25DuelV2889(){const classes=document.getElementById('combatArena')?.classList;return !!(classes?.contains('duel25-active')||classes?.contains('duel25-still'));}
 
 function b25ScheduleV2889(fn,delay,frame){
  const epoch=B25_V2889.epoch,owner=player;
@@ -712,7 +717,7 @@ function installBattleStylesV2889(){
  const P='html body #combatPanel.b25-on-v2889';
  st.textContent=`
 ${P} #combatArena{isolation:isolate;--b25x:0;--b25y:0;--b25-kick:0;background:#10161a}
-${P} #combatArena.duel25-active .b25-stage-v2889,${P} #combatArena.duel25-active .b25-pedestal-v2889,${P} #combatArena.duel25-active .b25-marker-v2889{display:none}
+${P} #combatArena:is(.duel25-active,.duel25-still) .b25-stage-v2889,${P} #combatArena:is(.duel25-active,.duel25-still) .b25-pedestal-v2889,${P} #combatArena:is(.duel25-active,.duel25-still) .b25-marker-v2889{display:none}
 .b25-stage-v2889{position:absolute;inset:0;z-index:-1;overflow:hidden;border-radius:inherit;pointer-events:none;contain:paint}
 .b25-stage-v2889>*{position:absolute;inset:0}
 .b25-sky-v2889{transform:translate3d(calc(var(--b25x) * -2px),0,0)}
