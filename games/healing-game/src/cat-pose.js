@@ -95,7 +95,7 @@
     '  p.x += f * mix(catMotion.z,catMotion.w,f);',
     '  p.y += f*f * (.009+.22*catMotion.w);',
     '#ifdef KITTEN_LIMBS',
-    '  p.z += catKitten.w * smoothstep(.085,.32,p.y) * (1.-neck);',
+    '  p.z += catKitten.w * smoothstep(.085,.32,p.y) * (1.-neck) * (1.-dot(abs(catLimb.xyz),vec3(1.)));',
     '#endif',
     '  return mix(p,(catHead*vec4(p,1.0)).xyz,neck);',
     '}',
@@ -110,7 +110,7 @@
   // CPU counterpart to catSeatPoint for measuring bounds of the surface drawn
   // by the GPU. Only called by existing on-demand cutscene inspection.
   var point = null;
-  function seatPoint(pose, p, mask, i) {
+  function seatPoint(pose, p, mask, i, armWeight) {
     var motion = pose.uMotion.value, ears = pose.uEars.value;
     var chest = mask.getX(i) * motion.x, neck = smooth(.49,.612,p.y);
     var pivot = Math.sign(p.x) * .094, angle = (p.x < 0 ? ears.x : ears.y) * mask.getY(i);
@@ -122,7 +122,7 @@
     var f = mask.getW(i);
     p.x += f * (motion.z + (motion.w-motion.z)*f);
     p.y += f*f * (.009+.22*motion.w);
-    if (pose.kitten) p.z += pose.shape.value.w * smooth(.085,.32,p.y) * (1-neck);
+    if (pose.kitten) p.z += pose.shape.value.w * smooth(.085,.32,p.y) * (1-neck) * (1-(armWeight || 0));
     if (neck) {
       if (!point) point = new T.Vector3();
       p.lerp(point.copy(p).applyMatrix4(pose.uHeadMatrix.value), neck);
@@ -185,7 +185,7 @@
   function makeArm(pose, side) {
     var bones = ['FrontUpper', 'FrontLower', 'FrontPaw'].map(function (name) {
       var bone = pose.bones[name + side];
-      return { bone: bone, rest: bone.position.clone(), p: new T.Vector3(), q: new T.Quaternion() };
+      return { bone: bone, rest: bone.position.clone(), inverse: bone.quaternion.clone().invert() };
     });
     var upper = bones[1].rest.clone().sub(bones[0].rest), lower = bones[2].rest.clone().sub(bones[1].rest);
     return { joints: bones, upper: upper, lower: lower, a: upper.length(), b: lower.length(),
@@ -204,7 +204,12 @@
     elbowQ.copy(shoulder).multiply(turn(angles.y, 0, 0));
     lower.bone.quaternion.premultiply(elbowQ);
     paw.bone.position.copy(arm.lower).applyQuaternion(elbowQ).add(lower.bone.position);
-    paw.bone.quaternion.premultiply(elbowQ.multiply(turn(wrist, 0, 0)));
+    // The GLB stores the paw bone at pad height. Rotate about the wrist 5 cm
+    // above it, carrying the pad centre around the hinge.
+    rump.set(0,.050,-.009).applyQuaternion(elbowQ);
+    paw.bone.position.add(rump);
+    paw.bone.quaternion.premultiply(elbowQ.multiply(turn(wrist,0,0)));
+    paw.bone.position.sub(rump.set(0,.050,-.009).applyQuaternion(elbowQ));
   }
 
   // Aim the contact pose at the near surface of the ball. The negative
@@ -263,7 +268,14 @@
       strongest = Math.max(strongest,weight);
       if (!weight) continue;
       bendArm(arm,wrist);
-      if (stand > 0) arm.joints.forEach(function (j) { j.p.copy(j.bone.position); j.q.copy(j.bone.quaternion); });
+      arm.joints.forEach(function (j,n) {
+        var real=pose.armRotation.value[i*3+n], dual=pose.armTranslation.value[i*3+n];
+        real.copy(j.bone.quaternion).multiply(j.inverse);
+        var sign=n ? real.dot(pose.armRotation.value[i*3+n-1]) : real.w;
+        if (sign<0) real.set(-real.x,-real.y,-real.z,-real.w);
+        rump.copy(j.rest).applyQuaternion(real).negate().add(j.bone.position).multiplyScalar(.5);
+        dual.set(rump.x,rump.y,rump.z,0).multiply(real);
+      });
     }
     if (!strongest) return;
     var lean = play ? .15*strongest : -.16*lift;
@@ -278,24 +290,7 @@
   }
 
   function kittenWalk(pose, stand) {
-    for (var i = 0; i < pose.pads.length; i++) {
-      var pad = pose.pads[i];
-      pad.bone.scale.x *= 1.12;
-      if (pad.height) {
-        // Expand upwards about the sole, including on pitched swing frames.
-        var extra = pad.bone.scale.y * .12;
-        pad.bone.position.add(rump.set(0,pad.height*extra,0).applyQuaternion(pad.bone.quaternion));
-        pad.bone.scale.y += extra;
-      }
-    }
-    // During a moving tap, the walking and the reaching endpoints can coexist.
     if (stand === 1) return;
-    pose.arms.forEach(function (arm,i) {
-      if (!pose.shape.value.getComponent(i)) return;
-      arm.joints.forEach(function (j) {
-        j.bone.position.lerp(j.p,1-stand); j.bone.quaternion.slerp(j.q,1-stand);
-      });
-    });
     // Uncurl around the rump. A linear crossfade between the forward curled
     // tail and the rearward Walk used to collapse it inside the haunch.
     var chain = pose.tailChain;
@@ -342,13 +337,6 @@
             if (i) offset.sub(chain[i-1].position).applyQuaternion(chain[i-1].quaternion.clone().invert());
             return { bone: bone, restP: bone.position.clone(), restQ: bone.quaternion.clone(),
               localOffset: offset, walkP: new T.Vector3(), walkQ: new T.Quaternion() };
-          });
-          pose.pads = [];
-          Object.keys(pose.bones).forEach(function (name) {
-            if (/^(FrontLower|FrontPaw|RearLower|RearAnkle|RearPaw)[LR]$/.test(name)) {
-              var bone = pose.bones[name];
-              pose.pads.push({ bone: bone, height: /Paw/.test(name) ? bone.position.y : 0 });
-            }
           });
         }
       }

@@ -3,7 +3,7 @@ import bpy, numpy as np, textwrap
 from pathlib import Path
 from mathutils import Vector
 
-def paint_caps(body, data, kind, work, tail_points):
+def coat_painter():
     root=Path(__file__).resolve().parents[2]/'assets/cats'
     source=(root/'cat_atlas.py').read_text()
     block=source[source.index('    x,y,z=xyz.T'):source.index('    atlas=np.zeros')]
@@ -14,6 +14,10 @@ def paint_caps(body, data, kind, work, tail_points):
     'calico':dict(fur='#fff4e6',belly='#ffffff',patches=['#e58f45','#3b3238'],eyes='#33262a',pattern='patches'),
     'black':dict(fur='#35303c',belly='#4a4452',eyes='#ffe27a',pattern='none'),
     'tabby':dict(fur='#b09a80',belly='#eadfce',stripes='#5c4c40',eyes='#4f7a3a',pattern='stripes')}
+    return lambda xyz, normals, kind, tail: paint(xyz, normals, palettes[kind], kind, tail)
+
+
+def paint_caps(body, data, kind, work, tail_points):
     size=256;positions=np.zeros((size,size,3),np.float32);normals=np.zeros_like(positions);valid=np.zeros((size,size),bool)
     layer=body.data.uv_layers.active
     for ci,chart in enumerate(data['cap_charts']):
@@ -37,7 +41,7 @@ def paint_caps(body, data, kind, work, tail_points):
     xyz=positions[valid];ns=normals[valid];final_z=xyz[:,2].copy();z=final_z.copy()
     for _ in range(10):t=np.clip((z-.43)/.24,0,1);z=final_z+.032*t*t*(3-2*t)
     xyz[:,2]=z;t=np.clip((z-.43)/.24,0,1);ns[:,2]*=1-(.032/.24)*6*t*(1-t);ns/=np.maximum(np.linalg.norm(ns,axis=1)[:,None],1e-9)
-    color=paint(xyz,ns,palettes[kind],kind,tail_points)
+    color=coat_painter()(xyz,ns,kind,tail_points)
     atlas=np.zeros((size,size,4),np.float32);atlas[:,:,3]=1;atlas[valid,:3]=color
     filled=valid.copy()
     for _ in range(4):

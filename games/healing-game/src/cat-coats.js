@@ -28,21 +28,6 @@
     }
     geometry.setAttribute('color', new T.BufferAttribute(data, 3, true));
   }
-  function material(m, kind) {
-    if (!m.map) m.color.copy(pigment(kind === 'glow' ? 0xecd9ae : 0xf4edf0));
-    else {
-      m.vertexColors = true;
-      // Retain the original baked brush texture at low contrast under the new wash.
-      var previous = m.onBeforeCompile, key = m.customProgramCacheKey();
-      m.onBeforeCompile = function (shader, renderer) {
-        previous.call(m, shader, renderer);
-        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-          'diffuseColor.rgb *= .78 + .24 * texture2D(map, vUv).g;');
-      };
-      m.customProgramCacheKey = function () { return key + '|watercolor-wash'; };
-    }
-    if (kind === 'glow') m.emissive.copy(pigment(0x392d19));
-  }
   function iris(mesh, kind) {
     var geometry = irisGeometries.get(mesh.geometry);
     if (!geometry) {
@@ -69,5 +54,5 @@
     }
     mesh.material = m;
   }
-  window.GardenKittenCoats = { paint: paint, material: material, iris: iris };
+  window.GardenKittenCoats = { paint: paint, iris: iris };
 })(window);

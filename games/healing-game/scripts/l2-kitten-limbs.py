@@ -29,7 +29,10 @@ replace("      var breathe = Math.sin(t * (k.state === 'sleep' ? .9 : 1.5) + k.p
         return true;
       }
       var breathe = Math.sin(t * (k.state === 'sleep' ? .9 : 1.5) + k.phase);""")
-replace('/* cat-models.js —', (ROOT / 'src/cat-coats.js').read_text() + '\n/* cat-models.js —')
+import base64
+kitten_skin = (ROOT / 'src/kitten-skin.js').read_text().replace('__KITTEN_SKIN__',
+    base64.b64encode((ROOT / 'assets/cats/kitten-skin.bin').read_bytes()).decode('ascii'))
+replace('/* cat-models.js —', kitten_skin + '\n' + (ROOT / 'src/cat-coats.js').read_text() + '\n/* cat-models.js —')
 
 # Only actors spawned by the game get the softer halo. The film shares
 # buildKitten and its cached SpriteMaterial, so give gameplay its own material.

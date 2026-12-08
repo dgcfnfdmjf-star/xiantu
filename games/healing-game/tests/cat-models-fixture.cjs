@@ -34,26 +34,37 @@ function instrument(html, spawnSequence) {
       };
       // CPU counterpart of the drawn surface, including the gameplay-only
       // contact blend, foreleg masks and sole-anchored belly adjustment.
-      var seatedPoint=new THREE.Vector3(), socket=new THREE.Vector3();
+      var seatedPoint=new THREE.Vector3(), bindPoint=new THREE.Vector3();
+      var real=new THREE.Quaternion(), dual=new THREE.Quaternion(), translate=new THREE.Quaternion();
       window.__catTestSurfaceVertex=function(k,node,i,point){
         var attrs=node.geometry.attributes, stand=node.l2stand && node.l2stand.value;
         point.fromBufferAttribute(attrs.position,i);
-        var tail=attrs.catLimb && attrs.catLimb.getY(i) && stand>0 && stand<1;
-        var shape=k.catPose && k.catPose.shape && k.catPose.shape.value;
+        var limb=attrs.catLimb, shape=k.catPose && k.catPose.shape && k.catPose.shape.value;
+        var tail=limb && limb.getW(i)>.999 && stand>0 && stand<1;
         if(node.l2stand && stand<1){
-          seatedPoint.fromBufferAttribute(attrs.l2SeatPosition,i);
-          if(attrs.catSocket) seatedPoint.lerp(socket.fromBufferAttribute(attrs.catSocket,i),Math.max(shape.x,shape.y));
-          GardenCatPose.seatPoint(k.catPose,seatedPoint,attrs.catAnatomy,i);
+          bindPoint.fromBufferAttribute(attrs.l2SeatPosition,i);
+          var wx=limb ? limb.getX(i) : 0, wy=limb ? limb.getY(i) : 0, wz=limb ? limb.getZ(i) : 0;
+          var side=wx+wy+wz, reach=shape && (side<0 ? shape.x : shape.y);
+          GardenCatPose.seatPoint(k.catPose,seatedPoint.copy(bindPoint),attrs.catAnatomy,i,Math.abs(side));
+          if(side && reach) {
+            var first=side<0 ? 0 : 3;
+            real.set(0,0,0,1-Math.abs(side)*reach); dual.set(0,0,0,0);
+            for(var j=0;j<3;j++) {
+              var weight=reach*Math.abs(j===0 ? wx : j===1 ? wy : wz);
+              var r=k.catPose.armRotation.value[first+j], d=k.catPose.armTranslation.value[first+j];
+              real.set(real.x+weight*r.x,real.y+weight*r.y,real.z+weight*r.z,real.w+weight*r.w);
+              dual.set(dual.x+weight*d.x,dual.y+weight*d.y,dual.z+weight*d.z,dual.w+weight*d.w);
+            }
+            var inv=1/real.length();
+            seatedPoint.applyQuaternion(real.normalize());
+            translate.copy(dual).multiply(real.conjugate());
+            seatedPoint.x+=2*inv*translate.x; seatedPoint.y+=2*inv*translate.y; seatedPoint.z+=2*inv*translate.z;
+          }
           if(tail) point.lerp(seatedPoint,1-stand);
         }
         if(node.isSkinnedMesh && node.material.skinning) __catTestSkinVertex(node,i,point);
         if(!node.l2stand) return point;
-        var blend=tail?1:stand;
-        if(attrs.catLimb){
-          var side=attrs.catLimb.getX(i);
-          blend+=(1-blend)*Math.abs(side)*(side<0?shape.x:shape.y);
-        }
-        if(blend<1) point.lerp(seatedPoint,1-blend);
+        if(!tail && stand<1) point.lerp(seatedPoint,1-stand);
         if(shape) point.y-=shape.z*THREE.MathUtils.smoothstep(point.y,.04,.30);
         return point;
       };
