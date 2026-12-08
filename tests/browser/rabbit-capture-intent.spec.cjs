@@ -86,7 +86,7 @@ test('capture eligibility needs a usable item, the correct HP and the player tur
   await expect(page.locator(capture)).toBeEnabled();
   await page.evaluate(() => { Math.random = () => 0; });
   await page.locator(capture).click();
-  await expect(page.locator('#captureResultV29')).toContainText('收服成功');
+  await expect(page.locator('#captureResultV29')).toContainText('收服成功', { timeout: 15000 });
   expect(await page.evaluate(() => [actions, player.inventory.length, player.pets.map(p => p.name)]))
     .toEqual([initialActions + 2, 0, ['灵纹野兔']]);
 });
@@ -96,8 +96,10 @@ test('cancel the costly item and keep waiting, then a failed capture resumes the
   await page.evaluate(() => { window.actions = 0; window.combat = () => actions++; });
   await page.locator(intent).click();
   const actionsAtHold = await page.evaluate(() => actions);
+  await expect(page.locator(capture)).toHaveText('收服 · 御灵葫芦 ×1');
   await page.locator(capture).click();
   const dialog = page.locator('#xtDialogV2868114');
+  await expect(dialog).toContainText('价值500灵石');
   await dialog.locator('[data-xt-dialog="cancel"]').click();
   await expect(page.locator(intent)).toHaveText('继续攻击');
   expect(await page.evaluate(() => [actions, player.inventory.length])).toEqual([actionsAtHold, 1]);
@@ -123,10 +125,80 @@ test('loading a save clears pending capture and only ordinary southern field rab
   expect(await page.evaluate(() => [player.inventory, player.pets.length, gameState])).toEqual([['灵兽绳'], 0, 'exploring']);
   await startRabbit(page, '灵兽绳', {}, false);
   await expect(page.locator(intent)).toBeHidden();
-  for (const flags of [{ _regionId: 'east' }, { _isElite: true }, { _isTaskBattle: true }, {}]) {
+  for (const flags of [{ name: '碧水灵龟' }, { _regionId: 'east' }, { _isElite: true }, { _isTaskBattle: true }, {}]) {
     await page.evaluate(() => { resetRuntimeState(); });
     await startRabbit(page, '灵兽绳', flags);
     if (Object.keys(flags).length) await expect(page.locator(intent)).toBeHidden();
     else await expect(page.locator(intent)).toHaveText('本场想收服');
   }
 });
+
+test('holding asks again if the offered capture item changes before or during the wind-up', async ({ page }) => {
+  await startRabbit(page);
+  await page.locator(intent).click();
+  await expect(page.locator(capture)).toHaveText('收服 · 灵兽绳 ×1');
+  await page.evaluate(() => {
+    window.captureCalls = 0;
+    const original = window.attemptCapture;
+    window.attemptCapture = (...args) => { captureCalls++; return original(...args); };
+    player.inventory = ['御灵葫芦', '缚灵玉'];
+    document.getElementById('cinemaCaptureBtnV2756').click();
+  });
+  await expect(page.locator(capture)).toHaveText('收服 · 缚灵玉 ×1');
+  await page.evaluate(() => { player.inventory = ['御灵葫芦']; updateCombatChoices(); });
+  await expect(page.locator(capture)).toHaveText('收服 · 御灵葫芦 ×1');
+  await page.evaluate(() => {
+    document.getElementById('cinemaCaptureBtnV2756').click();
+    player.inventory = ['灵兽绳'];
+  });
+  await expect(page.locator(capture)).toHaveText('收服 · 灵兽绳 ×1');
+  await expect(page.locator(capture)).toBeEnabled();
+  expect(await page.evaluate(() => [captureCalls, player.inventory])).toEqual([0, ['灵兽绳']]);
+  await page.locator('#cinemaPauseBtnV2756').click();
+  await expect(page.locator(capture)).toBeDisabled();
+  await expect(page.locator('#cinemaControlsV2756')).not.toHaveClass(/choosing-capture/);
+  await page.locator('#cinemaPauseBtnV2756').click();
+  await expect(page.locator(intent)).toHaveText('继续攻击');
+  await page.evaluate(() => {
+    Math.random = () => 0;
+    const button = document.getElementById('cinemaCaptureBtnV2756');
+    button.click();
+    button.click();
+  });
+  await expect(page.locator('#captureResultV29')).toContainText('收服成功', { timeout: 15000 });
+  expect(await page.evaluate(() => [captureCalls, player.inventory, player.pets.length])).toEqual([1, [], 1]);
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  test.describe(`capture decision at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+
+    test('touch choices are adjacent, large enough, and both health readouts stay in view', async ({ page }) => {
+      await startRabbit(page);
+      const controls = page.locator('#cinemaControlsV2756');
+      await expect(controls).not.toHaveClass(/choosing-capture/);
+      await page.locator(intent).tap();
+      await expect(page.locator(capture)).toHaveText('收服 · 灵兽绳 ×1');
+      const [first, second] = await Promise.all([page.locator(capture).boundingBox(), page.locator(intent).boundingBox()]);
+      expect(second.y).toBe(first.y);
+      const gap = second.x - first.x - first.width;
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(12);
+      await page.locator(capture).focus();
+      await page.keyboard.press('Tab');
+      await expect(page.locator(intent)).toBeFocused();
+      for (const box of [first, second]) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+      }
+      await expect(page.locator('#cinemaStatusV2756')).toBeInViewport({ ratio: 1 });
+      const health = page.locator('#battleVitalsV286816 span').filter({ hasText: '气血' });
+      await expect(health).toHaveCount(2);
+      for (const bar of await health.all()) {
+        await expect(bar).toBeInViewport({ ratio: 1 });
+      }
+      await page.locator(intent).tap();
+      await expect(controls).not.toHaveClass(/choosing-capture/);
+    });
+  });
+}

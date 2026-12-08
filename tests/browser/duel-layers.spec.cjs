@@ -108,7 +108,7 @@ const timeline = [[1100], [1180, 'attack'], [1270], [1350, 'pet and counter'], [
   [1990], [2380], [2470, 'spell and statuses'], [2640], [2790], [2930, 'heal'], [3190],
   [3450], [3640, 'defeat'], [3840], [4140]];
 
-async function capture(browser, options, baseline) {
+async function capture(browser, options, baseline, origin) {
   const context = await browser.newContext({viewport: options.viewport, deviceScaleFactor: options.dpr,
     hasTouch: options.dpr > 1, reducedMotion: options.reduced ? 'reduce' : 'no-preference'});
   try {
@@ -117,7 +117,7 @@ async function capture(browser, options, baseline) {
     let loads = 0;
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (url.origin !== 'http://127.0.0.1:8766') return route.abort();
+      if (url.origin !== origin) return route.abort();
       if (url.pathname === '/xiantu-v2868124-duel-scene.js') {
         loads++;
         if (baseline) return route.fulfill({path: reference, contentType: 'application/javascript'});
@@ -129,7 +129,6 @@ async function capture(browser, options, baseline) {
       let seed = 93214;
       Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
     }, options.quality);
-    const origin = 'http://127.0.0.1:8766';
     if (options.preview) {
       await page.goto(origin + '/battle-25d-preview.html');
     } else {
@@ -139,6 +138,19 @@ async function capture(browser, options, baseline) {
       await page.locator('#playerName').fill('逐帧试剑');
       await page.getByRole('button', {name: '开始修仙', exact: true}).click();
       await page.evaluate(() => new Promise(resolve => loadBattlePresentationV2868124(() => resolve())));
+      // Pixel comparisons step a frozen clock. Decode the same atlas and scenery before installing it,
+      // so the asynchronous image-load event cannot schedule the first frame on the live browser clock.
+      await page.evaluate(async name => {
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const scene = XiantuDuel25D.create(host, () => ({active: true, playerHp: 1, enemyHp: 1}), scrollMonsterKeyV2853(name));
+        try {
+          const backdrop = new Image();
+          backdrop.src = './scroll-landscape-v2831.webp';
+          await backdrop.decode();
+          while (!scene.ready) await new Promise(resolve => setTimeout(resolve, 20));
+        } finally { scene.destroy(); host.remove(); }
+      }, options.enemy);
     }
     await page.evaluate(openReplay, options);
     await page.waitForFunction(() => replayReady());
@@ -165,6 +177,9 @@ async function capture(browser, options, baseline) {
 }
 
 async function compareScreenshots(page, before, after) {
+  // Identical PNGs necessarily contain identical pixels. Read the width and height from IHDR
+  // without re-decoding and transporting two copies of every frame on slow CI machines.
+  if (before.equals(after)) return {pixels: before.readUInt32BE(16) * before.readUInt32BE(20), different: 0};
   return page.evaluate(async encoded => {
     async function decode(base64) {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
@@ -184,10 +199,10 @@ async function compareScreenshots(page, before, after) {
 }
 
 for (const options of stages) {
-  test('illustrated duel layers match the original pixels in ' + options.name, async ({browser, page}, info) => {
+  test('illustrated duel layers match the original pixels in ' + options.name, async ({browser, page, baseURL}, info) => {
     test.setTimeout(90000);
-    const before = await capture(browser, options, true);
-    const after = await capture(browser, options, false);
+    const before = await capture(browser, options, true, baseURL);
+    const after = await capture(browser, options, false, baseURL);
     let pixels = 0;
     for (const [index, frame] of before.entries()) {
       const {pixels: count, different} = await compareScreenshots(page, frame, after[index]);

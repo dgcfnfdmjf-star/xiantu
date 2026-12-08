@@ -6648,7 +6648,10 @@
           if(action==='search'){closeWorldOverlay();window.leaveInteriorV286886?.();}
           if(action==='pause'&&saveFieldPillStep('offered'))closeWorldOverlay();
           if(action==='workshop')window.showMaterialWorkshop('all');
-          if((action==='herb'||action==='shop')&&FLAT_WORLD.pois.includes(targets[action]))startNavigationV2830(targets[action].id);
+          if((action==='herb'||action==='shop')&&FLAT_WORLD.pois.includes(targets[action])){
+            const poi=targets[action];
+            if(startNavigationV2830(poi.id)&&action==='herb')fieldHerbTarget={owner:player,region:currentRegion,poi};
+          }
         }
       };
     }
@@ -8253,6 +8256,7 @@
         // 法宝效果 - 闪避
         if (applyArtifactEffects('defense')) {
           if(pouncing){
+            pouncing.wolfPounce='missed';
             pouncing.wolfResult='野狼扑空，本次未受伤';
             addCombatLog(pouncing.wolfResult+'。','heal');
           }
@@ -8281,6 +8285,7 @@
         if(typeof abyssIncomingV2882==='function')enemyDamage=abyssIncomingV2882(currentEnemy,enemyDamage);
         const hpBeforeHit=player.hp;
         player.hp = Math.max(0, player.hp - enemyDamage);
+        if(pouncing)pouncing.wolfPounce=guarded>0&&pouncing.wolfGuardName==='御剑回锋'?'parried':'struck';
         showDamageNumber(enemyDamage, 'player', false, isCrit, !!enemySkill, false, pouncing?'野狼扑击':enemySkill?.name||currentEnemy.name+'·攻击');
         playHitEffect('player');
         
@@ -14146,8 +14151,16 @@ function villageEnhanceV286897(){
         const risk=enemyRiskV286817(monster.enemy);
         const title=String(monster.enemy?.name||'敌人').slice(0,12)+' · '+risk.label+(weaknessV286821(monster.enemy)?' · '+SKILL_ELEMENT_META_V212[weaknessV286821(monster.enemy)].short+'弱点':'')+(monster.battleCooldown>0?' · 警戒':'');
         ctx.font='700 11px Microsoft YaHei';const tw=ctx.measureText(title).width;
-        ctx.fillStyle='rgba(247,235,207,.96)';ctx.fillRect(-tw/2-6,27,tw+12,19);
-        ctx.fillStyle=risk.color;ctx.fillText(title,0,37);
+        const herb=fieldHerbFocus(),scale=herb&&typeof scene25dOnV2888==='function'&&scene25dOnV2888()?s25DepthScaleV2888(monster.y):1;
+        if(herb&&!monster.enemy?._isElite&&fieldHerbLabelOverlap(herb,monster.x-(tw/2+6)*scale,monster.y+27*scale,(tw+12)*scale,19*scale)){
+          // The enemy remains visible and can still initiate combat. Keep a small alert on its outside shoulder.
+          const x=monster.x<herb.x?-20:20;
+          ctx.fillStyle='#592d27';ctx.strokeStyle='#efcd95';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,24,8,0,Math.PI*2);ctx.fill();ctx.stroke();
+          ctx.fillStyle='#fff1cd';ctx.fillText('!',x,25);
+        }else{
+          ctx.fillStyle='rgba(247,235,207,.96)';ctx.fillRect(-tw/2-6,27,tw+12,19);
+          ctx.fillStyle=risk.color;ctx.fillText(title,0,37);
+        }
       }else if(monster.battleCooldown>0){ctx.font='700 10px Microsoft YaHei';ctx.fillStyle='#702f29';ctx.fillText('警戒',0,32);}
 
       ctx.restore();
@@ -14708,12 +14721,18 @@ function villageEnhanceV286897(){
 
       let near=null, nd=1e9;
       for(const p of FLAT_WORLD.pois){ const d=Math.hypot(FLAT_WORLD.player.x-p.x,FLAT_WORLD.player.y-p.y); if(d<p.r+62 && d<nd){near=p;nd=d;} }
+      const herb=fieldHerbFocus();
+      if(herb&&near?.action==='explore_v2828'&&near!==herb&&Math.hypot(herb.x-FLAT_WORLD.player.x,herb.y-FLAT_WORLD.player.y)<herb.r+62)near=herb;
       FLAT_WORLD.nearby=near;
-      const nearId=near?.id||'';
+      const gathering=!!herb&&near===herb,harvested=near?.exploreTypeV2828===0&&player.explorationV2828?.maps?.[currentRegion]?.claimed?.[near.id];
+      const nearId=gathering?'collect:'+herb.id:harvested?'claimed:'+near.id:near?.id||'';
       if(nearId!==FLAT_WORLD._lastNearbyId){
         FLAT_WORLD._lastNearbyId=nearId;
         const hint=document.getElementById('worldInteract'),txt=document.getElementById('worldInteractText');
-        if(near){if(txt){const verb=near.id==='travel_gate'?'选择':(String(near.action||'').startsWith('npc_')?'交谈':'进入');txt.innerHTML=`${verb} <b>${near.name}</b> · ${near.desc}`;}hint?.classList.add('show')}else hint?.classList.remove('show');
+        const action=document.getElementById('touchAction');
+        if(action&&gathering){action.innerHTML='采集<small style="display:block;font-size:11px">野生灵草</small>';action.setAttribute('aria-label','采集野生灵草');}
+        else if(action?.getAttribute('aria-label')==='采集野生灵草'){action.textContent='交互';action.removeAttribute('aria-label');}
+        if(near){if(txt){const verb=near.id==='travel_gate'?'选择':(String(near.action||'').startsWith('npc_')?'交谈':'进入');txt.innerHTML=gathering?'采集<b>野生灵草</b>':harvested?'野生灵草 · 已采过':`${verb} <b>${near.name}</b> · ${near.desc}`;}hint?.classList.add('show')}else hint?.classList.remove('show');
       }
     }
 
@@ -14826,7 +14845,7 @@ function villageEnhanceV286897(){
         if(!visiblePoi(it))continue;
         if(it._warUnitV2840)drawWarUnitV2840(ctx,it);else if(it.action==='war_map_v2840')drawWarPostV2840(ctx,it);else if(it.t==='tree')drawDepthTreeV2770(ctx,it);else if(it.enemy)drawWorldMonster(ctx,it);else{
           const fade=worldDepthV2770(it)>p.y+17&&Math.abs(it.x-p.x)<82&&it.y-p.y<165;
-          ctx.save();if(fade&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))ctx.globalAlpha=.38;drawWorldPoi(ctx,it);if(typeof mapAliveBuildingV2893==='function'&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))mapAliveBuildingV2893(ctx,it);ctx.restore();
+          ctx.save();if(fade&&it!==fieldHerbFocus()&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))ctx.globalAlpha=.38;drawWorldPoi(ctx,it);if(typeof mapAliveBuildingV2893==='function'&&!sectScenePoiV286896(it)&&!wildSceneRoomV286898(it))mapAliveBuildingV2893(ctx,it);ctx.restore();
         }
       }
       if(!playerDrawn)drawWorldPlayer(ctx,p);
@@ -14994,6 +15013,17 @@ function villageEnhanceV286897(){
     }
 
     let autoNavigationV2830=null;
+    let fieldHerbTarget=null;
+    // Only an explicit route from the pill plan selects a plant. Map marks may outlive a route.
+    function fieldHerbFocus(){
+      if(!fieldHerbTarget)return null;
+      const {owner,region,poi}=fieldHerbTarget;
+      if(owner===player&&region===currentRegion&&player.tutorial?.fieldPillPrep==='active'&&
+         FLAT_WORLD.pois.includes(poi)&&!player.explorationV2828?.maps?.[region]?.claimed?.[poi.id]&&
+         (autoNavigationV2830?.goal===poi.id||Math.hypot(poi.x-FLAT_WORLD.player.x,poi.y-FLAT_WORLD.player.y)<poi.r+62))return poi;
+      fieldHerbTarget=null;
+      return null;
+    }
     // Read only the route the movement controller is currently following. A target is
     // its next waypoint, not the building centre; drawing must not invent a shortcut.
     function worldRouteDisplayV2881(){
@@ -15083,7 +15113,8 @@ function villageEnhanceV286897(){
       };
       return search(40)||search(20);
     }
-    function stopNavigationV2830(message=''){
+    function stopNavigationV2830(message='',arrived=false){
+      if(!arrived)fieldHerbTarget=null;
       if(autoNavigationV2830&&FLAT_WORLD.target===autoNavigationV2830.target){FLAT_WORLD.target=null;FLAT_WORLD.tapTargetFx=null;}
       autoNavigationV2830=null;if(message)showFloatingText?.(message,'#ffd76a');
     }
@@ -15198,7 +15229,7 @@ function villageEnhanceV286897(){
       if(FLAT_WORLD.target!==nav.target&&!(FLAT_WORLD.target===null&&near))return stopNavigationV2830();
       const moved=Math.hypot(p.x-nav.lastX,p.y-nav.lastY);nav.stuck=moved<.1?nav.stuck+Math.min(dt,.1):0;nav.lastX=p.x;nav.lastY=p.y;
       if(nav.stuck>2)return stopNavigationV2830('路径受阻，已停止；可手动移动后重试。');
-      if(near){nav.index++;if(nav.index>=nav.route.length){if(nav.poi)return enterTappedPoiV2904(nav);return stopNavigationV2830(nav.silent?'':'已到目标附近，请点击交互。');}nav.target=nav.route[nav.index];FLAT_WORLD.target=nav.target;FLAT_WORLD.tapTargetFx={...nav.target,startedAt:performance.now()};}
+      if(near){nav.index++;if(nav.index>=nav.route.length){if(nav.poi)return enterTappedPoiV2904(nav);return stopNavigationV2830(nav.silent?'':'已到目标附近，请点击交互。',true);}nav.target=nav.route[nav.index];FLAT_WORLD.target=nav.target;FLAT_WORLD.tapTargetFx={...nav.target,startedAt:performance.now()};}
     }
 
     function explorationProgressV2829(){
@@ -16123,13 +16154,49 @@ function villageEnhanceV286897(){
       const c=document.createElement('canvas');c.width=56;c.height=100;const ctx=c.getContext('2d'),rgb=['105,240,174','255,215,106','142,212,255'][type],g=ctx.createLinearGradient(0,100,0,0);
       g.addColorStop(0,`rgba(${rgb},.42)`);g.addColorStop(.6,`rgba(${rgb},.16)`);g.addColorStop(1,`rgba(${rgb},0)`);ctx.fillStyle=g;ctx.fillRect(6,0,44,100);EXPLORATION_BEACONS_V286889.set(type,c);return c;
     }
+    function drawFieldHerb(ctx,selected,claimed){
+      ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+      ctx.fillStyle='rgba(21,36,26,.45)';ctx.beginPath();ctx.ellipse(0,12,selected?24:17,6,0,0,Math.PI*2);ctx.fill();
+      if(claimed){
+        ctx.strokeStyle='#3f4c39';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-5,10);ctx.lineTo(-9,1);ctx.moveTo(0,11);ctx.lineTo(2,-1);ctx.moveTo(3,11);ctx.lineTo(10,4);ctx.stroke();
+        ctx.strokeStyle='#a39b77';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-10,1);ctx.lineTo(-8,0);ctx.moveTo(1,-1);ctx.lineTo(3,-1);ctx.stroke();
+        ctx.restore();return;
+      }
+      if(selected){
+        ctx.fillStyle='rgba(33,72,55,.36)';ctx.strokeStyle='#9ad5ae';ctx.lineWidth=2;
+        ctx.beginPath();ctx.ellipse(0,12,29,10,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.strokeStyle='#f4dca0';ctx.beginPath();ctx.ellipse(0,12,29,10,0,.12*Math.PI,.92*Math.PI);ctx.stroke();
+      }
+      ctx.strokeStyle='#314e38';ctx.lineWidth=2.8;ctx.beginPath();ctx.moveTo(0,11);ctx.quadraticCurveTo(-8,-7,0,-25);ctx.quadraticCurveTo(5,-34,6,-39);ctx.stroke();
+      // Alternating blades grow from different joints of the curved stem. Only the two youngest tips catch the light.
+      const leaf=(bx,by,upperX,upperY,x,y,lowerX,lowerY,color,lit=false)=>{
+        ctx.beginPath();ctx.moveTo(bx,by);ctx.quadraticCurveTo(upperX,upperY,x,y);ctx.quadraticCurveTo(lowerX,lowerY,bx,by);
+        ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#354c3c';ctx.lineWidth=1.2;ctx.stroke();
+        const veinX=(upperX+lowerX)/2,veinY=(upperY+lowerY)/2;
+        ctx.beginPath();ctx.moveTo(bx,by);ctx.quadraticCurveTo(veinX,veinY,x*.86+bx*.14,y*.86+by*.14);ctx.strokeStyle='#a9bc8a';ctx.lineWidth=.8;ctx.stroke();
+        if(selected&&lit){ctx.beginPath();ctx.moveTo(x*.80+veinX*.20,y*.80+veinY*.20);ctx.lineTo(x,y);ctx.strokeStyle='#fff0bb';ctx.lineWidth=2.3;ctx.stroke();}
+      };
+      leaf(-2,5,-15,-10,-24,1,-13,1,'#718d69');
+      leaf(-3,0,6,-15,24,-8,9,-6,'#82a378');
+      leaf(-3,-9,-11,-27,-24,-23,-14,-13,'#759775');
+      leaf(-1,-20,8,-37,22,-32,11,-21,'#86a97c',true);
+      leaf(2,-29,1,-41,12,-45,11,-34,'#a1b17e',true);
+      if(!selected&&typeof Path2D==='function'){
+        ctx.fillStyle='#344b38';ctx.beginPath();ctx.arc(-16,9,9,0,Math.PI*2);ctx.fill();
+        drawXtGlyphV2868122(ctx,'herb',-16,9,18,'#f0dca0',2.7);
+      }
+      ctx.restore();
+    }
     function drawExplorationPresenceV286889(ctx,o){
-      const done=!!explorationV2828().claimed[o.id],quality=mapAliveQualityV2893(),active=!done&&exploredPointV2828(o.x,o.y)&&quality!=='off';
+      const done=!!explorationV2828().claimed[o.id],selected=o===fieldHerbFocus(),quality=mapAliveQualityV2893(),active=!done&&!selected&&exploredPointV2828(o.x,o.y)&&quality!=='off';
       ctx.save();const baseAlpha=ctx.globalAlpha;
       if(active){
         const animate=quality==='high'&&!PERF_CONFIG.lowEnd&&!mapAliveCalmV2893(),pulse=animate?(Math.sin(performance.now()*.002+o.x)+1)/2:0;
         if(quality==='high'&&!PERF_CONFIG.lowEnd){ctx.globalAlpha*=.8+pulse*.2;ctx.drawImage(explorationBeaconV286889(o.exploreTypeV2828),-28,-80,56,100);}
         ctx.strokeStyle=['#69bf98','#c8a34e','#72aabf'][o.exploreTypeV2828]||'#72aabf';ctx.lineWidth=1.8;ctx.beginPath();ctx.ellipse(0,15,28+pulse*3,10+pulse,0,0,Math.PI*2);ctx.stroke();
+      }
+      if(o.exploreTypeV2828===0){
+        ctx.globalAlpha=baseAlpha;drawFieldHerb(ctx,selected,done);ctx.restore();return;
       }
       ctx.scale(1.38,1.38);ctx.fillStyle=done?'#7c8980':'#d4bd7e';ctx.beginPath();ctx.ellipse(0,13,20,7,0,0,Math.PI*2);ctx.fill();
       // V28.68.122 (A8): jade-ink medallion with a gold line glyph instead of an emoji; static, so effects-off and reduced motion need no branch.
@@ -16159,7 +16226,8 @@ function villageEnhanceV286897(){
       ctx.save();ctx.translate(o.x,o.y);
       const near=FLAT_WORLD.nearby?.id===o.id;
       const kind=getPoiVisualKind(o);
-      if(near&&!joinedArchitectureReadyV286896(o)&&!sectScenePoiV286896(o)&&!wildSceneRoomV286898(o)){ctx.fillStyle='rgba(239,201,108,.12)';ctx.beginPath();ctx.arc(0,2,o.r+16,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(239,201,108,.78)';ctx.setLineDash([8,8]);ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([])}
+      const harvested=o.exploreTypeV2828===0&&player.explorationV2828?.maps?.[currentRegion]?.claimed?.[o.id];
+      if(near&&o!==fieldHerbFocus()&&!harvested&&!joinedArchitectureReadyV286896(o)&&!sectScenePoiV286896(o)&&!wildSceneRoomV286898(o)){ctx.fillStyle='rgba(239,201,108,.12)';ctx.beginPath();ctx.arc(0,2,o.r+16,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(239,201,108,.78)';ctx.setLineDash([8,8]);ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([])}
       ctx.save();
       if(typeof landmarkPoiApplyV2893==='function')landmarkPoiApplyV2893(ctx,o);
       if(sectScenePoiV286896(o)||wildSceneRoomV286898(o)){
