@@ -304,13 +304,8 @@ tri=np.array([t.vertices[:] for t in mesh.loop_triangles],dtype='<u2')
 joint=np.zeros((len(p),4),dtype=np.uint8)
 skin=np.zeros_like(joint)
 walk=np.array([item.vector[:] for item in mesh.attributes['Walking reference'].data])
-# The reference normal and point must experience the same weighted transform.
-# Invert it once here; drawing then uses the original GLB animation unchanged.
-faces_normal=np.cross(walk[tri[:,1]]-walk[tri[:,0]],walk[tri[:,2]]-walk[tri[:,0]])
-walk_normal=np.zeros_like(walk)
-for col in tri.T:
-    np.add.at(walk_normal,col,faces_normal)
-walk_normal/=np.maximum(np.linalg.norm(walk_normal,axis=1)[:,None],1e-12)
+# Initialize the walking bind from the reference sculpt before fitting the
+# moving junctions to the clip. Pure paw vertices retain their planted soles.
 walk_bind=np.zeros_like(walk)
 rim=[]
 for v in mesh.vertices:
@@ -331,15 +326,17 @@ for v in mesh.vertices:
     amt=min(1,leg*6)
     pos=np.linalg.solve(m[:3,:3],walk[v.index]-m[:3,3])
     walk_bind[v.index]=p[v.index]*(1-amt)+pos*amt
-    normal=np.linalg.solve(m[:3,:3],walk_normal[v.index])
-    walk_normal[v.index]=unit((1-amt)*n[v.index]+amt*unit(normal))
 assert len(rim)>=12
 rim.sort(key=lambda i:math.atan2(p[i,0],p[i,2]-.014))
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from kitten_deform import walk_matrices, refine_walk
+matrices=walk_matrices(ASSETS/'orange-cat.glb',BONES)
+tri,p,walk_bind,n,walk_normal,joint,skin=refine_walk(tri,p,walk_bind,n,joint,skin,matrices)
 
 # Use the exact brush palette and washes already baked into the face atlas.
 # The four-byte rig data and these pigments are shared by all clones. White and
 # glow are still painted by cat-coats.js in these same seated coordinates.
-sys.path.insert(0,str(Path(__file__).resolve().parent))
 from cap_texture import coat_painter
 xyz=p[:,[0,2,1]].copy()
 xyz[:,1]*=-1

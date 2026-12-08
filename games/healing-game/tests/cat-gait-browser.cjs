@@ -20,6 +20,75 @@ const MAX_JOINT_GAP = 0.015;
 // endpoints inside Haunch/Body (proximal ring 0) and RearPaw (distal ring 6).
 const MAX_SOCKET_EXPOSURE = 0.0;
 
+// The continuous coat has no sockets or hidden end caps. Verify that it is
+// one closed, consistently wound surface, including duplicate UV vertices.
+// Then measure each moving edge against its own seated length at every phase.
+function installCoatProbe() {
+  function prepare(fur) {
+    const g = fur.geometry, seat = g.attributes.l2SeatPosition, index = g.index;
+    const joints = g.attributes.skinIndex, weights = g.attributes.skinWeight;
+    const names = fur.skeleton.bones.map(b => b.name.replace(/\./g, ''));
+    const xyz = new Map(), representative = [], duplicates = [], physical = new Map(), spans = [];
+    for (let i = 0; i < seat.count; i++) {
+      const key = [seat.getX(i),seat.getY(i),seat.getZ(i)].join(',');
+      if (!xyz.has(key)) xyz.set(key, i);
+      const first = xyz.get(key);
+      representative.push(first);
+      if (i !== first) duplicates.push([first, i]);
+    }
+    const connected = representative.slice();
+    function root(i) {
+      while (connected[i] !== i) { connected[i] = connected[connected[i]]; i = connected[i]; }
+      return i;
+    }
+    function jointAt(a, b) {
+      const influence = {};
+      for (const v of [a,b]) for (const component of ['getX','getY','getZ','getW']) {
+        const name = names[joints[component](v)], w = weights[component](v);
+        if (w > 0) influence[name] = (influence[name] || 0) + w;
+      }
+      const limb = Object.keys(influence).filter(n => /^(Front|Rear|Tail)/.test(n))
+        .sort((a,b) => influence[b]-influence[a])[0];
+      if (!limb) return null;
+      if (limb.startsWith('Tail')) return 'tailRoot';
+      const side = limb.slice(-1);
+      const region = {FrontUpper:'shoulder', FrontLower:'elbow', FrontPaw:'wrist',
+        RearUpper:'hip', RearLower:'knee', RearAnkle:'hock', RearPaw:'ankle'};
+      return region[limb.slice(0,-1)] + side;
+    }
+    for (let i = 0; i < index.count; i+=3) for (let side=0; side<3; side++) {
+      const a = representative[index.getX(i+side)], b = representative[index.getX(i+(side+1)%3)];
+      if (a === b) throw Error('Collapsed triangle in kitten fur');
+      const key = Math.min(a,b)*seat.count + Math.max(a,b), direction = a<b ? 1 : -1;
+      let edge = physical.get(key);
+      if (!edge) {
+        physical.set(key, edge = {uses:0, winding:0});
+        connected[root(a)] = root(b);
+        const joint = jointAt(a,b);
+        if (joint) spans.push({a:3*a, b:3*b, joint, rest:Math.hypot(
+          seat.getX(a)-seat.getX(b), seat.getY(a)-seat.getY(b), seat.getZ(a)-seat.getZ(b))});
+      }
+      edge.uses++; edge.winding += direction;
+    }
+    for (const edge of physical.values()) {
+      if (edge.uses !== 2 || edge.winding !== 0) throw Error('Open or folded seam in kitten fur');
+    }
+    if (new Set(representative.map(root)).size !== 1) throw Error('Disconnected kitten fur');
+    const regions = [...new Set(spans.map(edge => edge.joint))];
+    if (regions.length !== 15 || !duplicates.length) throw Error('Incomplete welded kitten landmarks');
+    return {spans, duplicates, regions};
+  }
+  window.measureCoat = (k, fur, posed) => {
+    const rig = k.weldedGaitRig || (k.weldedGaitRig = prepare(fur));
+    const joints = Object.fromEntries(rig.regions.map(name => [name,0]));
+    const distance = (a,b) => Math.hypot(posed[a]-posed[b], posed[a+1]-posed[b+1], posed[a+2]-posed[b+2]);
+    for (const {a,b,joint,rest} of rig.spans) joints[joint] = Math.max(joints[joint], distance(a,b)-rest);
+    joints.seam = 0;
+    for (const [a,b] of rig.duplicates) joints.seam = Math.max(joints.seam, distance(3*a,3*b));
+    return joints;
+  };
+}
+
 function measure(kind) {
   const k = __kittens.list.find(k=>k.kind.id===kind && k.catModel);
   k.root.updateWorldMatrix(true,true);
@@ -73,6 +142,12 @@ function measure(kind) {
       else if (mn === 'Anatomical closures • transferred fur') cap = n;
       else if (mn === 'Hidden hind shins • approved coat') shin = n;
     });
+    if (k.catPose?.kitten) {
+      if (!fur || cap || shin) throw Error('Expected a single integrated fur skin');
+      k.jointRig = { fur, welded:true };
+    } else k.jointRig = prepareSockets(fur, cap, shin);
+  }
+  function prepareSockets(fur, cap, shin) {
     const furPos = fur.geometry.attributes.l2SeatPosition || fur.geometry.attributes.position;
     const furIdx = fur.geometry.index.array;
     const furPart = Array.from({length: furPos.count}, (_, i) => partOf(fur, i));
@@ -158,7 +233,7 @@ function measure(kind) {
       let mx = 0; for (let i = 0; i < 56; i++) mx += shinPos.getX(i);
       if (mx > 0) { shinSide.L = 1; shinSide.R = 0; }
     }
-    k.jointRig = { fur, cap, shin, grpTris, capTris, shoulder, hip, tailRoot, edgeSets, shinSide };
+    return { fur, cap, shin, grpTris, capTris, shoulder, hip, tailRoot, edgeSets, shinSide };
   }
   k.catModel.traverse(n=>{if(n.isSkinnedMesh)n.skeleton.update();});
   const paws={};
@@ -184,6 +259,13 @@ function measure(kind) {
   };
   const jr = k.jointRig;
   const furP = skinMeshToModel(jr.fur);
+  function sample(joints) {
+    return {kind,x:k.x,z:k.z,yaw:k.yaw,phase:k.catWalkAction.time/k.catWalkAction.getClip().duration,
+    stand:k.catStand ?? (k.catWalkActive ? 1 : 0),active:k.catWalkActive,moving:k.moving,speed:k.catWalkSpeed,actual:k.catWalkActualSpeed,
+    hz:k.catWalkAction.getEffectiveTimeScale()/k.catWalkAction.getClip().duration,
+    stride:k.catWalkStride*k.catWalkScale*k.size,paws,joints};
+  }
+  if (jr.welded) return sample(measureCoat(k, jr.fur, furP));
   const capP = jr.cap ? skinMeshToModel(jr.cap) : null;
   const shinP = jr.shin ? skinMeshToModel(jr.shin) : null;
 
@@ -349,10 +431,7 @@ function measure(kind) {
   }
   joints.tailRoot = Math.max(0, maxOutside(jr.tailRoot, furP, bodySurf));
 
-  return {kind,x:k.x,z:k.z,yaw:k.yaw,phase:k.catWalkAction.time/k.catWalkAction.getClip().duration,
-    stand:k.catStand ?? (k.catWalkActive ? 1 : 0),active:k.catWalkActive,moving:k.moving,speed:k.catWalkSpeed,actual:k.catWalkActualSpeed,
-    hz:k.catWalkAction.getEffectiveTimeScale()/k.catWalkAction.getClip().duration,
-    stride:k.catWalkStride*k.catWalkScale*k.size,paws,joints};
+  return sample(joints);
 }
 (async()=>{
   const server=await f.server({root:process.env.CAT_GAIT_SITE,spawnSequence:Array.from({length:8}, (_,i) => kinds[i % kinds.length])});
@@ -361,6 +440,7 @@ function measure(kind) {
     const test=await f.fresh(browser,{mobile:false,randomSeed:638471}),page=test.page;
     try {
       await f.start(test,server.url);
+      await page.evaluate(installCoatProbe);
       await page.waitForFunction(()=>__kittens.list.every(k=>k.catModel));
       await page.waitForTimeout(1500); // actual, live chapter-two movement first
       await page.screenshot({path:f.path.join(out,'live-game.png')});
@@ -376,7 +456,7 @@ function measure(kind) {
           __catTestScene.updateMatrixWorld(true);gaitRenderer.call(__catTestRenderer,__catTestScene,camera);
         };
       });
-      const GAP_KEYS = ['shoulderL','shoulderR','elbowL','elbowR','wristL','wristR','hipL','hipR','thighL','thighR','ankleL','ankleR','tailRoot'];
+      const GAP_KEYS = ['shoulderL','shoulderR','elbowL','elbowR','wristL','wristR','hipL','hipR','thighL','thighR','ankleL','ankleR','tailRoot','kneeL','kneeR','hockL','hockR','seam'];
       for(const kind of kinds) {
         if(captureFrames) f.fs.mkdirSync(f.path.join(out,kind+'-frames'),{recursive:true});
         await page.evaluate(kind=>{
