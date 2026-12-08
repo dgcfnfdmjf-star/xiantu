@@ -178,9 +178,9 @@
     var head = bones.Head;
     if (!head || !bones.Body || !bones.TailRoot || !bones.FrontPawL || !bones.FrontPawR ||
         !bones.FrontLowerL || !bones.FrontLowerR || !parts.length) return null;
-    if (owner.l2Kitten && (!bones.FrontUpperL || !bones.FrontUpperR)) return null;
-    var coat = owner.l2Kitten && owner.kind.id;
-    var pose = { kitten: !!owner.l2Kitten, kind: coat, coat: coat === 'white' || coat === 'glow' ? coat : null, shape: { value: new T.Vector4(0,0,0,0) },
+    var coat = owner.l2Coat;
+    if (coat && (!bones.FrontUpperL || !bones.FrontUpperR)) return null;
+    var pose = { kitten: !!coat, kind: coat, coat: coat === 'white' || coat === 'glow' ? coat : null, shape: { value: new T.Vector4(0,0,0,0) },
       armRotation: { value:Array.from({length:6},function () { return new T.Quaternion(); }) },
       armTranslation: { value:Array.from({length:6},function () { return new T.Quaternion(0,0,0,0); }) },
       bones: bones, head: head, body: bones.Body, tailRoot: bones.TailRoot, tailMid: bones.TailMid, tailTip: bones.TailTip,

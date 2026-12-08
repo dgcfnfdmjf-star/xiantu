@@ -1,30 +1,36 @@
-"""Playable Level 2 kittens, after the V9.5 freeze and the shared rig hooks."""
+"""Level 2 kitten surfaces, after the V9.5 freeze and the shared rig hooks."""
 
 # attachStage and snowCat have their own cast and choreography.
+replace("  function attach(k) {", """  function createKittenVisual(owner, template, height, kind, animate) {
+    owner.l2Coat = kind;
+    try {
+      createVisual(owner, template, height, animate);
+      if (!window.GardenCatPose.create(owner)) throw new Error('Incomplete kitten rig');
+    } catch (e) {
+      if (owner.catVisual) {
+        window.GardenCatModels.remove(owner);
+        owner.root.remove(owner.catVisual);
+        owner.catVisual = owner.catModel = null;
+        delete owner.catFootprint;
+        delete owner.catMotion;
+      }
+      delete owner.l2Coat;
+      throw e;
+    }
+  }
+
+  function attach(k) {""")
 replace("    if (!active || !k || k.dead || k.catVisual || !COATS[k.kind.id]) return;",
         """    if (!active || !k || k.dead || k.catVisual) return;
     var kind = k.kind.id, templateKind = kind === 'white' || kind === 'glow' ? 'orange' : kind;
     if (!COATS[templateKind]) return;""")
 replace("    load(k.kind.id).then(function (template) {\n", "    load(templateKind).then(function (template) {\n")
 replace("        createVisual(k, template, KITTEN_HEIGHT, true);\n        k.inner.visible = false;",
-        """        k.l2Kitten = true;
-        createVisual(k, template, KITTEN_HEIGHT, true);
-        if (!window.GardenCatPose.create(k)) throw new Error('Incomplete kitten rig');
-        k.inner.visible = false;""")
-replace("      } catch (e) { /* Keep the original, interactive cat if a malformed rig cannot clone. */ }",
-        """      } catch (e) {
-        if (k.catVisual) {
-          window.GardenCatModels.remove(k);
-          k.root.remove(k.catVisual);
-          k.catVisual = k.catModel = null;
-          delete k.catFootprint;
-          delete k.catMotion;
-        }
-        delete k.l2Kitten;
-        k.inner.visible = true;
-      }""")
+        "        createKittenVisual(k, template, KITTEN_HEIGHT, kind, true);\n        k.inner.visible = false;")
+replace("try { createVisual(cat, template, AMBIENT_HEIGHT, false); }",
+        "try { createKittenVisual(cat, template, AMBIENT_HEIGHT, 'orange', false); }")
 replace("      var breathe = Math.sin(t * (k.state === 'sleep' ? .9 : 1.5) + k.phase);",
-        """      if (k.l2Kitten && k.catPose) {
+        """      if (k.l2Coat && k.catPose) {
         window.GardenCatPose.bodyScale(k);
         return true;
       }
