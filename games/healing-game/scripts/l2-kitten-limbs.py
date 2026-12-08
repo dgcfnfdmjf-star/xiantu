@@ -29,6 +29,13 @@ replace("        createVisual(k, template, KITTEN_HEIGHT, true);\n        k.inne
         "        createKittenVisual(k, template, KITTEN_HEIGHT, kind, true);\n        k.inner.visible = false;")
 replace("try { createVisual(cat, template, AMBIENT_HEIGHT, false); }",
         "try { createKittenVisual(cat, template, AMBIENT_HEIGHT, 'orange', false); }")
+replace("      cat.catVisual.scale.y = 1 + Math.sin(t * 1.6)",
+        """      window.GardenCatPose.blink(cat.catPose, 1 - cat.k + cat.k * (Math.sin(t * .9) > .97 ? .8 : 0));
+      cat.catVisual.scale.y = 1 + Math.sin(t * 1.6)""")
+replace("      z.s.position.set(0.45 + p * 0.15, 0.5 + p * 0.55, Math.sin(p * 6) * 0.08);",
+        """      if (cat.catVisual) {
+        z.s.position.set(.12 + p * .16, cat.catHeight * cat.catVisual.scale.y + .12 + p * .38, Math.sin(p * 6) * .08);
+      } else z.s.position.set(0.45 + p * 0.15, 0.5 + p * 0.55, Math.sin(p * 6) * 0.08);""")
 replace("      var breathe = Math.sin(t * (k.state === 'sleep' ? .9 : 1.5) + k.phase);",
         """      if (k.l2Coat && k.catPose) {
         window.GardenCatPose.bodyScale(k);
