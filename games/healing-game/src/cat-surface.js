@@ -80,6 +80,7 @@
       shader.uniforms.catEars = pose.uEars;
       if (pose.kitten) {
         shader.uniforms.catKitten = pose.shape;
+        shader.uniforms.catTailBones = pose.tailBones;
         shader.uniforms.armRotation = pose.armRotation;
         shader.uniforms.armTranslation = pose.armTranslation;
       }
@@ -88,6 +89,7 @@
         attribute vec3 l2SeatPosition, l2SeatNormal;
         #ifdef KITTEN_LIMBS
           uniform vec4 catKitten;
+          uniform vec3 catTailBones;
           attribute vec4 catLimb;
           uniform vec4 armRotation[6], armTranslation[6];
           vec3 catRotate(vec4 q, vec3 v) { return v + 2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
@@ -120,27 +122,25 @@
               resting = catRotate(real,resting) + 2.*(real.w*dual.xyz-dual.w*real.xyz+cross(real.xyz,dual.xyz));
               restingN = catRotate(real,restingN);
             }
-            bool turnTail = catLimb.w > .999 && catStand > 0. && catStand < 1.;
-            if (turnTail) objectNormal = mix(restingN,objectNormal,catStand);
           #else
             vec3 resting = catSeatPoint(seat), restingN = catSeatNormal(seat,seatN);
           #endif
         `)
         .replace('#include <skinnormal_vertex>', `
           #include <skinnormal_vertex>
-          #ifdef KITTEN_LIMBS
-            if (!turnTail)
+          #if defined(KITTEN_LIMBS) && defined(USE_SKINNING)
+            if (catLimb.w > 0. && blend > 0. && blend < 1.) {
+              vec4 delta = min(abs(skinIndex-catTailBones.x),min(abs(skinIndex-catTailBones.y),abs(skinIndex-catTailBones.z)));
+              vec4 tw = skinWeight * (1.-step(vec4(.5),delta));
+              mat4 tail = bindMatrixInverse * (tw.x*boneMatX + tw.y*boneMatY + tw.z*boneMatZ + tw.w*boneMatW) * bindMatrix;
+              resting = (1.-catLimb.w)*resting + (tail*vec4(resting,1.)).xyz;
+              restingN = (1.-catLimb.w)*restingN + mat3(tail)*restingN;
+            }
           #endif
           if (blend < 1.) objectNormal = mix(restingN,objectNormal,blend);
         `)
         .replace('#include <skinning_vertex>', `
-          #ifdef KITTEN_LIMBS
-            if (turnTail) transformed = mix(resting, transformed, catStand);
-          #endif
           #include <skinning_vertex>
-          #ifdef KITTEN_LIMBS
-            if (!turnTail)
-          #endif
           if (blend < 1.) transformed = mix(resting,transformed,blend);
           #ifdef KITTEN_LIMBS
             transformed.y -= catKitten.z * smoothstep(.04,.30,transformed.y);
@@ -186,6 +186,10 @@
       bones: bones, head: head, body: bones.Body, tailRoot: bones.TailRoot, tailMid: bones.TailMid, tailTip: bones.TailTip,
       stand: { value: 0 }, uMotion: { value: new T.Vector4(0, 0, 0, 0) }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() },
       parts: parts, face: [], eyes: [], materials: [], seatHead: new T.Object3D(), capturedHead: new T.Object3D() };
+    if (coat) {
+      var rig = parts[0].skeleton.bones;
+      pose.tailBones = { value:new T.Vector3(rig.indexOf(pose.tailRoot),rig.indexOf(pose.tailMid),rig.indexOf(pose.tailTip)) };
+    }
     head.updateMatrix();
     pose.inverseBindHead = head.matrix.clone().invert();
     // These two legacy draws close the cut walking model. The playable skin

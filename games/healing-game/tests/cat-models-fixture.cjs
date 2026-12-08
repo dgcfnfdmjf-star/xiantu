@@ -21,15 +21,19 @@ function instrument(html, spawnSequence) {
     // Mirror GPU normalization without changing shared geometry or the running game.
     (function(){var skinPoint=new THREE.Vector3(),skinResult=new THREE.Vector3(),skinTemp=new THREE.Vector3(),skinMatrix=new THREE.Matrix4();
       var components=['getX','getY','getZ','getW'];
-      window.__catTestSkinVertex=function(node,index,point){
+      window.__catTestSkinVertex=function(node,index,point,tailOnly){
         var morph=node.geometry.morphAttributes.position||[];
         for(var m=0;m<morph.length;m++)if(node.morphTargetInfluences[m])point.addScaledVector(skinTemp.fromBufferAttribute(morph[m],index),node.morphTargetInfluences[m]);
         var weights=node.geometry.attributes.skinWeight,joints=node.geometry.attributes.skinIndex,divisor=1;
         if(weights.normalized){if(weights.array instanceof Uint8Array)divisor=255;else if(weights.array instanceof Uint16Array)divisor=65535;else throw Error('Unsupported normalized test skin weights');}
         skinPoint.copy(point).applyMatrix4(node.bindMatrix);skinResult.set(0,0,0);
-        for(var j=0;j<4;j++){var weight=weights[components[j]](index)/divisor;if(!weight)continue;
-          skinMatrix.fromArray(node.skeleton.boneMatrices,joints[components[j]](index)*16);
+        var total=0;
+        for(var j=0;j<4;j++){var weight=weights[components[j]](index)/divisor,bone=joints[components[j]](index);
+          if(!weight || (tailOnly && !node.skeleton.bones[bone].name.startsWith('Tail')))continue;
+          total+=weight;
+          skinMatrix.fromArray(node.skeleton.boneMatrices,bone*16);
           skinTemp.copy(skinPoint).applyMatrix4(skinMatrix);skinResult.addScaledVector(skinTemp,weight);}
+        if(tailOnly) return total ? point.lerp(skinResult.multiplyScalar(1/total).applyMatrix4(node.bindMatrixInverse),total) : point;
         return point.copy(skinResult).applyMatrix4(node.bindMatrixInverse);
       };
       // CPU counterpart of the drawn surface, including the gameplay-only
@@ -40,7 +44,6 @@ function instrument(html, spawnSequence) {
         var attrs=node.geometry.attributes, stand=node.l2stand && node.l2stand.value;
         point.fromBufferAttribute(attrs.position,i);
         var limb=attrs.catLimb, shape=k.catPose && k.catPose.shape && k.catPose.shape.value;
-        var tail=limb && limb.getW(i)>.999 && stand>0 && stand<1;
         if(node.l2stand && stand<1){
           bindPoint.fromBufferAttribute(attrs.l2SeatPosition,i);
           var wx=limb ? limb.getX(i) : 0, wy=limb ? limb.getY(i) : 0, wz=limb ? limb.getZ(i) : 0;
@@ -60,11 +63,11 @@ function instrument(html, spawnSequence) {
             translate.copy(dual).multiply(real.conjugate());
             seatedPoint.x+=2*inv*translate.x; seatedPoint.y+=2*inv*translate.y; seatedPoint.z+=2*inv*translate.z;
           }
-          if(tail) point.lerp(seatedPoint,1-stand);
+          if(limb && limb.getW(i)>0 && stand>0) __catTestSkinVertex(node,i,seatedPoint,true);
         }
         if(node.isSkinnedMesh && node.material.skinning) __catTestSkinVertex(node,i,point);
         if(!node.l2stand) return point;
-        if(!tail && stand<1) point.lerp(seatedPoint,1-stand);
+        if(stand<1) point.lerp(seatedPoint,1-stand);
         if(shape) point.y-=shape.z*THREE.MathUtils.smoothstep(point.y,.04,.30);
         return point;
       };

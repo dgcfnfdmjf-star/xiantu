@@ -244,6 +244,8 @@
     var lift = hug ? smooth(.095,.35,h) * (1-smooth(.67,.94,h)) : 0;
     var wrap = hug ? smooth(.32,.55,h) * (1-smooth(.69,.94,h)) : 0;
     var carry = hug ? 1-smooth(0,.15,h) : 0;
+    var air = k.state === 'hop' ? k.hopT/k.hopDur : 0;
+    var tuck = smooth(.10,.40,air)*(1-smooth(.54,.89,air));
     var beat = (k.playT || 0)/.60 + (k.phase > Math.PI ? 1 : 0);
     var head = pose.head, shape = pose.shape.value, strongest = 0;
     shape.w = 0;
@@ -262,7 +264,14 @@
         arm.advance = arm.lastAdvance*carry;
         weight += (arm.lastWeight-weight)*carry;
         wrist = (.23*lift-.28*wrap+.45*carry*arm.lastWeight)*strength;
-      } else { arm.lastWeight = 0; arm.lastAdvance = 0; }
+      } else {
+        arm.lastWeight = 0; arm.lastAdvance = 0;
+        if (tuck) {
+          weight = tuck;
+          angles.set(.24,-.88,0,arm.sign*.07).multiplyScalar(tuck*strength);
+          wrist = .35*tuck*strength;
+        }
+      }
       shape.setComponent(i,weight);
       shape.w = Math.max(shape.w,arm.advance);
       strongest = Math.max(strongest,weight);
@@ -297,13 +306,19 @@
     for (var j = 0; j < chain.length; j++) {
       var link = chain[j], bone = link.bone;
       link.walkP.copy(bone.position); link.walkQ.copy(bone.quaternion);
-      if (j === 0) bone.position.lerp(link.restP,1-stand);
+      if (j === 0) {
+        bone.position.lerp(link.restP,1-stand);
+        bone.quaternion.copy(link.restQ).slerp(link.walkQ,stand);
+      }
       else {
         var parent = chain[j-1];
-        rump.copy(link.walkP).sub(parent.walkP).applyQuaternion(q.copy(parent.walkQ).invert());
+        q.copy(parent.walkQ).invert();
+        rump.copy(link.walkP).sub(parent.walkP).applyQuaternion(q);
         bone.position.copy(link.localOffset).lerp(rump,stand).applyQuaternion(parent.bone.quaternion).add(parent.bone.position);
+        // Both absolute rotations approach a half-turn as the tail uncurls.
+        // Interpolate their small relative bend to keep the tip on the same arc.
+        bone.quaternion.copy(link.localRotation).slerp(q.multiply(link.walkQ),stand).premultiply(parent.bone.quaternion);
       }
-      bone.quaternion.copy(link.restQ).slerp(link.walkQ,stand);
     }
   }
 
@@ -333,10 +348,14 @@
         if (pose.kitten) {
           pose.arms = [makeArm(pose,'L'),makeArm(pose,'R')];
           pose.tailChain = [pose.tailRoot,pose.tailMid,pose.tailTip].filter(Boolean).map(function (bone,i,chain) {
-            var offset = bone.position.clone();
-            if (i) offset.sub(chain[i-1].position).applyQuaternion(chain[i-1].quaternion.clone().invert());
+            var offset = bone.position.clone(), localRotation = bone.quaternion.clone();
+            if (i) {
+              var invParent = chain[i-1].quaternion.clone().invert();
+              offset.sub(chain[i-1].position).applyQuaternion(invParent);
+              localRotation.premultiply(invParent);
+            }
             return { bone: bone, restP: bone.position.clone(), restQ: bone.quaternion.clone(),
-              localOffset: offset, walkP: new T.Vector3(), walkQ: new T.Quaternion() };
+              localOffset: offset, localRotation: localRotation, walkP: new T.Vector3(), walkQ: new T.Quaternion() };
           });
         }
       }
