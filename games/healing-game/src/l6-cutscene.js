@@ -99,7 +99,7 @@
   }
   /* The four kittens (the gameplay coats, same Blender models) walk the last stretch of the lit path home in file
    * and curl up together under the cabin window. route u = 0..1 along their own walk (the stage maps it onto the path). */
-  var KITS = ['orange', 'calico', 'black', 'tabby'], KIT_T = 21, KIT_STEP = 2 * BEAT * 1, KIT_U0 = [0.86, 0.8, 0.74, 0.68];
+  var KITS = ['orange', 'calico', 'black', 'tabby'], KIT_T = 21, KIT_STEP = 2 * BEAT * 1, KIT_U0 = [0.85, 0.78, 0.70, 0.62];
   // each walk is a whole number of score beats (0.5 s at 120 bpm), so the kittens arrive on the score's beat grid: 24, 26, 28, 30 s
   function kitDur(i) { return 3 + 0.5 * i; }
   function kittenAt(i, t, out) {
@@ -410,7 +410,7 @@
    * polylines along the set's path: the last stretch from each kitten's waiting spot to the door, then under the
    * window. Home spots are offsets from the cabin (the window is at +0.28 on the cabin's front face). */
   var KIT_COL = { orange: 0xf2a65a, calico: 0xe8c9a0, black: 0x4a4658, tabby: 0xb98a5e };
-  var KIT_HOME = [[0.3, 0.86], [0.56, 0.82], [0.04, 0.92], [0.2, 1.14]], KIT_H = 0.62;
+  var KIT_HOME = [[0.10, 0.87], [-1.02, 1.00], [-0.48, 0.90], [-0.48, 1.50]], KIT_D1 = [0.92, 0.84, 0.85, 0.80], KIT_YAW = [0.28, -0.32, 0.04, 0.18], KIT_H = 0.62;
   function standIn(parent, color) {
     var g = new T.Group(), m = new T.MeshLambertMaterial({ color: color }), ink = new T.MeshBasicMaterial({ color: 0x2a2230 });
     var sph = new T.SphereGeometry(1, 12, 8), cone = new T.ConeGeometry(0.05, 0.09, 6);
@@ -425,40 +425,48 @@
     if (st.kits.length || !set || !set.path || !set.cabinAt) return;
     var n = 240, pts = [], cum = [0], j;
     for (j = 0; j <= n; j++) { var q = set.path(j / n); pts.push([q[0], q[1]]); if (j) cum.push(cum[j - 1] + Math.hypot(q[0] - pts[j - 1][0], q[1] - pts[j - 1][1])); }
-    var total = cum[n], top = set.top, CM = root.GardenCatModels;
+    var total = cum[n], top = set.top, CM = root.GardenCatModels, lants = set.lanterns || [];
     function at(d) { var k = 1; while (k < n && cum[k] < d) k++; var f = clamp((d - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]), 0, 1); return [lerp(pts[k - 1][0], pts[k][0], f), lerp(pts[k - 1][1], pts[k][1], f)]; }
+    function minLanternDist(p) { var best = 9, li; for (li = 0; li < lants.length; li++) { var lp = lants[li].position, dd = Math.hypot(p[0] - lp.x, p[1] - lp.z); if (dd < best) best = dd; } return best; }
     KITS.forEach(function (id, i) {
-      var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = 0.9 * total, route = [], m = 18;
+      var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = KIT_D1[i] * total, route = [], m = 18;
       for (j = 0; j <= m; j++) route.push(at(lerp(d0, d1, j / m)));
-      // the waiting spot sits a little to the side of the path, alternately left and right
-      var a = route[0], b = route[1], dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1, side = i % 2 ? 1 : -1;
-      route.unshift([a[0] - dz / dl * 0.16 * side, a[1] + dx / dl * 0.16 * side]); route.push(home);
+      // waiting spot beside the path on the side with lantern clearance
+      var a = route[0], b = route[1], dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1;
+      var pPos = [a[0] - dz / dl * 0.2, a[1] + dx / dl * 0.2], pNeg = [a[0] + dz / dl * 0.2, a[1] - dx / dl * 0.2];
+      var pref = i % 2 ? pPos : pNeg, alt = i % 2 ? pNeg : pPos;
+      route.unshift(minLanternDist(pref) >= 0.72 || minLanternDist(pref) >= minLanternDist(alt) ? pref : alt);
+      // gentle quadratic Bezier arc from the path into each kitten's cabin-front spot so paths stay clear
+      var last = route[route.length - 1], mid = [lerp(last[0], home[0], 0.5) + (i === 1 ? -0.18 : i === 2 ? -0.12 : 0), lerp(last[1], home[1], 0.5) + (i === 1 ? 0.14 : 0)];
+      for (j = 1; j <= 6; j++) { var u = j / 6, v = 1 - u; route.push([v * v * last[0] + 2 * v * u * mid[0] + u * u * home[0], v * v * last[1] + 2 * v * u * mid[1] + u * u * home[1]]); }
       var rc = [0]; for (j = 1; j < route.length; j++) rc.push(rc[j - 1] + Math.hypot(route[j][0] - route[j - 1][0], route[j][1] - route[j - 1][1]));
-      var r = new T.Group(); r.name = 'l6cs-kitten-' + id; r.position.set(route[0][0], top, route[0][1]); st.g.add(r);
+      var r = new T.Group(); r.name = 'l6cs-kitten-' + id; r.position.set(route[0][0], set.groundY ? set.groundY(route[0][0], route[0][1]) : top, route[0][1]); st.g.add(r);
       var inner = new T.Group(); r.add(inner);
       var K = { id: id, i: i, root: r, inner: inner, route: route, cum: rc, len: rc[rc.length - 1], home: home, owner: null, stand: standIn(inner, KIT_COL[id]) };
       st.kits.push(K);
       if (CM && CM.snowCat) CM.snowCat(id, inner, KIT_H, i * 2.39996).then(function (o) { if (o) { K.owner = o; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
     });
   }
-  function routeAt(K, d) {
+  function posAt(K, d) {
+    d = clamp(d, 0, K.len);
     var c = K.cum, k = 1; while (k < c.length - 1 && c[k] < d) k++;
     var a = K.route[k - 1], b = K.route[k], f = clamp((d - c[k - 1]) / Math.max(1e-6, c[k] - c[k - 1]), 0, 1);
-    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[0] - a[0], b[1] - a[1])];
+    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
   }
+  function routeAt(K, d) {
+    var p = posAt(K, d), eps = Math.min(0.18, K.len * 0.12), a = posAt(K, d - eps), b = posAt(K, d + eps);
+    return [p[0], p[1], Math.atan2(b[0] - a[0], b[1] - a[1])];
+  }
+  function turnTo(a, b, u) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * u; }
   // Every kitten from the frame alone: walk cadence = the distance covered / the clip's stride, so seek(t) repeats it.
   function poseKitten(K, k, top, t) {
-    var d = k.u * K.len, p = routeAt(K, d), r = K.root, o = K.owner;
-    r.position.set(p[0], top, p[1]);
-    var restYaw = Math.atan2(K.route[2][0] - K.route[0][0], K.route[2][1] - K.route[0][1]), n = K.route.length;
-    var arriveYaw = Math.atan2(K.home[0] - K.route[n - 2][0], K.home[1] - K.route[n - 2][1]);
-    // curled up facing the camera side (+z), turned a little towards each other
-    var homeYaw = 0.35 - 0.6 * (K.i % 3) / 2;
-    if (Math.abs(arriveYaw - homeYaw) > Math.PI) arriveYaw += arriveYaw < homeYaw ? 2 * Math.PI : -2 * Math.PI;
-    r.rotation.y = k.walking ? p[2] : k.home ? lerp(arriveYaw, homeYaw, k.curl) : lerp(restYaw + 0.9, restYaw, k.look);
-    // curled up: a little lower and rounder, breathing slowly
+    var d = k.u * K.len, p = routeAt(K, d), r = K.root, o = K.owner, gy = st.set && st.set.groundY ? st.set.groundY(p[0], p[1]) : top;
+    r.position.set(p[0], gy, p[1]);
+    var restYaw = routeAt(K, 0)[2], arriveYaw = routeAt(K, K.len)[2], homeYaw = KIT_YAW[K.i];
+    r.rotation.y = k.walking ? p[2] : k.home ? turnTo(arriveYaw, homeYaw, k.curl) : turnTo(restYaw + 0.8, restYaw, k.look);
+    // curled up: softly settled without squashing the head; GardenCatPose handles the sleeping head nod and shut eyes
     var curl = k.curl, br = o ? 1 : 1 + 0.018 * k.breath * soft;
-    K.inner.scale.set(1 + 0.06 * curl, (1 - 0.12 * curl) * br, 1 + 0.04 * curl);
+    K.inner.scale.set(1 + 0.03 * curl, (1 - 0.05 * curl) * br, 1 + 0.03 * curl);
     if (o && root.GardenCatMotion) {
       o.curl = curl;
       var stride = o.catWalkStride * o.catWalkScale;
@@ -667,7 +675,7 @@
       var la = spriteFade(B.halo, sl.a, cam, halfH); B.body.material.opacity = la; B.halo.material.opacity = la * 0.55;
     }
     // the window's light on the snow, and the kittens curled up in it
-    if (cab) { st.pool.position.set(cab.x + 0.2, top + 0.03, cab.z + 0.95); st.pool.scale.set(2.0, 1.3, 1); st.pool.material.opacity = f.cabin.pool; }
+    if (cab) { st.pool.position.set(cab.x - 0.25, top + 0.03, cab.z + 1.05); st.pool.scale.set(2.4, 1.5, 1); st.pool.material.opacity = f.cabin.pool; }
     for (i = 0; i < st.kits.length; i++) poseKitten(st.kits[i], f.kittens[i], top, t);
   }
   function isOpen() { return state === 'playing' || state === 'paused' || state === 'ended'; }
