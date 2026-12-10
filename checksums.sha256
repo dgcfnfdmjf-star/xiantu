@@ -1480,7 +1480,7 @@ df9635a20eda8c1bcfeb2ec62e68d7cfdd36d00d65bf959d8bf98e9f986afb7e  games/healing-
 9a8a01c20a96afa61e0659947ae556b5d2b3bd18c9feca48ae1affcb98273bc8  games/healing-game/scripts/l3-cutscene-v96.py
 c713663cf176ee47ac72384a6df8f80af7d56a9ab12b75f03805f85c60988f60  games/healing-game/scripts/l4-cutscene-v96.py
 07efe9a568425026d4e503f30550f59110150e71a361495c3b3c32bfb792eb9f  games/healing-game/scripts/l5-cutscene-v96.py
-fb6ed7a2236d919d8ef356aafce5355b1844968017c3e29cec9505738e15ccb1  games/healing-game/scripts/l6-chapter-v96.py
+848b473925fcf8cb9c6b402e12a7d405dad793dad9c29627b9b8a52297ff0a33  games/healing-game/scripts/l6-chapter-v96.py
 713fd5e5e844a6921f3832473db900e6baec630e751977a5b5705e7f65a98cb1  games/healing-game/scripts/l6-cutscene-v96.py
 8a33d687dd75160c24479c3c9bcf0cf273ad6a25a49305153a7fde1a8d6ac3fd  games/healing-game/scripts/l6-polish-v96.py
 3d509cdd7fef7a7ca9408457aa5df60f75ee952c12964d0d161ad526a67c3627  games/healing-game/scripts/l7-art.py
@@ -1496,13 +1496,13 @@ b456eeced3df74d061072802d2a3f997e7eace497ac2f3c0b2e2625ddd68e329  games/healing-
 f817ae4d2357930124d07e07ce2cdb9d9813215078b77f371a584465e246cb9f  games/healing-game/site/healing-game/cats/calico-cat.glb
 5340f5f375d06b92e7e49d36d80e594da0d85a3b0d26375bfdfcfba5116081a9  games/healing-game/site/healing-game/cats/orange-cat.glb
 4466f9865fc67ffb447f01a26547102d7c5fbe39fda4cef6e24a0cf6a522bef5  games/healing-game/site/healing-game/cats/tabby-cat.glb
-8495d8a4b3887dcd4e466d331ba97ec4de1516815990a28a0a11dbfa01d0d77e  games/healing-game/site/healing-game/index.html
+f24894dc8a2aa2c0670d240cc997e568ab13ddbf848fcc27e56365ba5ec3ac44  games/healing-game/site/healing-game/index.html
 19a90003e4b3b45c075b4c1da5a81341fddac954397d481e680a6ea3c1a5cb31  games/healing-game/site/healing-game/nightvoyage-bgm.mp3
 e5693018712e73daaa28379ad0d6adcc4d4a5bf2b63794057d86db9aa0e98066  games/healing-game/source/healing-game-v5.html
 bcd12d956d85551f537718f8f3f1f97dbb19831ff5852969c4f7c904f76ba4c6  games/healing-game/src/async-audio.js
 62ab026d0a4d9aa8a52bc77af6791a83f954cb3713d95daca64f5eba247f0c9f  games/healing-game/src/cat-models.js
-2a2e7339f7a1b5a96c29ee876656901003f90d5436ebe587e40df953635d528b  games/healing-game/src/cat-motion.js
-ded4dab3c2ee72cca76ab2fed0034a9c350f7eaa84b780140fc4cbcd5d81068f  games/healing-game/src/cat-pose.js
+2d3f8d5225a7fc64b92301c2ce54bad369c7fb71427508d49b1e3636e4dc4853  games/healing-game/src/cat-motion.js
+af3dd2682dc10f819dc850c584bcd4f1403c629e16a92b3549375656f61ce25d  games/healing-game/src/cat-pose.js
 32153648b52badc1b9239cc8e857fab03fbea306c2319ae973ba7cdd925b8eb7  games/healing-game/src/cat-surface.js
 f5c52c79dcf59bb97b7a8e6e98fcc66013e29ded5a493e48c5f50a7d71392c4f  games/healing-game/src/chime-chapter.css
 24a3f7052f453356d4e559e2bd563a0286ab9092e9e2f07b44b1328b5bcd9de9  games/healing-game/src/chime-chapter.js
@@ -1522,7 +1522,7 @@ ff2a9de2850df66f7f897b063b55cdfd94db3aef70e401a7ef225320a6df4b0a  games/healing-
 d0f55d8716b86094820b2a2dde8ec957b8aeb58a6e508ad81fd57b689e044d17  games/healing-game/src/l1-cutscene-music.js
 97b1139100889209182f4b79f966318c15f441286783fb87307d1b66b0dbbd45  games/healing-game/src/l1-cutscene.js
 2fdd3b91065a27ce9cab6eb3e0359224fb3ee37705fc36fbf2ca3af8b5d8310c  games/healing-game/src/l2-cutscene-music.js
-7528ebf7f7f7234622b9dc3ec6086a448cf6c56c623cbe369c3b1520c4d664da  games/healing-game/src/l2-cutscene.js
+1c02287a1d2fe3674fa815da26ee6d68a04605dae14a832faa3b28d95212fa88  games/healing-game/src/l2-cutscene.js
 97b702e513d9d98c83564369e0619329a39d5ae7b76ae6c6243bdfeda39697bd  games/healing-game/src/l3-cutscene-music.js
 911b7793fed14ab5aa4922485fcccb1f16bbbb2f0f0db9877658e38bc475374f  games/healing-game/src/l3-cutscene.js
 d57ea5ae5b98588147f5aec473b538c8d5c431edcde7f5200105c8e083147b7c  games/healing-game/src/l4-cutscene-music.js
@@ -1530,7 +1530,7 @@ acb4830872c93cc2d56469483c2c78cb4cacab7056082420cec76049218396e6  games/healing-
 121d4146222701cbdcf25206998d2b56a39dbfaff91cd2a3e7b2927203b5fb51  games/healing-game/src/l5-cutscene-music.js
 785d8e990a3586c0529b1c2bb76e69cbd328238b23e2cef13a2d466002629ebb  games/healing-game/src/l5-cutscene.js
 7a853885864543380b21354ecec4888d0b17b3d609d18d0b9490a72f0122b86a  games/healing-game/src/l6-cutscene-music.js
-c59e9b3e14fe50ccd3c7bc6b53ef99bbeb95a229c6ab38b7790469c2b07dd973  games/healing-game/src/l6-cutscene.js
+d6f5f9b7fdaa9f0a97dbbd13b4908f7f1d72c5e8b9e56245a20dd1967f441e5f  games/healing-game/src/l6-cutscene.js
 37e279b3aa09a1bdd4f32e482118a6e0cf3ab42ae75d2da5066dc199a805e4fa  games/healing-game/src/l7-cutscene.js
 6822e763f6917259dedbf103a16b47f8988b2f909e7d69722778243b4eb5381c  games/healing-game/src/l7-host.js
 469806a1c53dcfe92a15cfde2e8dda890cacb0b367061b3bc32ebc9f4a7aedbd  games/healing-game/src/l7-kite-rope.js
@@ -1547,7 +1547,7 @@ cb5bd7784bfa9a050951558274ef4d930221eede3b7d840408b97a5e0a93a7e1  games/healing-
 ff566590f97a6210e58a61655cc6df6094208da13678f6274c1f3c7be8b1578b  games/healing-game/src/save-guard.js
 88908009b89e5fcf0f2cb797679382442d4c61b4b241e57838c6066b1c4d1107  games/healing-game/src/save-session.js
 287ff93538510b640676f00d856e9ddd40a7cd10ee20ec48ef9d77ee14ac22dd  games/healing-game/src/snow-chapter.css
-33081454714207b673245f4b09fe3658eb2ce1316c66eb680f7817bb7a283b6b  games/healing-game/src/snow-chapter.js
+5db012056cf279e5ab2309ac88ba48cc1339388121c34a6cd3c6b8b46fb7a302  games/healing-game/src/snow-chapter.js
 2e4fb28ff0e86f939abf517b1803eff4f1aa579e037193828c3413e7a126c3ee  games/healing-game/src/snow-rules.js
 84c1f29cc872cb7b268141814beaeff526924e8c3351e1c2bb4e6327dee5fa71  games/healing-game/src/voyage.js
 8ee5140a653a86b468ff1c6e79a337ffcf4d4a337b62a235e78d2a58c553daa1  games/healing-game/tests/cat-gait-browser.cjs

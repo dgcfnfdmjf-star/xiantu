@@ -133,18 +133,28 @@
   }
 
   // Called on the seated endpoint from rest (after any directed stage action).
-  function seat(pose, motion, gazeStrength, motionStrength) {
+  function seat(pose, motion, gazeStrength, motionStrength, mood) {
     if (gazeStrength === undefined) gazeStrength = 1;
     if (motionStrength === undefined) motionStrength = 1;
     var breath = motion.breath * motionStrength;
-    pose.head.quaternion.multiply(turn(0, motion.yaw*gazeStrength, motion.tilt*gazeStrength));
+    var play = mood && mood.play > 0 ? mood.play : 0;
+    var curl = mood && mood.curl > 0 ? mood.curl : 0;
+    var sideSign = motion.paw >= 0 ? 1 : -1;
+    var pitch = (.14 * play + .22 * curl) * motionStrength;
+    var headYaw = motion.yaw * gazeStrength + sideSign * .14 * curl * motionStrength;
+    var headTilt = motion.tilt * gazeStrength + (sideSign * .08 * curl + .05 * play * Math.sin((mood ? mood.t : 0) * 3.2)) * motionStrength;
+    pose.head.quaternion.multiply(turn(pitch, headYaw, headTilt));
     pose.body.scale.x *= 1 + .06*breath;
     pose.body.scale.z *= 1 + .09*breath;
-    var side = motion.paw > 0 ? 'R' : 'L';
-    pose.bones['FrontPaw' + side].position.z += Math.abs(motion.paw);
-    pose.bones['FrontLower' + side].position.z += Math.abs(motion.paw)*.4;
-    pose.uEars.value.set(motion.earL * motionStrength, motion.earR * motionStrength);
-    pose.uMotion.value.set(breath, motion.paw, .011 * motion.tail * motionStrength, .039 * motion.tailTip * motionStrength);
+    var paw = play > 0 ? sideSign * (.016 + .024 * Math.max(0, Math.sin((mood.t || 0) * 6.5 + (mood.phase || 0)))) * play + motion.paw * (1 - play) : motion.paw;
+    var side = paw > 0 ? 'R' : 'L';
+    pose.bones['FrontPaw' + side].position.z += Math.abs(paw);
+    pose.bones['FrontLower' + side].position.z += Math.abs(paw)*.4;
+    var earPerk = .06 * play * motionStrength;
+    pose.uEars.value.set(motion.earL * motionStrength - earPerk, motion.earR * motionStrength + earPerk);
+    var tailBase = play > 0 ? motion.tail * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0)) * play * 1.4 : motion.tail;
+    var tailTip = play > 0 ? motion.tailTip * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0) - .7) * play * 1.4 : motion.tailTip;
+    pose.uMotion.value.set(breath, paw, .011 * tailBase * motionStrength, .039 * tailTip * motionStrength);
     window.GardenCatSurface.captureSeat(pose);
   }
 

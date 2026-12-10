@@ -7630,18 +7630,28 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   }
 
   // Called on the seated endpoint from rest (after any directed stage action).
-  function seat(pose, motion, gazeStrength, motionStrength) {
+  function seat(pose, motion, gazeStrength, motionStrength, mood) {
     if (gazeStrength === undefined) gazeStrength = 1;
     if (motionStrength === undefined) motionStrength = 1;
     var breath = motion.breath * motionStrength;
-    pose.head.quaternion.multiply(turn(0, motion.yaw*gazeStrength, motion.tilt*gazeStrength));
+    var play = mood && mood.play > 0 ? mood.play : 0;
+    var curl = mood && mood.curl > 0 ? mood.curl : 0;
+    var sideSign = motion.paw >= 0 ? 1 : -1;
+    var pitch = (.14 * play + .22 * curl) * motionStrength;
+    var headYaw = motion.yaw * gazeStrength + sideSign * .14 * curl * motionStrength;
+    var headTilt = motion.tilt * gazeStrength + (sideSign * .08 * curl + .05 * play * Math.sin((mood ? mood.t : 0) * 3.2)) * motionStrength;
+    pose.head.quaternion.multiply(turn(pitch, headYaw, headTilt));
     pose.body.scale.x *= 1 + .06*breath;
     pose.body.scale.z *= 1 + .09*breath;
-    var side = motion.paw > 0 ? 'R' : 'L';
-    pose.bones['FrontPaw' + side].position.z += Math.abs(motion.paw);
-    pose.bones['FrontLower' + side].position.z += Math.abs(motion.paw)*.4;
-    pose.uEars.value.set(motion.earL * motionStrength, motion.earR * motionStrength);
-    pose.uMotion.value.set(breath, motion.paw, .011 * motion.tail * motionStrength, .039 * motion.tailTip * motionStrength);
+    var paw = play > 0 ? sideSign * (.016 + .024 * Math.max(0, Math.sin((mood.t || 0) * 6.5 + (mood.phase || 0)))) * play + motion.paw * (1 - play) : motion.paw;
+    var side = paw > 0 ? 'R' : 'L';
+    pose.bones['FrontPaw' + side].position.z += Math.abs(paw);
+    pose.bones['FrontLower' + side].position.z += Math.abs(paw)*.4;
+    var earPerk = .06 * play * motionStrength;
+    pose.uEars.value.set(motion.earL * motionStrength - earPerk, motion.earR * motionStrength + earPerk);
+    var tailBase = play > 0 ? motion.tail * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0)) * play * 1.4 : motion.tail;
+    var tailTip = play > 0 ? motion.tailTip * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0) - .7) * play * 1.4 : motion.tailTip;
+    pose.uMotion.value.set(breath, paw, .011 * tailBase * motionStrength, .039 * tailTip * motionStrength);
     window.GardenCatSurface.captureSeat(pose);
   }
 
@@ -7736,8 +7746,9 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     }
     if (stand < 1) {
       restore(m, false);
-      var curl = k.curl || 0;
-      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl));
+      var curl = k.curl || 0, play = k.state === 'play' ? 1 : 0;
+      var mood = curl > 0 || play > 0 ? { play: play, curl: curl, t: t, phase: k.phase || 0 } : null;
+      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl), mood);
     }
     if (stand > 0) {
       restore(m, m.running);
@@ -7796,7 +7807,23 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     k.catWalkWeight = stand;
   }
 
-  window.GardenCatMotion = { step: step, reset: reset, seek: seek };
+  // Resident decorative cat: sleeps with eyes shut when unpetted (cat.k = 0),
+  // wakes with open eyes, lifted head and lively tail when petted (cat.k -> 1).
+  function ambient(cat, t) {
+    if (!cat || !cat.catModel) return false;
+    var m = motionOf(cat);
+    if (!m) return false;
+    var awake = Math.max(0, Math.min(1, cat.k || 0)), sleep = 1 - awake;
+    var sample = P.sample(t, 1.7);
+    restore(m, false);
+    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
+      { play: awake * .55, curl: sleep, t: t, phase: 1.7 });
+    P.blend(m.pose, 0);
+    P.blink(m.pose, Math.max(sample.blink, sleep));
+    return true;
+  }
+
+  window.GardenCatMotion = { step: step, reset: reset, seek: seek, ambient: ambient };
 })(window);
 
 /* cat-models.js — chapter-two Blender coats, with the original cats as a loading fallback.
@@ -8064,6 +8091,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     snowWalk: window.GardenCatMotion.step,
     poseAmbient: function (cat, t) {
       if (!cat.catVisual) return;
+      if (window.GardenCatMotion && window.GardenCatMotion.ambient(cat, t)) { cat.catVisual.scale.y = 1 + cat.k * .012; return; }
       cat.catVisual.scale.y = 1 + Math.sin(t * 1.6) * .008 * (1 - cat.k) + cat.k * .012;
     },
     ambientHead: function (cat, out) {
@@ -8349,11 +8377,17 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var vx = (p1.x - p0.x) / 0.12, vz = (p1.z - p0.z) / 0.12, speed = Math.sqrt(vx * vx + vz * vz);
     var te = teaserAt(t), look = ease(ramp(t, 21.5, 23.5)) * (1 - ease(ramp(t, 37, 38.5)));
     // Faces the viewer, then the teaser; curls along the ring; turns into its own path while walking.
-    var yaw, headTurn = null;
-    if (i === CHASER && t >= 37 && t <= 38.5) {
+    var yaw, headTurn = null, toy, viewer;
+    if (i === CHASER && t >= 21.5 && t <= 23.5) {
+      // The line from viewer to toy crosses this seat on entry too. Turn between
+      // bearings about the cat: its gaze finds the toy first, then the chest catches up.
+      viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z); toy = Math.atan2(te.x - p.x, te.z - p.z);
+      yaw = turnTo(viewer, toy, ease(ramp(t, 21.68, 23.5)));
+      headTurn = (turnTo(viewer, toy, ease(ramp(t, 21.5, 23.28))) - yaw) * (0.4 + 0.6 * soft);
+    } else if (i === CHASER && t >= 37 && t <= 38.5) {
       // The line from toy to viewer crosses this seat. Turn between bearings about the
       // cat instead. Its gaze leaves the toy first, then the chest catches up.
-      var toy = Math.atan2(te.x - p.x, te.z - p.z), viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z);
+      toy = Math.atan2(te.x - p.x, te.z - p.z); viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z);
       yaw = turnTo(toy, viewer, ease(ramp(t, 37.18, 38.5)));
       headTurn = (turnTo(toy, viewer, ease(ramp(t, 37, 38.28))) - yaw) * (0.4 + 0.6 * soft);
     } else yaw = Math.atan2(lerp(PILE.x * 0.4, te.x, look) - p.x, lerp(PILE.z + 8, te.z, look) - p.z);
@@ -13335,7 +13369,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   }
   /* The four kittens (the gameplay coats, same Blender models) walk the last stretch of the lit path home in file
    * and curl up together under the cabin window. route u = 0..1 along their own walk (the stage maps it onto the path). */
-  var KITS = ['orange', 'calico', 'black', 'tabby'], KIT_T = 21, KIT_STEP = 2 * BEAT * 1, KIT_U0 = [0.86, 0.8, 0.74, 0.68];
+  var KITS = ['orange', 'calico', 'black', 'tabby'], KIT_T = 21, KIT_STEP = 2 * BEAT * 1, KIT_U0 = [0.85, 0.78, 0.70, 0.62];
   // each walk is a whole number of score beats (0.5 s at 120 bpm), so the kittens arrive on the score's beat grid: 24, 26, 28, 30 s
   function kitDur(i) { return 3 + 0.5 * i; }
   function kittenAt(i, t, out) {
@@ -13646,7 +13680,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
    * polylines along the set's path: the last stretch from each kitten's waiting spot to the door, then under the
    * window. Home spots are offsets from the cabin (the window is at +0.28 on the cabin's front face). */
   var KIT_COL = { orange: 0xf2a65a, calico: 0xe8c9a0, black: 0x4a4658, tabby: 0xb98a5e };
-  var KIT_HOME = [[0.3, 0.86], [0.56, 0.82], [0.04, 0.92], [0.2, 1.14]], KIT_H = 0.62;
+  var KIT_HOME = [[0.10, 0.87], [-1.02, 1.00], [-0.48, 0.90], [-0.48, 1.50]], KIT_D1 = [0.92, 0.84, 0.85, 0.80], KIT_YAW = [0.28, -0.32, 0.04, 0.18], KIT_H = 0.62;
   function standIn(parent, color) {
     var g = new T.Group(), m = new T.MeshLambertMaterial({ color: color }), ink = new T.MeshBasicMaterial({ color: 0x2a2230 });
     var sph = new T.SphereGeometry(1, 12, 8), cone = new T.ConeGeometry(0.05, 0.09, 6);
@@ -13661,40 +13695,48 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (st.kits.length || !set || !set.path || !set.cabinAt) return;
     var n = 240, pts = [], cum = [0], j;
     for (j = 0; j <= n; j++) { var q = set.path(j / n); pts.push([q[0], q[1]]); if (j) cum.push(cum[j - 1] + Math.hypot(q[0] - pts[j - 1][0], q[1] - pts[j - 1][1])); }
-    var total = cum[n], top = set.top, CM = root.GardenCatModels;
+    var total = cum[n], top = set.top, CM = root.GardenCatModels, lants = set.lanterns || [];
     function at(d) { var k = 1; while (k < n && cum[k] < d) k++; var f = clamp((d - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]), 0, 1); return [lerp(pts[k - 1][0], pts[k][0], f), lerp(pts[k - 1][1], pts[k][1], f)]; }
+    function minLanternDist(p) { var best = 9, li; for (li = 0; li < lants.length; li++) { var lp = lants[li].position, dd = Math.hypot(p[0] - lp.x, p[1] - lp.z); if (dd < best) best = dd; } return best; }
     KITS.forEach(function (id, i) {
-      var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = 0.9 * total, route = [], m = 18;
+      var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = KIT_D1[i] * total, route = [], m = 18;
       for (j = 0; j <= m; j++) route.push(at(lerp(d0, d1, j / m)));
-      // the waiting spot sits a little to the side of the path, alternately left and right
-      var a = route[0], b = route[1], dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1, side = i % 2 ? 1 : -1;
-      route.unshift([a[0] - dz / dl * 0.16 * side, a[1] + dx / dl * 0.16 * side]); route.push(home);
+      // waiting spot beside the path on the side with lantern clearance
+      var a = route[0], b = route[1], dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1;
+      var pPos = [a[0] - dz / dl * 0.2, a[1] + dx / dl * 0.2], pNeg = [a[0] + dz / dl * 0.2, a[1] - dx / dl * 0.2];
+      var pref = i % 2 ? pPos : pNeg, alt = i % 2 ? pNeg : pPos;
+      route.unshift(minLanternDist(pref) >= 0.72 || minLanternDist(pref) >= minLanternDist(alt) ? pref : alt);
+      // gentle quadratic Bezier arc from the path into each kitten's cabin-front spot so paths stay clear
+      var last = route[route.length - 1], mid = [lerp(last[0], home[0], 0.5) + (i === 1 ? -0.18 : i === 2 ? -0.12 : 0), lerp(last[1], home[1], 0.5) + (i === 1 ? 0.14 : 0)];
+      for (j = 1; j <= 6; j++) { var u = j / 6, v = 1 - u; route.push([v * v * last[0] + 2 * v * u * mid[0] + u * u * home[0], v * v * last[1] + 2 * v * u * mid[1] + u * u * home[1]]); }
       var rc = [0]; for (j = 1; j < route.length; j++) rc.push(rc[j - 1] + Math.hypot(route[j][0] - route[j - 1][0], route[j][1] - route[j - 1][1]));
-      var r = new T.Group(); r.name = 'l6cs-kitten-' + id; r.position.set(route[0][0], top, route[0][1]); st.g.add(r);
+      var r = new T.Group(); r.name = 'l6cs-kitten-' + id; r.position.set(route[0][0], set.groundY ? set.groundY(route[0][0], route[0][1]) : top, route[0][1]); st.g.add(r);
       var inner = new T.Group(); r.add(inner);
       var K = { id: id, i: i, root: r, inner: inner, route: route, cum: rc, len: rc[rc.length - 1], home: home, owner: null, stand: standIn(inner, KIT_COL[id]) };
       st.kits.push(K);
       if (CM && CM.snowCat) CM.snowCat(id, inner, KIT_H, i * 2.39996).then(function (o) { if (o) { K.owner = o; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
     });
   }
-  function routeAt(K, d) {
+  function posAt(K, d) {
+    d = clamp(d, 0, K.len);
     var c = K.cum, k = 1; while (k < c.length - 1 && c[k] < d) k++;
     var a = K.route[k - 1], b = K.route[k], f = clamp((d - c[k - 1]) / Math.max(1e-6, c[k] - c[k - 1]), 0, 1);
-    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), Math.atan2(b[0] - a[0], b[1] - a[1])];
+    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
   }
+  function routeAt(K, d) {
+    var p = posAt(K, d), eps = Math.min(0.18, K.len * 0.12), a = posAt(K, d - eps), b = posAt(K, d + eps);
+    return [p[0], p[1], Math.atan2(b[0] - a[0], b[1] - a[1])];
+  }
+  function turnTo(a, b, u) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * u; }
   // Every kitten from the frame alone: walk cadence = the distance covered / the clip's stride, so seek(t) repeats it.
   function poseKitten(K, k, top, t) {
-    var d = k.u * K.len, p = routeAt(K, d), r = K.root, o = K.owner;
-    r.position.set(p[0], top, p[1]);
-    var restYaw = Math.atan2(K.route[2][0] - K.route[0][0], K.route[2][1] - K.route[0][1]), n = K.route.length;
-    var arriveYaw = Math.atan2(K.home[0] - K.route[n - 2][0], K.home[1] - K.route[n - 2][1]);
-    // curled up facing the camera side (+z), turned a little towards each other
-    var homeYaw = 0.35 - 0.6 * (K.i % 3) / 2;
-    if (Math.abs(arriveYaw - homeYaw) > Math.PI) arriveYaw += arriveYaw < homeYaw ? 2 * Math.PI : -2 * Math.PI;
-    r.rotation.y = k.walking ? p[2] : k.home ? lerp(arriveYaw, homeYaw, k.curl) : lerp(restYaw + 0.9, restYaw, k.look);
-    // curled up: a little lower and rounder, breathing slowly
+    var d = k.u * K.len, p = routeAt(K, d), r = K.root, o = K.owner, gy = st.set && st.set.groundY ? st.set.groundY(p[0], p[1]) : top;
+    r.position.set(p[0], gy, p[1]);
+    var restYaw = routeAt(K, 0)[2], arriveYaw = routeAt(K, K.len)[2], homeYaw = KIT_YAW[K.i];
+    r.rotation.y = k.walking ? p[2] : k.home ? turnTo(arriveYaw, homeYaw, k.curl) : turnTo(restYaw + 0.8, restYaw, k.look);
+    // curled up: softly settled without squashing the head; GardenCatPose handles the sleeping head nod and shut eyes
     var curl = k.curl, br = o ? 1 : 1 + 0.018 * k.breath * soft;
-    K.inner.scale.set(1 + 0.06 * curl, (1 - 0.12 * curl) * br, 1 + 0.04 * curl);
+    K.inner.scale.set(1 + 0.03 * curl, (1 - 0.05 * curl) * br, 1 + 0.03 * curl);
     if (o && root.GardenCatMotion) {
       o.curl = curl;
       var stride = o.catWalkStride * o.catWalkScale;
@@ -13903,7 +13945,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       var la = spriteFade(B.halo, sl.a, cam, halfH); B.body.material.opacity = la; B.halo.material.opacity = la * 0.55;
     }
     // the window's light on the snow, and the kittens curled up in it
-    if (cab) { st.pool.position.set(cab.x + 0.2, top + 0.03, cab.z + 0.95); st.pool.scale.set(2.0, 1.3, 1); st.pool.material.opacity = f.cabin.pool; }
+    if (cab) { st.pool.position.set(cab.x - 0.25, top + 0.03, cab.z + 1.05); st.pool.scale.set(2.4, 1.5, 1); st.pool.material.opacity = f.cabin.pool; }
     for (i = 0; i < st.kits.length; i++) poseKitten(st.kits[i], f.kittens[i], top, t);
   }
   function isOpen() { return state === 'playing' || state === 'paused' || state === 'ended'; }
@@ -21606,7 +21648,7 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
   });
   var H,T,J,group=null,snow=null,snowU=null,dome=null,lanterns=[],cabin=null,windowGlow=null,cloudSprites=[];
   var active=false,staging=false,saved=null,hiddenFlowers=[],hemi=null,sun=null,temp=null,fogColor=null;
-  var patch=null,patchU=[],litU=0,cats=[],homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7;
+  var patch=null,patchU=[],pathStones=[],STONE_H=.024,litU=0,cats=[],homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7;
   var TOP=.25,PATH=[[.55,4.35],[.15,3.15],[-.25,1.9],[.55,.7],[.1,-.6],[-.45,-1.75],[-.5,-2.3]];
   var CABIN={x:-.5,z:-3.05},PINES=[[-2.05,-3.85,1],[1.85,-4.0,.9],[4.1,-.55,.95],[-4.2,-.55,.9],[-3.0,3.25,.85],[3.25,2.95,.8]];
   // Island colours in snow (original V5 hex -> winter hex). Anything not listed keeps its colour.
@@ -21626,6 +21668,11 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
     var n=PATH.length-1,f=Math.min(n-1e-6,Math.max(0,u*n)),i=Math.floor(f),t=f-i,p0=PATH[Math.max(0,i-1)],p1=PATH[i],p2=PATH[i+1],p3=PATH[Math.min(n,i+2)];
     function c(k){return .5*(2*p1[k]+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t*t+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t*t*t);}
     return [c(0),c(1)];
+  }
+  function groundY(x,z){
+    var lift=0,i,s,d,r,u;
+    for(i=0;i<pathStones.length;i++){s=pathStones[i];d=Math.hypot(x-s[0],z-s[1]);r=s[2];if(d<r+.06){u=Math.max(0,Math.min(1,(r+.06-d)/.12));u=u*u*(3-2*u);if(u>lift)lift=u;}}
+    return TOP+STONE_H*lift;
   }
   function lambert(color,extra){var o={color:color};for(var k in extra)o[k]=extra[k];return new T.MeshLambertMaterial(o);}
   function mesh(geo,mat,parent,x,y,z){var m=new T.Mesh(geo,mat);m.position.set(x||0,y||0,z||0);parent.add(m);return m;}
@@ -21651,8 +21698,8 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
     PINES.forEach(function(p,j){dummy.position.set(p[0],TOP+.15*p[2],p[1]);dummy.rotation.set(0,0,0);dummy.scale.set(p[2],p[2],p[2]);dummy.updateMatrix();trunks.setMatrixAt(j,dummy.matrix);});
     tiers.name='snow-pines';group.add(tiers);group.add(caps);group.add(trunks);
     // The winding snowy path: pressed-snow stepping patches from the island's front edge to the cabin door.
-    var steps=22;patch=new T.InstancedMesh(new T.CylinderGeometry(.3,.32,.04,10),lambert(0xfbfcff,{emissive:0x3a4466}),steps);patch.name='snow-path';
-    for(i=0;i<steps;i++){var q=pathAt(i/(steps-1));dummy.position.set(q[0],TOP+.02,q[1]);dummy.rotation.set(0,i*.9,0);dummy.scale.set(1+(i%3)*.08,1,.82);dummy.updateMatrix();patch.setMatrixAt(i,dummy.matrix);}
+    var steps=22;patch=new T.InstancedMesh(new T.CylinderGeometry(.3,.32,STONE_H,10),lambert(0xfbfcff,{emissive:0x3a4466}),steps);patch.name='snow-path';
+    for(i=0;i<steps;i++){var q=pathAt(i/(steps-1)),sx=1+(i%3)*.08;pathStones.push([q[0],q[1],.32*sx]);dummy.position.set(q[0],TOP+STONE_H*.5,q[1]);dummy.rotation.set(0,i*.9,0);dummy.scale.set(sx,1,.82);dummy.updateMatrix();patch.setMatrixAt(i,dummy.matrix);}
     group.add(patch);
     for(i=0;i<steps;i++){patchU.push(i/(steps-1));patch.setColorAt(i,cool);}patch.instanceColor.needsUpdate=true;
     // The cabin: warm wood, a snow-laden roof and a glowing window that faces the default camera (+z).
@@ -21724,20 +21771,22 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
   }
   function buildCats(){
     var taken=[],tex=[bubble(false),bubble(true)],a,i;
-    // Home spots: a row in front of the cabin, beside (not on) the end of the path.
-    for(a=-1.5;a<=1.5&&homeSpots.length<4;a+=.12){var hx=CABIN.x+Math.sin(a)*1.2,hz=CABIN.z+Math.cos(a)*1.2,end=pathAt(1);
+    // Home spots: balanced in front of the cabin door and glowing window, clear of the path end and lanterns.
+    var end=pathAt(1),pref=[[CABIN.x-.44,CABIN.z+1.08],[CABIN.x+1.02,CABIN.z+.67],[CABIN.x-.98,CABIN.z+.8],[CABIN.x-.5,CABIN.z+1.66]];
+    for(i=0;i<pref.length&&homeSpots.length<4;i++){var px=pref[i][0],pz=pref[i][1];if(Math.hypot(px-end[0],pz-end[1])>.4&&freeSpot(px,pz,homeSpots,.12))homeSpots.push([px,pz]);}
+    for(a=-1.5;a<=1.5&&homeSpots.length<4;a+=.12){var hx=CABIN.x+Math.sin(a)*1.2,hz=CABIN.z+Math.cos(a)*1.2;
       if(Math.abs(a)>.3&&Math.hypot(hx-end[0],hz-end[1])>.4&&freeSpot(hx,hz,homeSpots,.12))homeSpots.push([hx,hz]);}
     while(homeSpots.length<4)homeSpots.push([CABIN.x+.9,CABIN.z+.8+homeSpots.length*.1]);
     R.kittens.forEach(function(k,ki){
       var L=lanterns[k.lantern],lx=L.g.position.x,lz=L.g.position.z,pa=pathAt(L.u),dx=lx-pa[0],dz=lz-pa[1],dl=Math.hypot(dx,dz)||1,base=Math.atan2(dx/dl,dz/dl),x=lx,z=lz;
       for(i=0;i<24;i++){var ang=base+(i%2?1:-1)*Math.ceil(i/2)*.3,r=.62+(i>12?.25:0);x=lx+Math.sin(ang)*r;z=lz+Math.cos(ang)*r;if(freeSpot(x,z,taken,.18))break;}
       taken.push([x,z]);
-      var root=new T.Group();root.name='snow-kitten-'+k.id;root.position.set(x,TOP,z);group.add(root);
+      var root=new T.Group();root.name='snow-kitten-'+k.id;root.position.set(x,groundY(x,z),z);group.add(root);
       var marker=new T.Sprite(new T.SpriteMaterial({map:tex[0],transparent:true,depthWrite:false,depthTest:false}));marker.position.set(0,1.12,0);marker.scale.set(.5,.5,1);marker.renderOrder=3;root.add(marker);
-      var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,owner:null,yaw:0,bob:Math.random()*6};
+      var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,turnTo:null,owner:null,yaw:0,bob:Math.random()*6};
       root.rotation.y=Math.atan2(pa[0]-x,pa[1]-z);cats.push(c);
       var CM=window.GardenCatModels;
-      if(CM&&CM.snowCat)CM.snowCat(k.id,root,.66,c.bob).then(function(o){if(o)c.owner=o;else fallbackCat(root,k.color);});else fallbackCat(root,k.color);
+      if(CM&&CM.snowCat)CM.snowCat(k.id,root,.66,c.bob).then(function(o){if(o){c.owner=o;var st=progress();if(st.home.indexOf(k.id)>=0&&R.finished(st)&&!c.walk)o.curl=1;}else fallbackCat(root,k.color);});else fallbackCat(root,k.color);
     });
   }
   // Arc-length walk (equal-distance sampling of the curve, as in zz85/threejs-path-flow; arrive-style easing as in
@@ -21749,8 +21798,10 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
     return {pts:pts,cum:cum,len:cum[cum.length-1],d:0};
   }
   function along(w,d){var j=1;while(j<w.cum.length-1&&w.cum[j]<d)j++;var a=w.pts[j-1],b=w.pts[j],f=(d-w.cum[j-1])/Math.max(1e-6,w.cum[j]-w.cum[j-1]);f=Math.max(0,Math.min(1,f));return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,Math.atan2(b[0]-a[0],b[1]-a[1])];}
-  function sitHome(c){c.walk=null;c.root.position.set(c.home[0],TOP,c.home[1]);c.root.rotation.y=Math.atan2(-.2-c.home[0]*.05,1);c.marker.visible=false;}
-  function sitWaiting(c){c.walk=null;c.root.position.set(c.spot[0],TOP,c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);c.marker.visible=true;}
+  function homeYaw(c){return Math.atan2(-.2-c.home[0]*.12,1);}
+  function sitHome(c){c.walk=null;c.turnTo=null;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);c.marker.visible=false;}
+  function arriveHome(c){c.walk=null;c.turnTo=homeYaw(c);c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.marker.visible=false;}
+  function sitWaiting(c){c.walk=null;c.turnTo=null;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);c.marker.visible=true;if(c.owner)c.owner.curl=0;}
   function homeCount(){return cats.filter(function(c){return progress().home.indexOf(c.k.id)>=0&&!c.walk;}).length;}
   // Put every lantern and kitten in the state the progress says (on entry, practice replay, reload).
   function sync(){
@@ -21758,7 +21809,7 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
     lanterns.forEach(function(l,i){setLit(l,s.lit.indexOf(i)>=0);});
     litU=targetU();paintPath();
     cats.forEach(function(c){
-      if(s.home.indexOf(c.k.id)>=0)sitHome(c);else sitWaiting(c);
+      if(s.home.indexOf(c.k.id)>=0){sitHome(c);if(c.owner)c.owner.curl=R.finished(s)?1:0;}else sitWaiting(c);
       if(c.owner&&window.GardenCatMotion)window.GardenCatMotion.reset(c.owner);
     });
   }
@@ -21856,7 +21907,7 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
     var le=$('lotusEnding');if(le){var nb=document.createElement('button');nb.id='snowFromLotus';nb.className='jr-action';nb.textContent='第六关：雪灯归林';nb.onclick=function(){$('lotusStay').click();J.go(6);};le.querySelector('.jr-card').appendChild(nb);}
     var se=$('snowEnding');if(se&&window.HGL7Spring){var sb=document.createElement('button');sb.id='springFromSnow';sb.className='jr-action';sb.textContent='第七关：鸢鸢春信';sb.onclick=function(){$('snowStay').click();J.go(7);};se.querySelector('.jr-card').appendChild(sb);}
   }
-  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);});tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
+  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.turnTo=null;if(c.owner&&window.GardenCatMotion)window.GardenCatMotion.reset(c.owner);});tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
   window.SnowChapter={
     init:function(hooks,bridge){H=hooks;T=hooks.THREE;J=bridge;temp=new T.Vector3();fogColor=new T.Color(0x56679a);warm=new T.Color(0xffd08a);cool=new T.Color(0xaebbe0);
       reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);buildUI();return this;},
@@ -21883,15 +21934,26 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
         else{l.ember.material.opacity=.12+Math.sin(t*1.7+i)*.03;l.ember.scale.setScalar(.5);}
         l.ring.material.opacity=l.flash*.8;l.ring.scale.setScalar(.9+(1-l.flash)*1.6);});
       var tu=targetU();if(Math.abs(litU-tu)>.002){litU+=(tu-litU)*Math.min(1,dt*(reduced?60:1.6));paintPath();}
-      var CM=window.GardenCatModels;
+      var CM=window.GardenCatModels,finDone=finale>0||R.finished(s);
       cats.forEach(function(c){
-        var speed=0;
-        if(c.walk){var w=c.walk,previous=w.d,sp=.75*Math.min(1,.35+w.d*1.5)*Math.min(1,.3+(w.len-w.d)*1.6);w.d=Math.min(w.len,w.d+sp*dt);var q=along(w,w.d);
-          c.root.position.set(q[0],TOP,q[1]);var dy=q[2]-c.root.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));c.root.rotation.y+=dy*Math.min(1,dt*6);
+        var speed=0,atHome=s.home.indexOf(c.k.id)>=0&&!c.walk;
+        if(c.walk){var w=c.walk,previous=w.d,standReady=c.owner&&isFinite(c.owner.catStand)?c.owner.catStand*c.owner.catStand:1;
+          var sp=.75*Math.min(1,.35+w.d*1.5)*Math.min(1,.3+(w.len-w.d)*1.6)*standReady;
+          w.d=Math.min(w.len,w.d+sp*dt);var q=along(w,w.d);
+          c.root.position.set(q[0],groundY(q[0],q[1]),q[1]);var dy=q[2]-c.root.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));c.root.rotation.y+=dy*Math.min(1,dt*6);
           speed=dt>0?(w.d-previous)/dt:0;
-          if(w.d>=w.len){sitHome(c);arrived(c);}}
-        else if(c.marker.visible){var ready=R.reachable(s,c.i),bob=Math.sin(t*2+c.bob);c.marker.material.map=c.tex[ready?1:0];c.marker.position.y=1.02+bob*.04;c.marker.scale.setScalar(ready?.62+bob*.05:.5);}
-        if(c.owner&&CM.snowWalk)CM.snowWalk(c.owner,!!c.walk,speed,dt,t);
+          if(w.d>=w.len){arriveHome(c);arrived(c);}}
+        else{
+          if(c.turnTo!==null){var ty=c.turnTo-c.root.rotation.y;ty=Math.atan2(Math.sin(ty),Math.cos(ty));var step=Math.min(Math.abs(ty),2.6*dt);
+            if(Math.abs(ty)<=.01){c.root.rotation.y=c.turnTo;c.turnTo=null;}else c.root.rotation.y+=(ty>0?1:-1)*step;}
+          if(c.marker.visible){var ready=R.reachable(s,c.i),bob=Math.sin(t*2+c.bob);c.marker.material.map=c.tex[ready?1:0];c.marker.position.y=1.02+bob*.04;c.marker.scale.setScalar(ready?.62+bob*.05:.5);}
+        }
+        if(c.owner){
+          var wantCurl=atHome&&finDone&&c.turnTo===null&&!(c.owner.catStand>.05)?1:0;
+          c.owner.curl=(c.owner.curl||0)+(wantCurl-(c.owner.curl||0))*Math.min(1,dt*1.6);
+          if(c.owner.curl<.002&&!wantCurl)c.owner.curl=0;
+          if(CM.snowWalk)CM.snowWalk(c.owner,!!c.walk,speed,dt,t);
+        }
       });
       if(finale){elapsed+=dt;finale=Math.max(0,FIN-elapsed);if(!finale)showEnding();}
     },
@@ -21911,7 +21973,7 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
       if(!H)return null;
       if(on){buildWorld();if(!active){tint(true);hideFlowers(true);}staging=true;group.visible=true;
         return {group:group,snow:snow,cabin:cabin,patch:patch,lanterns:lanterns.map(function(l){return l.g;}),cats:cats.map(function(c){return c.root;}),
-          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,path:pathAt,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
+          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,path:pathAt,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
           pines:PINES.map(function(p){return p.slice();})};}
       if(!staging)return null;staging=false;if(!active){tint(false);hideFlowers(false);group.visible=false;}return null;},
     isModalOpen:modal,

@@ -78,6 +78,8 @@ replace("    registerAmbient: function (cat) { ambient = cat; attachAmbient(); }
         "      });\n"
         "    },\n"
         "    snowWalk: window.GardenCatMotion.step,\n")
+replace("    poseAmbient: function (cat, t) {\n      if (!cat.catVisual) return;\n      cat.catVisual.scale.y = 1 + Math.sin(t * 1.6) * .008 * (1 - cat.k) + cat.k * .012;\n    },\n",
+        "    poseAmbient: function (cat, t) {\n      if (!cat.catVisual) return;\n      if (window.GardenCatMotion && window.GardenCatMotion.ambient(cat, t)) { cat.catVisual.scale.y = 1 + cat.k * .012; return; }\n      cat.catVisual.scale.y = 1 + Math.sin(t * 1.6) * .008 * (1 - cat.k) + cat.k * .012;\n    },\n")
 # Collection book: 雪灯手记 lists the four kittens brought home.
 replace("        ['月莲手记', window.LotusRules.blooms, S.lotus.found, '☾'],\n",
         "        ['雪灯手记', window.SnowRules.kittens, S.snow.home, '❄'],\n        ['月莲手记', window.LotusRules.blooms, S.lotus.found, '☾'],\n")
