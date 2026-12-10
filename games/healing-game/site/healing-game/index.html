@@ -7630,18 +7630,28 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   }
 
   // Called on the seated endpoint from rest (after any directed stage action).
-  function seat(pose, motion, gazeStrength, motionStrength) {
+  function seat(pose, motion, gazeStrength, motionStrength, mood) {
     if (gazeStrength === undefined) gazeStrength = 1;
     if (motionStrength === undefined) motionStrength = 1;
     var breath = motion.breath * motionStrength;
-    pose.head.quaternion.multiply(turn(0, motion.yaw*gazeStrength, motion.tilt*gazeStrength));
+    var play = mood && mood.play > 0 ? mood.play : 0;
+    var curl = mood && mood.curl > 0 ? mood.curl : 0;
+    var sideSign = motion.paw >= 0 ? 1 : -1;
+    var pitch = (.14 * play + .22 * curl) * motionStrength;
+    var headYaw = motion.yaw * gazeStrength + sideSign * .14 * curl * motionStrength;
+    var headTilt = motion.tilt * gazeStrength + (sideSign * .08 * curl + .05 * play * Math.sin((mood ? mood.t : 0) * 3.2)) * motionStrength;
+    pose.head.quaternion.multiply(turn(pitch, headYaw, headTilt));
     pose.body.scale.x *= 1 + .06*breath;
     pose.body.scale.z *= 1 + .09*breath;
-    var side = motion.paw > 0 ? 'R' : 'L';
-    pose.bones['FrontPaw' + side].position.z += Math.abs(motion.paw);
-    pose.bones['FrontLower' + side].position.z += Math.abs(motion.paw)*.4;
-    pose.uEars.value.set(motion.earL * motionStrength, motion.earR * motionStrength);
-    pose.uMotion.value.set(breath, motion.paw, .011 * motion.tail * motionStrength, .039 * motion.tailTip * motionStrength);
+    var paw = play > 0 ? sideSign * (.016 + .024 * Math.max(0, Math.sin((mood.t || 0) * 6.5 + (mood.phase || 0)))) * play + motion.paw * (1 - play) : motion.paw;
+    var side = paw > 0 ? 'R' : 'L';
+    pose.bones['FrontPaw' + side].position.z += Math.abs(paw);
+    pose.bones['FrontLower' + side].position.z += Math.abs(paw)*.4;
+    var earPerk = .06 * play * motionStrength;
+    pose.uEars.value.set(motion.earL * motionStrength - earPerk, motion.earR * motionStrength + earPerk);
+    var tailBase = play > 0 ? motion.tail * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0)) * play * 1.4 : motion.tail;
+    var tailTip = play > 0 ? motion.tailTip * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0) - .7) * play * 1.4 : motion.tailTip;
+    pose.uMotion.value.set(breath, paw, .011 * tailBase * motionStrength, .039 * tailTip * motionStrength);
     window.GardenCatSurface.captureSeat(pose);
   }
 
@@ -7736,8 +7746,9 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     }
     if (stand < 1) {
       restore(m, false);
-      var curl = k.curl || 0;
-      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl));
+      var curl = k.curl || 0, play = k.state === 'play' ? 1 : 0;
+      var mood = curl > 0 || play > 0 ? { play: play, curl: curl, t: t, phase: k.phase || 0 } : null;
+      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl), mood);
     }
     if (stand > 0) {
       restore(m, m.running);
@@ -7796,7 +7807,23 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     k.catWalkWeight = stand;
   }
 
-  window.GardenCatMotion = { step: step, reset: reset, seek: seek };
+  // Resident decorative cat: sleeps with eyes shut when unpetted (cat.k = 0),
+  // wakes with open eyes, lifted head and lively tail when petted (cat.k -> 1).
+  function ambient(cat, t) {
+    if (!cat || !cat.catModel) return false;
+    var m = motionOf(cat);
+    if (!m) return false;
+    var awake = Math.max(0, Math.min(1, cat.k || 0)), sleep = 1 - awake;
+    var sample = P.sample(t, 1.7);
+    restore(m, false);
+    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
+      { play: awake * .55, curl: sleep, t: t, phase: 1.7 });
+    P.blend(m.pose, 0);
+    P.blink(m.pose, Math.max(sample.blink, sleep));
+    return true;
+  }
+
+  window.GardenCatMotion = { step: step, reset: reset, seek: seek, ambient: ambient };
 })(window);
 
 /* cat-models.js — chapter-two Blender coats, with the original cats as a loading fallback.
@@ -8064,6 +8091,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     snowWalk: window.GardenCatMotion.step,
     poseAmbient: function (cat, t) {
       if (!cat.catVisual) return;
+      if (window.GardenCatMotion && window.GardenCatMotion.ambient(cat, t)) { cat.catVisual.scale.y = 1 + cat.k * .012; return; }
       cat.catVisual.scale.y = 1 + Math.sin(t * 1.6) * .008 * (1 - cat.k) + cat.k * .012;
     },
     ambientHead: function (cat, out) {
@@ -8349,11 +8377,17 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var vx = (p1.x - p0.x) / 0.12, vz = (p1.z - p0.z) / 0.12, speed = Math.sqrt(vx * vx + vz * vz);
     var te = teaserAt(t), look = ease(ramp(t, 21.5, 23.5)) * (1 - ease(ramp(t, 37, 38.5)));
     // Faces the viewer, then the teaser; curls along the ring; turns into its own path while walking.
-    var yaw, headTurn = null;
-    if (i === CHASER && t >= 37 && t <= 38.5) {
+    var yaw, headTurn = null, toy, viewer;
+    if (i === CHASER && t >= 21.5 && t <= 23.5) {
+      // The line from viewer to toy crosses this seat on entry too. Turn between
+      // bearings about the cat: its gaze finds the toy first, then the chest catches up.
+      viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z); toy = Math.atan2(te.x - p.x, te.z - p.z);
+      yaw = turnTo(viewer, toy, ease(ramp(t, 21.68, 23.5)));
+      headTurn = (turnTo(viewer, toy, ease(ramp(t, 21.5, 23.28))) - yaw) * (0.4 + 0.6 * soft);
+    } else if (i === CHASER && t >= 37 && t <= 38.5) {
       // The line from toy to viewer crosses this seat. Turn between bearings about the
       // cat instead. Its gaze leaves the toy first, then the chest catches up.
-      var toy = Math.atan2(te.x - p.x, te.z - p.z), viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z);
+      toy = Math.atan2(te.x - p.x, te.z - p.z); viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z);
       yaw = turnTo(toy, viewer, ease(ramp(t, 37.18, 38.5)));
       headTurn = (turnTo(toy, viewer, ease(ramp(t, 37, 38.28))) - yaw) * (0.4 + 0.6 * soft);
     } else yaw = Math.atan2(lerp(PILE.x * 0.4, te.x, look) - p.x, lerp(PILE.z + 8, te.z, look) - p.z);

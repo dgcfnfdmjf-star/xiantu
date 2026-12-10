@@ -271,11 +271,17 @@
     var vx = (p1.x - p0.x) / 0.12, vz = (p1.z - p0.z) / 0.12, speed = Math.sqrt(vx * vx + vz * vz);
     var te = teaserAt(t), look = ease(ramp(t, 21.5, 23.5)) * (1 - ease(ramp(t, 37, 38.5)));
     // Faces the viewer, then the teaser; curls along the ring; turns into its own path while walking.
-    var yaw, headTurn = null;
-    if (i === CHASER && t >= 37 && t <= 38.5) {
+    var yaw, headTurn = null, toy, viewer;
+    if (i === CHASER && t >= 21.5 && t <= 23.5) {
+      // The line from viewer to toy crosses this seat on entry too. Turn between
+      // bearings about the cat: its gaze finds the toy first, then the chest catches up.
+      viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z); toy = Math.atan2(te.x - p.x, te.z - p.z);
+      yaw = turnTo(viewer, toy, ease(ramp(t, 21.68, 23.5)));
+      headTurn = (turnTo(viewer, toy, ease(ramp(t, 21.5, 23.28))) - yaw) * (0.4 + 0.6 * soft);
+    } else if (i === CHASER && t >= 37 && t <= 38.5) {
       // The line from toy to viewer crosses this seat. Turn between bearings about the
       // cat instead. Its gaze leaves the toy first, then the chest catches up.
-      var toy = Math.atan2(te.x - p.x, te.z - p.z), viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z);
+      toy = Math.atan2(te.x - p.x, te.z - p.z); viewer = Math.atan2(PILE.x * 0.4 - p.x, PILE.z + 8 - p.z);
       yaw = turnTo(toy, viewer, ease(ramp(t, 37.18, 38.5)));
       headTurn = (turnTo(toy, viewer, ease(ramp(t, 37, 38.28))) - yaw) * (0.4 + 0.6 * soft);
     } else yaw = Math.atan2(lerp(PILE.x * 0.4, te.x, look) - p.x, lerp(PILE.z + 8, te.z, look) - p.z);

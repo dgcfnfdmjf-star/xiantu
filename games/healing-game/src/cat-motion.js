@@ -40,8 +40,9 @@
     }
     if (stand < 1) {
       restore(m, false);
-      var curl = k.curl || 0;
-      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl));
+      var curl = k.curl || 0, play = k.state === 'play' ? 1 : 0;
+      var mood = curl > 0 || play > 0 ? { play: play, curl: curl, t: t, phase: k.phase || 0 } : null;
+      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl), mood);
     }
     if (stand > 0) {
       restore(m, m.running);
@@ -100,5 +101,21 @@
     k.catWalkWeight = stand;
   }
 
-  window.GardenCatMotion = { step: step, reset: reset, seek: seek };
+  // Resident decorative cat: sleeps with eyes shut when unpetted (cat.k = 0),
+  // wakes with open eyes, lifted head and lively tail when petted (cat.k -> 1).
+  function ambient(cat, t) {
+    if (!cat || !cat.catModel) return false;
+    var m = motionOf(cat);
+    if (!m) return false;
+    var awake = Math.max(0, Math.min(1, cat.k || 0)), sleep = 1 - awake;
+    var sample = P.sample(t, 1.7);
+    restore(m, false);
+    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
+      { play: awake * .55, curl: sleep, t: t, phase: 1.7 });
+    P.blend(m.pose, 0);
+    P.blink(m.pose, Math.max(sample.blink, sleep));
+    return true;
+  }
+
+  window.GardenCatMotion = { step: step, reset: reset, seek: seek, ambient: ambient };
 })(window);
