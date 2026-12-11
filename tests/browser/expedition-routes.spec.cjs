@@ -52,16 +52,18 @@ async function enterTrips(page) {
   await expect(page.locator('#worldInteractText')).toContainText('洞府');
   await page.locator('#touchAction').tap();
   await expect(page.locator('#interiorHudV286886')).toContainText('洞府 · 室内');
-  await page.waitForFunction(() => interiorV286886?.view);
-  const target = await page.evaluate(() => {
+  // The fallback floor and painted room project the cushion differently. Pick it
+  // on the rendered painting, after the asynchronous image load changes the view.
+  await page.waitForFunction(() => interiorV286886?.view?.painted);
+  const canvas = page.locator('#worldCanvas');
+  const target = await canvas.evaluate(el => {
     const { view, stations } = interiorV286886;
     const station = stations.find(station => station.id === 'service');
-    const point = view.painted ? projectInteriorV286892(station.x, station.y) : station;
-    const rect = document.querySelector('#worldCanvas').getBoundingClientRect();
-    return { x: rect.x + (view.x + point.x * view.scale) * rect.width / view.vw,
-      y: rect.y + (view.y + point.y * view.scale) * rect.height / view.vh };
+    const point = projectInteriorV286892(station.x, station.y);
+    return { x: (view.x + point.x * view.scale) * el.clientWidth / view.vw,
+      y: (view.y + point.y * view.scale) * el.clientHeight / view.vh };
   });
-  await page.touchscreen.tap(target.x, target.y);
+  await canvas.tap({ position: target });
   await expect(page.locator('#interiorHintV286886')).toContainText('洞府蒲团');
   await page.locator('#touchAction').tap();
   await button(page, /游历派遣与流派羁绊/).tap();
