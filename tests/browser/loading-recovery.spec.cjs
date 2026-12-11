@@ -6,6 +6,19 @@ const files=JSON.parse(html.match(/var files=(\[[^;]+\]);/)[1]);
 const coreFile=html.match(/id="xiantuCorePreload" href="\.\/([^"?]+)\?/)[1];
 const build=html.match(/var expectedBuild='([^']+)'/)[1];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const cssFile='xiantu-v2762.css';
+const packedFile='boot-style-v2868126.css.gz';
+const packedRoute='**/'+packedFile+'*';
+const css=fs.readFileSync(path.resolve(__dirname,'../../xiantu-v2831-scroll',cssFile),'utf8');
+
+function styleRequests(page){
+  const names=[];
+  page.on('request',request=>{
+    const name=new URL(request.url()).pathname.split('/').pop();
+    if(name===cssFile||name===packedFile)names.push(name);
+  });
+  return names;
+}
 
 test.use({viewport:{width:390,height:844}});
 async function isolate(page){
@@ -33,8 +46,69 @@ async function readyOnce(page){
   expect(await page.evaluate(()=>window.__loadingAuditOrder)).toEqual(files);
 }
 
+test('a slow packed stylesheet gates the modules and preserves the playable title',async({page})=>{
+  await isolate(page);await scripts(page);
+  const requests=styleRequests(page);
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route(packedRoute,async route=>{await held;await route.continue();});
+  try{
+    await begin(page);
+    await expect(page.locator('#xiantuSafeBootProgress')).toContainText('仍在加载',{timeout:12000});
+    expect(await page.evaluate(()=>window.__loadingAuditOrder)).toEqual([]);
+    expect(requests).toEqual([packedFile]);
+  }finally{release();}
+  await readyOnce(page);
+  expect(requests).toEqual([packedFile]);
+  await expect(page.locator('#xiantuRuntimeStyle')).toHaveCount(1);
+  // Resolving a rule from the active stylesheet must still reach the sibling artwork.
+  const sceneUrl=new URL('scroll-landscape-v2831.webp',page.url()).href;
+  const background=await page.evaluate(()=>{
+    const scene=document.createElement('div');scene.className='scene-landscape-v2838';
+    document.body.appendChild(scene);
+    const image=getComputedStyle(scene).backgroundImage;scene.remove();return image;
+  });
+  expect(background).toContain(sceneUrl);
+  await page.locator('#playerName').fill('守灯人');
+  await page.getByRole('button',{name:'开始修仙',exact:true}).click();
+  await expect(page.locator('#startScreen')).toBeHidden();
+  expect(await page.evaluate(()=>player.name)).toBe('守灯人');
+});
+
+test('a host which decodes the packed stylesheet supplies the same rules once',async({page})=>{
+  await isolate(page);await scripts(page);const requests=styleRequests(page);
+  await page.route(packedRoute,route=>route.fulfill({contentType:'text/css; charset=utf-8',body:css}));
+  await begin(page);await readyOnce(page);
+  expect(requests).toEqual([packedFile]);
+  expect(await page.locator('#xiantuRuntimeStyle').textContent()).toBe(css);
+});
+
+for(const failure of ['truncated gzip','wrong digest','inline styles blocked'])
+  test(`uses the original stylesheet once with ${failure}`,async({page})=>{
+    await isolate(page);await scripts(page);const requests=styleRequests(page);
+    if(failure==='truncated gzip'){
+      await page.route(packedRoute,route=>route.fulfill({contentType:'application/gzip',body:Buffer.from([0x1f,0x8b,8])}));
+    }else if(failure==='wrong digest'){
+      // Same length and embedded build number as the current CSS, but different rules.
+      const stale=css.replace('#startScreen','#StartScreen');
+      expect(stale).not.toBe(css);
+      await page.route(packedRoute,route=>route.fulfill({contentType:'text/css',body:stale}));
+    }else{
+      await page.route('**/game-v2762.html',async route=>{
+        const response=await route.fetch();
+        await route.fulfill({response,headers:{...response.headers(),'content-security-policy':"style-src 'self'"}});
+      });
+    }
+    await begin(page);await readyOnce(page);
+    expect(requests).toEqual([packedFile,cssFile]);
+    await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(1);
+    await expect(page.locator('#xiantuRuntimeStyle')).toHaveCount(0);
+  });
+
 for(const target of ['stylesheet','script'])test(`${target} arriving after 18 seconds resumes without duplicate execution`,async({page})=>{
   await isolate(page);
+  const requests=styleRequests(page);
+  if(target==='stylesheet')await page.addInitScript(()=>{window.DecompressionStream=undefined;});
   await scripts(page,async(route,url,name)=>{if(target==='script'&&name===files[0])await sleep(18000);return false;});
   if(target==='stylesheet')await page.route('**/xiantu-v2762.css?*',async route=>{await sleep(18000);await route.continue();});
   await begin(page);
@@ -42,10 +116,12 @@ for(const target of ['stylesheet','script'])test(`${target} arriving after 18 se
   await expect(page.locator('#xiantuSafeBootButton')).toBeDisabled();
   await expect(page.locator('#xiantuSafeBootError')).toBeHidden();
   await readyOnce(page);
+  if(target==='stylesheet')expect(requests).toEqual([cssFile]);
 });
 
 test('a failed CSS download retries only the stylesheet and continues',async({page})=>{
   await isolate(page);await scripts(page);
+  await page.route(packedRoute,route=>route.fulfill({status:404,body:''}));
   const retries=[];
   await page.route('**/xiantu-v2762.css?*',async route=>{
     const retry=new URL(route.request().url()).searchParams.get('retry');retries.push(retry);
@@ -80,6 +156,7 @@ for(const failedIndex of [0,3])test(`repeated failure of ${files[failedIndex]} w
 
 for(const target of ['stylesheet','script'])test(`${target} version mismatch never retries or starts gameplay`,async({page})=>{
   await isolate(page);
+  if(target==='stylesheet')await page.addInitScript(()=>{window.DecompressionStream=undefined;});
   await scripts(page,async(route,url,name)=>{
     if(target!=='script'||name!==files[0])return false;
     const response=await route.fetch(),original=await response.text();

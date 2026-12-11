@@ -16,14 +16,14 @@ preview_only={'skill-fx-v2854.html','solar-fire-preview.html','V27.70-角色方�
 # QA fixtures, version notes (.txt) and recorded preview media are development-only.
 def shipped(p):
     rel=p.relative_to(site)
-    if rel.as_posix()=='vendor/THREE-LICENSE.txt':return True
+    if rel.as_posix() in {'vendor/THREE-LICENSE.txt','boot-style-v2868126.css.gz'}:return True
     if rel.as_posix() in preview_only or len(rel.parts)==2 and rel.parts[0] in preview_kits and rel.name in preview_parts:return False
     return 'QA' not in rel.parts and p.suffix.lower() in extensions and not (p.stem.endswith('-preview') and p.suffix.lower() in {'.mp4','.png','.jpg','.webp'})
 files=sorted(p for p in site.rglob('*') if p.is_file() and shipped(p))
 # Reject literal local resource references that cannot be shipped. Runtime-built
 # paths still need the game/browser suites; this is deliberately not a JS parser.
 shipped_paths={p.resolve() for p in files}
-literal=re.compile(r'''["']((?:\./|\.\./)[^\s"'<>]+\.(?:png|webp|jpg|jpeg|svg|gif|ico|mp4|mp3|ogg|wav|woff2?|ttf|css|js|html|json|webmanifest)(?:[?#][^\s"'<>]*)?)["']''',re.I)
+literal=re.compile(r'''["']((?:\./|\.\./)[^\s"'<>]+\.(?:png|webp|jpg|jpeg|svg|gif|ico|mp4|mp3|ogg|wav|woff2?|ttf|css(?:\.gz)?|js|html|json|webmanifest)(?:[?#][^\s"'<>]*)?)["']''',re.I)
 missing=[]
 for p in files:
     if p.suffix.lower() not in {'.html','.js','.css','.json','.webmanifest'}:continue
