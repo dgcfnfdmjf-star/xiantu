@@ -4567,6 +4567,9 @@ html #storyPanel.loop-panel-v286840 .choices{flex-shrink:0;margin-top:12px;}
 html #storyPanel.loop-panel-v286840 article{padding:10px!important;margin:8px 0!important;}
 html #storyPanel.loop-panel-v286840 article h4,html #storyPanel.loop-panel-v286840 article p{margin:4px 0!important;}
 body:has(#storyPanel.loop-panel-v286840:not(.hidden)) .save-controls,body:has(#storyPanel.loop-panel-v286840:not(.hidden)) .audio-controls{visibility:hidden!important;}
+.trip-route-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px;}
+.trip-route-list article{display:flex;flex-direction:column;}
+.trip-route-list article .choice-btn{margin-top:auto!important;}
 
 /* Continuous upgrade actions stay readable on narrow artifact cards. */
 .artifact-card .artifact-info{min-width:0}
@@ -4584,6 +4587,8 @@ body:has(#storyPanel.loop-panel-v286840:not(.hidden)) .save-controls,body:has(#s
 .battle-review-vitals-v2878 article{flex:1;min-width:100px;padding:10px;border:1px solid #98c9b05c;border-radius:8px;}
 .battle-review-v2878 summary{padding:12px 0;cursor:pointer;color:#efd48b;}
 .battle-review-v2878 details p{line-height:1.7;border-bottom:1px solid #ffffff12;padding-bottom:8px;}
+.battle-review-v2878 [data-wolf-pounce]{border-inline-start:3px solid #efd48b;background:#efd48b12;padding:6px 10px;}
+.battle-review-v2878 [data-wolf-pounce] strong{color:#efd48b;}
 
 /* V28.68.83: touch-friendly, wrapping combat pet control. */
 .battle-readout-head-v2856 .combat-pet-switch-v2884{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;padding:6px 10px;border:1px solid #729486;border-radius:8px;background:#163027;color:#b8ebcf;font:inherit;cursor:pointer}

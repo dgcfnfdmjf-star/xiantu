@@ -7212,6 +7212,7 @@
       balanceEnemyV2802(enemy,isBoss,isTrib);
       currentEnemy = enemy;
       delete currentEnemy._mercySavedV2870;
+      delete currentEnemy._fieldWolfPounce;
       if(enemy._nightRivalV2810&&player.level>=15)enemy._originV286826={turns:0,collapsed:false};
       guardsV2785.delete(currentEnemy);
       gearBattleV2790.delete(currentEnemy);
@@ -7385,7 +7386,7 @@
 
     // 宠物攻击
     function petAttack() {
-      if (!player.activePet || !currentEnemy || gameState!=='combat') return 0;
+      if (!player.activePet || !currentEnemy || gameState!=='combat' || window.captureIntentReadyV2756?.(currentEnemy)) return 0;
       
       const pet = player.activePet;
       const petType = PET_TYPES[pet.type];
@@ -7399,10 +7400,7 @@
       let petDamage=petResult.damage;
       
       // 火凤灼烧效果
-      let burnDamage = 0;
-      if (petType.bonus.type === 'burn') {
-        burnDamage = Math.floor(petDamage * petType.bonus.value);
-      }
+      const burn = petType.bonus.type === 'burn' ? Math.floor(petDamage * petType.bonus.value) : 0;
       
       // 冰龙冻结效果
       let frozen = false;
@@ -7417,8 +7415,9 @@
       
       const speciesIcon=getWorldMonsterIcon(pet.speciesV286818||pet.name||'');
       let logText = `${speciesIcon==='👾'?petType.icon:speciesIcon} ${pet.name}攻击造成 ${petDamage} 点伤害！`;
-      if (burnDamage > 0) {
-        burnDamage=dealEnemyDamageV2882(currentEnemy,burnDamage,false,'passive');
+      let burnDamage = 0;
+      if (burn > 0 && !window.captureIntentReadyV2756?.(currentEnemy)) {
+        burnDamage=dealEnemyDamageV2882(currentEnemy,burn,false,'passive');
         logText += ` <span style="color:#ff6600;">灼烧${burnDamage}!</span>`;
       }
       if (frozen) {
@@ -8342,8 +8341,12 @@
         
         const critText = isCrit ? '【暴击】' : '';
         if(pouncing){
-          pouncing.wolfResult=`野狼扑击 · ${guarded>0?`${pouncing.wolfGuardName||'护体'}挡下 ${guarded} 点，`:''}气血减少 ${hpBeforeHit-player.hp} 点`;
+          const loss=hpBeforeHit-player.hp;
+          pouncing.wolfResult=`野狼扑击 · ${guarded>0?`${pouncing.wolfGuardName||'护体'}挡下 ${guarded} 点，`:''}气血减少 ${loss} 点`;
           addCombatLog(critText+escapeGameText(pouncing.wolfResult)+'。','damage');
+          if(loss>0&&currentMonsterRef?.regionId==='south'&&!currentEnemy._herbalistEscort&&!currentEnemy._herbalistPursuit){
+            currentEnemy._fieldWolfPounce={loss,lethal:player.hp===0,line:critText+pouncing.wolfResult+'。'};
+          }
         }else addCombatLog(`${critText}${currentEnemy.name}对你造成 ${enemyDamage} 点伤害！`, 'damage');
 
         // 雷神附体反伤：敌方实际命中后触发，最低不会把敌方气血扣成负数。
@@ -8369,7 +8372,7 @@
           if(currentEnemy?._warV2839){finishWarDuelV2839(false);return;}
           const tournamentDefeatV2764 = !!currentEnemy?.tournamentFight;
           const tournamentEnemyV2779=currentEnemy;
-          beginCombatFinishV2764('defeat', {disabled:false, watchdogDelay:2200});
+          const defeat=beginCombatFinishV2764('defeat', {disabled:false, watchdogDelay:2200});
           if (tournamentDefeatV2764) {
             addCombatLog('📯 本轮比武落败，但大比仍将继续。');
             playSound('defeat');
@@ -8391,7 +8394,7 @@
             if (isBossFight) addCombatLog('首领战失败，需要重新挑战...');
             readyCombatFinishV2764({
               kind:'defeat', delay:650, skipReturn:true,
-              afterReturn:() => showStory(`你被击败了，重伤脱离战斗，气血仅保留1点，尚未恢复。请到灵泉交互调息或使用丹药后再挑战。${abyssDefeatV2882?'归墟讨伐不扣灵石。':trialDefeatV2874?'问锋试炼不扣灵石。':`损失身上灵石的20%（${defeatGoldLossV2777}灵石，不足1灵石部分舍去）。`}`, [{ text: '查看补给路线', action: 'task_supplies_v2868103' },{ text: '返回村庄', action: 'village' }])
+              afterReturn:() => showDefeatReviewV2878(defeat,`你被击败了，重伤脱离战斗，气血仅保留1点，尚未恢复。请到灵泉交互调息或使用丹药后再挑战。${abyssDefeatV2882?'归墟讨伐不扣灵石。':trialDefeatV2874?'问锋试炼不扣灵石。':`损失身上灵石的20%（${defeatGoldLossV2777}灵石，不足1灵石部分舍去）。`}`)
             });
           }
           return;
@@ -17422,11 +17425,17 @@ function defendTacticsV286821(damage){
  }return damage;
 }
 function buildGuideV286821(){const b=buildFlagsV286821();return `<h3>流派羁绊</h3><p>开战时锁定本场羁绊；换装与招式配置于下场生效。</p><p>${b.sword?'✓':'○'} 纯阳剑意：装备剑类武器、携带至少2招兵刃。剑技命中叠印记，上限3层；满层普攻追加80%攻击力单体贯穿伤害。</p><p>${b.thunder?'✓':'○'} 五雷回流：装备含术法暴击词条、携带至少2招雷法。雷甲期间承受攻击回复5灵力，受区域恢复倍率及上限影响。</p><p>${b.guard?'✓':'○'} 不动护体：穿戴护甲、携带治疗及护体招式。护体/元素盾期间额外减伤10%，不提供无限反伤。</p>`;}
-const TRIP_ROUTES_V286821=[{key:'wolf',name:'狼谷旧道',gold:1},{key:'bandit',name:'山道巡行',gold:2},{key:'ghost',name:'幽林巡行',gold:10}];
+const TRIP_REWARD_PLAN_V286821=1;
+const TRIP_ROUTES_V286821=[
+ {key:'wolf',name:'狼谷旧道',focus:'采药炼丹',enemyExample:'野狼',goldPerHour:20,herbsPerHour:3,oldGoldPerHour:6},
+ {key:'bandit',name:'山道巡行',focus:'兼取灵石与药材',enemyExample:'山贼',goldPerHour:40,herbsPerHour:2,oldGoldPerHour:12},
+ {key:'ghost',name:'幽林巡行',focus:'积攒灵石',enemyExample:'幽冥鬼',goldPerHour:60,herbsPerHour:1,oldGoldPerHour:60}
+];
 function tripStateV286821(){
  const raw=player.expeditionV286821||{},wins={};
  for(const r of TRIP_ROUTES_V286821){const n=raw.wins?.[r.key];if(Number.isInteger(n)&&n>=0&&n<CULTIVATION_REALMS.length)wins[r.key]=n;}
  const t=raw.active;const active=t&&TRIP_ROUTES_V286821.some(r=>r.key===t.key)&&Number.isSafeInteger(t.started)&&t.started>=0&&Number.isInteger(t.level)&&t.level>=0&&t.level<CULTIVATION_REALMS.length?{key:t.key,started:t.started,level:t.level}:null;
+ if(active&&t.rewardPlan===TRIP_REWARD_PLAN_V286821)active.rewardPlan=t.rewardPlan;
  return {wins,active};
 }
 function recordTripWinV286821(enemy){
@@ -17435,11 +17444,20 @@ function recordTripWinV286821(enemy){
  const n=Number(enemy._realmLevel);if(!Number.isInteger(n)||n<0||n>=CULTIVATION_REALMS.length)return;
  const s=tripStateV286821();s.wins[key]=Math.min(s.wins[key]??n,n);player.expeditionV286821=s;
 }
+function tripPayoutV286821(route,units,plan){
+ const current=plan===TRIP_REWARD_PLAN_V286821;
+ return {units,gold:Math.floor(units*(current?route.goldPerHour:route.oldGoldPerHour)/6),
+  herbs:Math.floor(units*(current?route.herbsPerHour:1)/6)};
+}
+function tripRateTextV286821(route,plan){
+ const hour=tripPayoutV286821(route,6,plan),cap=tripPayoutV286821(route,48,plan);
+ return `每小时 ${hour.gold} 灵石、${hour.herbs} 灵草；8小时封顶 ${cap.gold} 灵石、${cap.herbs} 灵草。`;
+}
 function tripYieldV286821(now=Date.now()){
  const t=tripStateV286821().active,r=TRIP_ROUTES_V286821.find(r=>r.key===t?.key);
  if(!r)return {units:0,gold:0,herbs:0};
  const units=Math.min(48,Math.max(0,Math.floor((now-t.started)/600000)));
- return {units,gold:units*r.gold,herbs:Math.floor(units/6)};
+ return tripPayoutV286821(r,units,t.rewardPlan);
 }
 function tripAllowedV2886(){return gameState==='exploring'&&!COMBAT_FINISH_V2764.settling&&!player.breakthrough?.isAnimating;}
 function tripRestartAllowedV2886(s=tripStateV286821()){return !!s.active&&Number.isInteger(s.wins[s.active.key])&&player.level>=s.wins[s.active.key]+1;}
@@ -17454,22 +17472,31 @@ function startTripV286821(index){
  if(!tripAllowedV2886())return false;
  const r=TRIP_ROUTES_V286821[index],s=tripStateV286821();
  if(!r||s.active||!Number.isInteger(s.wins[r.key])||player.level<s.wins[r.key]+1)return false;
- const ok=commitTripV286821(()=>{player.expeditionV286821={wins:s.wins,active:{key:r.key,started:Date.now(),level:s.wins[r.key]}};});
+ const ok=commitTripV286821(()=>{player.expeditionV286821={wins:s.wins,active:{key:r.key,started:Date.now(),level:s.wins[r.key],rewardPlan:TRIP_REWARD_PLAN_V286821}};});
  if(ok)showTripV286821();return ok;
 }
 function claimTripV286821(silent=false,restart=false){
  if(!tripAllowedV2886())return false;
  const s=tripStateV286821(),now=Date.now(),y=tripYieldV286821(now);if(!s.active||!y.units||restart&&!tripRestartAllowedV2886(s))return false;
- const ok=commitTripV286821(()=>{player.expeditionV286821={wins:s.wins,active:restart?{key:s.active.key,started:now,level:s.wins[s.active.key]}:null};player.gold+=y.gold;player.materials={...player.materials,'灵草':(Number(player.materials?.['灵草'])||0)+y.herbs};});
+ const ok=commitTripV286821(()=>{player.expeditionV286821={wins:s.wins,active:restart?{key:s.active.key,started:now,level:s.wins[s.active.key],rewardPlan:TRIP_REWARD_PLAN_V286821}:null};player.gold+=y.gold;player.materials={...player.materials,'灵草':(Number(player.materials?.['灵草'])||0)+y.herbs};});
  if(ok&&!silent){showFloatingText(`游历归来：灵石+${y.gold}，灵草+${y.herbs}${restart?' · 已沿原路线续派':''}`);updateStats();showTripV286821();}return ok;
 }
 function showTripV286821(){
  if(gameState!=='exploring')return;
  const s=tripStateV286821(),y=tripYieldV286821(),r=TRIP_ROUTES_V286821.find(r=>r.key===s.active?.key);
- let html='<h3>游历派遣</h3><p>派遣后可离线，也可继续修行。按现实时间每10分钟结算一段，上限8小时；提前领取结束本趟，未满10分钟不结算。不消耗灵石，不掉落首领或突破材料。</p>';
- if(r)html+=`<p>${r.name} · 已积累${y.units*10}分钟 / 480分钟，灵石${y.gold}、灵草${y.herbs}。${Date.now()<s.active.started?'设备时间早于出发时间，暂不累计收益。':''}</p><button class="choice-btn" onclick="claimTripV286821()" ${y.units?'':'disabled'}>领取并结束本趟</button><button class="choice-btn" onclick="showTripV286821()">刷新游历进度</button>`;
- else html+=TRIP_ROUTES_V286821.map((r,i)=>{const n=s.wins[r.key],ok=Number.isInteger(n)&&player.level>=n+1;return `<p>${r.name}：每10分钟${r.gold}灵石，每小时1灵草。${n===undefined?'需先击败该类普通怪':ok?'可派遣':'需高于已击败敌人至少一个大境界'}</p><button class="choice-btn" onclick="startTripV286821(${i})" ${ok?'':'disabled'}>派遣 · ${r.name}</button>`;}).join('');
- showStory(html+'<button class="choice-btn" onclick="showReturnBriefV286840()">归来简报 · 宗门与洞府</button>'+buildGuideV286821(),[{text:'返回洞府',action:'home'}]);
+ let html='<section class="sect-board-v2866 loop-board-v286840"><h3>游历派遣</h3><p>离线也可积累，每满10分钟计一段，最多8小时。领取即结束本趟，灵石与灵草按已走段数折算取整。</p>';
+ if(r){
+  const plan=s.active.rewardPlan,terms=plan===TRIP_REWARD_PLAN_V286821?r.focus:'沿用出发时的收益';
+  html+=`<article data-trip-route="${r.key}"><h4>${r.name} · ${terms}</h4><p>${tripRateTextV286821(r,plan)}</p><p>已积累${y.units*10}分钟 / 480分钟，灵石${y.gold}、灵草${y.herbs}。${Date.now()<s.active.started?'设备时间早于出发时间，暂不累计收益。':''}</p><button class="choice-btn" onclick="claimTripV286821()" ${y.units?'':'disabled'}>领取并结束本趟</button><button class="choice-btn" onclick="showTripV286821()">刷新游历进度</button></article>`;
+ }else{
+  const cards=TRIP_ROUTES_V286821.map((route,index)=>{
+   const win=s.wins[route.key],unlocked=Number.isInteger(win)&&player.level>=win+1;
+   const gate=win===undefined?`需先击败该类普通怪（如${route.enemyExample}），并高出至少一个大境界`:'需高于已击败敌人至少一个大境界';
+   return `<article data-trip-route="${route.key}"><h4>${route.name} · ${route.focus}</h4><p>${tripRateTextV286821(route,TRIP_REWARD_PLAN_V286821)}</p>${unlocked?'':`<p>${gate}</p>`}<button class="choice-btn" onclick="startTripV286821(${index})" ${unlocked?'':'disabled'}>派遣 · ${route.name}</button></article>`;
+  }).join('');
+  html+=`<div class="trip-route-list">${cards}</div>`;
+ }
+ showStory(html+'<button class="choice-btn" onclick="showReturnBriefV286840()">归来简报 · 宗门与洞府</button>'+buildGuideV286821()+'</section>',[{text:'返回洞府',action:'home'}]);
 }
 
 // V2905: item counts and synchronous, save-or-rollback actions. No save schema change.

@@ -202,3 +202,131 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
     });
   });
 }
+
+async function setupPetTurn(page, { hp, maxHp, phoenix = false }) {
+  await startRabbit(page);
+  await page.evaluate(({ hp, maxHp, phoenix }) => {
+    Math.random = () => phoenix ? .2 : .5;
+    const pet = makeCapturedPet({ name: '灵纹野兔' }, getPetData('灵纹野兔'), {});
+    if (phoenix) Object.assign(pet, { type: '火凤', name: '火凤', evolutionStage: 2 });
+    player.pets = [pet];
+    player.activePet = pet;
+    currentEnemy.hp = hp;
+    currentEnemy.maxHp = maxHp;
+    window.petTurns = 0;
+    window.hits = [];
+    const deal = window.dealEnemyDamageV2882;
+    window.dealEnemyDamageV2882 = function(enemy, amount, crit, kind, label) {
+      const before = enemy.hp;
+      const result = deal.apply(this, arguments);
+      hits.push({ kind, label, before, after: enemy.hp });
+      return result;
+    };
+    const follow = window.petAttack;
+    window.petAttack = function() {
+      petTurns++;
+      return follow.apply(this, arguments);
+    };
+    updateCombatUI();
+    updateCombatChoices();
+  }, { hp, maxHp, phoenix });
+}
+
+for (const action of ['attack', 'skill']) {
+  test(`queued pet attack holds a capturable rabbit after a real ${action}`, async ({ page }) => {
+    await setupPetTurn(page, action === 'attack' ? { hp: 49, maxHp: 147 } : { hp: 151, maxHp: 600 });
+    await page.evaluate(action => {
+      document.querySelector('#cinemaCaptureIntent').click();
+      const skill = player.skills.findIndex(s => s?.name === '御剑术');
+      combat(action, skill);
+    }, action);
+    await expect.poll(() => page.evaluate(() => petTurns)).toBe(1);
+    const hits = await page.evaluate(() => window.hits);
+    expect(hits.map(h => [h.kind, h.label])).toEqual([['direct', action === 'skill' ? '御剑术' : '普通攻击']]);
+    expect(hits[0].after).toBeGreaterThan(0);
+    if (action === 'attack') expect(hits[0].after).toBe(1);
+    await expect(page.locator(intent)).toHaveText('继续攻击');
+    await expect(page.locator(capture)).toBeEnabled();
+    expect(await page.evaluate(() => [currentEnemy.hp, player.inventory])).toEqual([hits[0].after, ['灵兽绳']]);
+    await page.locator(intent).click();
+    await expect.poll(() => page.evaluate(() => window.hits.filter(h => h.kind === 'direct').length)).toBe(2);
+  });
+}
+
+for (const scenario of ['ordinary', 'cancel', 'lose-rope', 'full-roster', 'late-choice']) {
+  test(`queued pet hit checks the capture choice and eligibility at impact — ${scenario}`, async ({ page }) => {
+    await setupPetTurn(page, { hp: 252, maxHp: 1000 });
+    await page.evaluate(scenario => {
+      const button = document.querySelector('#cinemaCaptureIntent');
+      if (scenario !== 'ordinary' && scenario !== 'late-choice') button.click();
+      // Change the choice/eligibility after the player hit, before its delayed follow-up.
+      const deal = window.dealEnemyDamageV2882;
+      window.dealEnemyDamageV2882 = function(enemy, amount, crit, kind) {
+        const result = deal.apply(this, arguments);
+        if (kind === 'direct') {
+          if (scenario === 'cancel' || scenario === 'late-choice') button.click();
+          if (scenario === 'lose-rope') player.inventory = [];
+          if (scenario === 'full-roster') {
+            while (player.pets.length < 5) player.pets.push(makeCapturedPet({ name: '灵纹野兔' }, getPetData('灵纹野兔'), {}));
+          }
+        }
+        return result;
+      };
+      combat('attack');
+    }, scenario);
+    await expect.poll(() => page.evaluate(() => petTurns)).toBe(1);
+    expect(await page.evaluate(() => hits.map(h => h.kind)))
+      .toEqual(scenario === 'late-choice' ? ['direct'] : ['direct', 'pet']);
+  });
+}
+
+test('pet first hit stops pending burn and evolution skill exactly at the capture threshold', async ({ page }) => {
+  await setupPetTurn(page, { hp: 1000, maxHp: 1000, phoenix: true });
+  const result = await page.evaluate(() => {
+    // The unarmed control measures the real pet's three hits with the same fixture and RNG.
+    petAttack();
+    const control = hits.splice(0);
+    const base = control[0].before - control[0].after;
+    currentEnemy.hp = 250 + base;
+    document.getElementById('cinemaCaptureIntent').click();
+    petAttack();
+    const held = hits.splice(0);
+    currentEnemy.hp = 250 + base + 1;
+    petAttack();
+    return { control, held, pastThreshold: hits };
+  });
+  expect(result.control.map(h => h.kind)).toEqual(['pet', 'passive', 'pet']);
+  expect(result.held.map(h => [h.kind, h.after])).toEqual([['pet', 250]]);
+  expect(result.pastThreshold.map(h => h.kind)).toEqual(['pet', 'passive']);
+  expect(result.pastThreshold[1].after).toBeLessThan(250);
+});
+
+test('a queued follow-up from a previous encounter never runs against the next rabbit', async ({ page }) => {
+  await setupPetTurn(page, { hp: 252, maxHp: 1000 });
+  await page.evaluate(() => {
+    document.getElementById('cinemaCaptureIntent').click();
+    const queue = window.battleLaterV2838;
+    window.battleLaterV2838 = function(callback, delay) {
+      const timer = queue.apply(this, arguments);
+      if (delay === 200) {
+        // Run after the follow-up is registered, before its real timer fires.
+        queueMicrotask(() => {
+          const oldMonster = currentMonsterRef;
+          const monster = { ...oldMonster, id: 'second-rabbit', enemy: { ...oldMonster.enemy } };
+          resetRuntimeState();
+          FLAT_WORLD.monsters = [monster];
+          startCombat(monster.enemy, false, false, monster);
+          currentEnemy.hp = 50;
+          currentEnemy.maxHp = 200;
+          updateCombatChoices();
+          setTimeout(() => { window.oldTimerElapsed = true; }, delay + 50);
+        });
+      }
+      return timer;
+    };
+    combat('attack');
+  });
+  await page.waitForFunction(() => window.oldTimerElapsed);
+  await expect(page.locator(intent)).toHaveText('本场想收服');
+  expect(await page.evaluate(() => [petTurns, hits.length, currentEnemy.hp])).toEqual([0, 1, 50]);
+});

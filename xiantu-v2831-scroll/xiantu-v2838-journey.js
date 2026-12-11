@@ -313,12 +313,20 @@ function normalizeBattleReviewV2878(raw){
  if(!raw||typeof raw!=='object'||!['victory','defeat','flee','capture'].includes(raw.kind))return null;
  const text=(v,n)=>typeof v==='string'?v.slice(0,n):'',num=v=>Number.isFinite(v)?Math.max(0,Math.min(1e12,Math.floor(v))):0;
  const lines=(v,n)=>Array.isArray(v)?v.slice(-n).filter(x=>typeof x==='string').map(x=>text(x,400)):[];
- return {peakHit:num(raw.peakHit),peakSkill:text(raw.peakSkill,100),directHits:num(raw.directHits),kind:raw.kind,name:text(raw.name,100),hero:text(raw.hero,100),day:num(raw.day),hp:num(raw.hp),maxHp:num(raw.maxHp),mp:num(raw.mp),maxMp:num(raw.maxMp),enemyHp:num(raw.enemyHp),enemyMaxHp:num(raw.enemyMaxHp),logs:lines(raw.logs,120),prose:lines(raw.prose,100)};
+ const record={peakHit:num(raw.peakHit),peakSkill:text(raw.peakSkill,100),directHits:num(raw.directHits),kind:raw.kind,name:text(raw.name,100),hero:text(raw.hero,100),day:num(raw.day),hp:num(raw.hp),maxHp:num(raw.maxHp),mp:num(raw.mp),maxMp:num(raw.maxMp),enemyHp:num(raw.enemyHp),enemyMaxHp:num(raw.enemyMaxHp),logs:lines(raw.logs,120),prose:lines(raw.prose,100)};
+ const hit=raw.wolfPounce;
+ if(record.kind==='defeat'&&record.name==='野狼'&&Number.isFinite(hit?.loss)&&hit.loss>0&&hit.loss<=1e12&&
+    typeof hit.lethal==='boolean'&&typeof hit.line==='string'&&hit.line.length<=400&&
+    /^(?:【暴击】)?野狼扑击 · /.test(hit.line)&&hit.line.endsWith(`气血减少 ${hit.loss} 点。`)){
+   record.wolfPounce={loss:hit.loss,lethal:hit.lethal,line:hit.line};
+ }
+ return record;
 }
 function rememberBattleVitalsV2878(){
  const p=COMBAT_FINISH_V2764.pending,e=currentEnemy;
  if(!p||p.owner!==player||!e||p.reviewVitalsV2878)return;
  p.reviewVitalsV2878={...(combatPeakV2886()||{}),name:e.name,hero:player.name,day:player.worldTime?.totalDays||0,hp:player.hp,maxHp:getMaxHp(),mp:player.mp,maxMp:getMaxMp(),enemyHp:e.hp,enemyMaxHp:e.maxHp};
+ if(p.kind==='defeat'&&e._fieldWolfPounce)p.reviewVitalsV2878.wolfPounce={...e._fieldWolfPounce};
 }
 window.addEventListener('xiantu:combat-finishing',rememberBattleVitalsV2878);
 function recordBattleReviewV2878(p){
@@ -326,16 +334,43 @@ function recordBattleReviewV2878(p){
  const logs=Array.from(document.getElementById('combatLog')?.children||[]).reverse().map(n=>n.textContent||'');
  const prose=window.XiantuBattleProseV286832?.history?.()||[];
  const record=normalizeBattleReviewV2878({...p.reviewVitalsV2878,kind:p.kind,logs,prose});
- if(!record)return false;player.lastBattleReviewV2878=record;return true;
+ if(!record)return false;p.battleReview=record;player.lastBattleReviewV2878=record;return true;
 }
-function showBattleReviewV2878(){
+function defeatRecoveryChoicesV2878(){
+ return [{text:'查看补给路线',action:'task_supplies_v2868103'},{text:'返回村庄',action:'village'}];
+}
+function showDefeatReviewV2878(defeat,message){
+ const review=defeat.battleReview;
+ const hit=review===player.lastBattleReviewV2878&&review?.wolfPounce;
+ if(hit)message+=`<p>野狼伏身扑击：这一扑实际损失 ${hit.loss} 点气血，${hit.lethal?'气血降至 0。':'此后仍有交锋。'}</p><button type="button" class="choice-btn" id="reviewFieldWolfPounce">回看这一扑</button>`;
+ showStory(message,defeatRecoveryChoicesV2878());
+ const button=document.getElementById('reviewFieldWolfPounce');
+ if(button)button.onclick=()=>{
+   if(button.isConnected&&!document.getElementById('storyPanel').classList.contains('hidden')&&
+      defeat.owner===player&&defeat.token===COMBAT_FINISH_V2764.token&&review===player.lastBattleReviewV2878)showBattleReviewV2878(true);
+ };
+}
+function showBattleReviewV2878(focusPounce=false){
  if(!jevCanActV2846())return false;
  const r=normalizeBattleReviewV2878(player.lastBattleReviewV2878),esc=discipleEscV2815;
  if(!r){showFloatingText('还没有可回看的战斗，结束下一场后会留下记录。','#ffd76a');return false;}
  document.getElementById('afterBattleV2838')?.remove();resetWorldMovementV28686();
  const result={victory:'胜利',defeat:'败退',flee:'脱离战斗',capture:'收服结束'}[r.kind];
  const list=xs=>xs.map(x=>`<p>${esc(x)}</p>`).join('')||'<p>本场没有此类记录。</p>';
- showStory(`<section class="battle-review-v2878 loop-board-v286840"><h3>上一场战斗 · ${result}</h3><p>游历第${r.day+1}日 · ${esc(r.hero)} 对战 ${esc(r.name)}</p><div class="battle-review-vitals-v2878"><article><b>${esc(r.hero)}</b><p>气血 ${r.hp}/${r.maxHp}</p><p>灵力 ${r.mp}/${r.maxMp}</p></article><article><b>${esc(r.name)}</b><p>气血 ${r.enemyHp}/${r.enemyMaxHp}</p></article></div>${r.peakHit?`<p>本场最高直击 ${r.peakHit} · ${esc(r.peakSkill)}；有效直击 ${r.directHits} 次（仅主角实际扣血，过量伤害不计）。</p>`:''}<p>以上为退场结算开始时的状态。仅保留最近一场；回看不改变状态或重复发放奖励。</p><details open><summary>斗法纪事 · 最近${r.prose.length}段</summary>${list(r.prose)}</details><details><summary>详细战报 · 最近${r.logs.length}条（按发生顺序）</summary>${list(r.logs)}</details></section>`,[{text:'返回地图',action:'return_to_map'}]);return true;
+ const hit=r.wolfPounce,focused=focusPounce===true&&!!hit;
+ let logHtml=list(r.logs);
+ if(hit){
+   const index=r.logs.lastIndexOf(hit.line);
+   const marked=`<p data-wolf-pounce tabindex="-1"><strong>${index<0?'较早的扑击':'本场扑击'}</strong> · ${esc(hit.line)}</p>`;
+   logHtml=index<0?marked+(r.logs.length?logHtml:''):r.logs.map((x,i)=>i===index?marked:`<p>${esc(x)}</p>`).join('');
+ }
+ showStory(`<section class="battle-review-v2878 loop-board-v286840"><h3>上一场战斗 · ${result}</h3><p>游历第${r.day+1}日 · ${esc(r.hero)} 对战 ${esc(r.name)}</p><div class="battle-review-vitals-v2878"><article><b>${esc(r.hero)}</b><p>气血 ${r.hp}/${r.maxHp}</p><p>灵力 ${r.mp}/${r.maxMp}</p></article><article><b>${esc(r.name)}</b><p>气血 ${r.enemyHp}/${r.enemyMaxHp}</p></article></div>${r.peakHit?`<p>本场最高直击 ${r.peakHit} · ${esc(r.peakSkill)}；有效直击 ${r.directHits} 次（仅主角实际扣血，过量伤害不计）。</p>`:''}<p>以上为退场结算开始时的状态。仅保留最近一场；回看不改变状态或重复发放奖励。</p><details${focused?'':' open'}><summary>斗法纪事 · 最近${r.prose.length}段</summary>${list(r.prose)}</details><details${focused?' open':''}><summary>详细战报 · 最近${r.logs.length}条（按发生顺序）</summary>${logHtml}</details></section>`,focused?defeatRecoveryChoicesV2878():[{text:'返回地图',action:'return_to_map'}]);
+ if(focused){
+   const row=document.querySelector('[data-wolf-pounce]');
+   row?.focus({preventScroll:true});
+   row?.scrollIntoView?.({block:'center'});
+ }
+ return true;
 }
 // New-game checkpoint is independent of the rolling autosave backup.
 const PREVIOUS_SAVE_V2838='xiantu_save_previous_character';

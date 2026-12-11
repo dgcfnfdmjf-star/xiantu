@@ -279,8 +279,12 @@
     syncCinemaControls();
     scheduleCinemaTurn(delay(520));
   }
+  // 追击可能先于玩家的下一回合到达，收服资格与按钮的回合条件应分别判断。
+  function captureIntentReadyV2756(enemy){
+    return !!enemy && state.captureIntent===enemy && currentEnemy===enemy && canChooseCaptureIntent() && canCaptureTarget(enemy).ok;
+  }
   function holdForCapture(){
-    if(!state.captureIntent||state.captureIntent!==currentEnemy||!isPlayerTurn||!canCaptureTarget(currentEnemy).ok)return false;
+    if(!isPlayerTurn||!captureIntentReadyV2756(currentEnemy))return false;
     syncCinemaCaptureButton();
     return true;
   }
@@ -359,7 +363,7 @@
 
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.active){clearAuto();clearCinemaFx();state.paused=true;syncCinemaControls()}});
   window.addEventListener('xiantu:combat-finishing',cleanupCinema,{passive:true});
-  Object.assign(window,{setBattlePresentationV2756,toggleCinemaPauseV2756,cycleCinemaSpeedV2756,cinematicCaptureV2756});
+  Object.assign(window,{setBattlePresentationV2756,toggleCinemaPauseV2756,cycleCinemaSpeedV2756,cinematicCaptureV2756,captureIntentReadyV2756});
   function install(){
     ensureCinemaUi();syncCinemaControls();
     const panel=document.getElementById('combatPanel');

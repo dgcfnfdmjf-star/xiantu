@@ -35,8 +35,8 @@ f.run('isBossFight=true;currentEnemy.name="山贼";recordTripWinV286821(currentE
 a.equal(f.run('startTripV286821(1)'),false);a.equal(f.run('startTripV286821(0)'),true);a.equal(f.run('startTripV286821(0)'),false);
 a.equal(f.run('claimTripV286821()'),false);
 f.run('player.expeditionV286821.active.started=Date.now()+100000');a.equal(f.run('tripYieldV286821().gold'),0);
-f.run('player.expeditionV286821.active.started=Date.now()-86400000');a.equal(f.run('tripYieldV286821().gold'),48);a.equal(f.run('tripYieldV286821().herbs'),8);
-const gold=f.run('player.gold');a.equal(f.run('claimTripV286821()'),true);a.equal(f.run('player.gold'),gold+48);a.equal(f.run('claimTripV286821()'),false);
+f.run('player.expeditionV286821.active.started=Date.now()-86400000');a.equal(f.run('tripYieldV286821().gold'),160);a.equal(f.run('tripYieldV286821().herbs'),24);
+const gold=f.run('player.gold');a.equal(f.run('claimTripV286821()'),true);a.equal(f.run('player.gold'),gold+160);a.equal(f.run('claimTripV286821()'),false);
 const raw=f.storage.get('xiantu_save');a.equal(JSON.parse(raw).player.expeditionV286821.active,null);
 f.run('startTripV286821(0);player.expeditionV286821.active.started=Date.now()-3600000');
 const before=f.run('JSON.stringify([player.gold,player.materials,player.expeditionV286821])');const original=f.c.localStorage.setItem;f.c.localStorage.setItem=()=>{throw Error('quota')};
@@ -45,3 +45,31 @@ f.c.localStorage.setItem=original;a.equal(f.run('claimTripV286821()'),true);
 f.run("gameState='combat'");a.equal(f.run('startTripV286821(0)'),false);
 f.run("player.expeditionV286821={wins:{wolf:NaN},active:{key:'bad',started:0}};");a.equal(f.run('tripStateV286821().active'),null);
 console.log('PASS victory eligibility, realm gate, active trip guard, clock reversal, 8h cap, exactly-once collection, persisted completion and save failure rollback');
+
+// Read each quote on the actual dispatch and collect one capped trip per day.
+const minutes=[0,10,20,30,40,60,480,1440];
+const routes=[
+ {key:'wolf',expected:[[0,0],[3,0],[6,1],[10,1],[13,2],[20,3],[160,24],[160,24]],week:[1120,168]},
+ {key:'bandit',expected:[[0,0],[6,0],[13,0],[20,1],[26,1],[40,2],[320,16],[320,16]],week:[2240,112]},
+ {key:'ghost',expected:[[0,0],[10,0],[20,0],[30,0],[40,0],[60,1],[480,8],[480,8]],week:[3360,56]}
+];
+f.run("gameState='exploring';player.expeditionV286821={wins:{wolf:0,bandit:0,ghost:0},active:null}");
+function wallet(){return [f.run('player.gold'),f.run("player.materials['灵草']||0")];}
+for(const [index,route] of routes.entries()){
+ const before=wallet();
+ a.equal(f.run(`startTripV286821(${index})`),true);
+ a.equal(f.run('loadGame().player.expeditionV286821.active.rewardPlan'),1);
+ f.run("currentEnemy.name='野狼';recordTripWinV286821(currentEnemy)");
+ a.equal(f.run('tripStateV286821().active.rewardPlan'),1);
+ for(const [i,elapsed] of minutes.entries()){
+  const y=JSON.parse(f.run(`JSON.stringify(tripYieldV286821(tripStateV286821().active.started+${elapsed}*60000))`));
+  a.deepEqual([y.gold,y.herbs],route.expected[i],`${route.key} at ${elapsed} minutes`);
+ }
+ for(let day=1;day<=7;day++){
+  f.run('player.expeditionV286821.active.started=Date.now()-86400000');
+  a.equal(f.run(`claimTripV286821(true,${day<7})`),true);
+ }
+ a.deepEqual(wallet().map((n,i)=>n-before[i]),route.week);
+ a.equal(route.week[0]+20*route.week[1],4480);
+}
+console.log('PASS three expedition mixes, short legs and first herbs, win during dispatch, persisted payout plan, seven daily capped collections');
