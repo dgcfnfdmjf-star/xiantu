@@ -26,6 +26,7 @@
     ├── index.html
     ├── game-v2762.html
     ├── xiantu-v2762.css
+    ├── boot-style-v2868126.css.gz
     ├── 其余脚本与资源
     └── art/
 ```

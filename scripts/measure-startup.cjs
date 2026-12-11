@@ -38,10 +38,12 @@ async function sample(browser) {
           const elapsedMs = Math.round(performance.now() - start);
           const resources = performance.getEntriesByType('resource').filter(entry => entry.transferSize > 0);
           const scripts = resources.filter(entry => new URL(entry.name).pathname.endsWith('.js'));
-          const styles = resources.filter(entry => new URL(entry.name).pathname.endsWith('.css'));
+          // The static host may serve the stylesheet as a precompressed file or a native CSS response.
+          const styles = resources.filter(entry => /\.css(?:\.gz)?$/.test(new URL(entry.name).pathname));
           window.startupSample = {
             elapsedMs, scripts: scripts.length, styles: styles.length,
-            resourceBodyBytes: [...scripts, ...styles].reduce((sum, entry) => sum + entry.encodedBodySize, 0)
+            resourceBodyBytes: [...scripts, ...styles].reduce((sum, entry) => sum + entry.encodedBodySize, 0),
+            styleBodyBytes: styles.reduce((sum, entry) => sum + entry.encodedBodySize, 0)
           };
         }
         requestAnimationFrame(measureFrame);

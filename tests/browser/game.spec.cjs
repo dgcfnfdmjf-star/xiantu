@@ -50,7 +50,7 @@ test('stylesheet precedes parallel scripts and version failure remains actionabl
  page.on('request',request=>{const url=request.url();if(/\.js\?/.test(url)&&!url.includes('core.js')){requested.add(url);if(requested.size===39)releaseCore();}});
  await boot(page,()=>page.route('**/compact-xiantu-v2762-core.js?*',async route=>{await preloadBatch;await route.continue();}));
  await page.unroute('**/compact-xiantu-v2762-core.js?*');const resources=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('.js?')).map(r=>({name:r.name,start:r.startTime,end:r.responseEnd})));
- const styles=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.name.includes('xiantu-v2762.css')).map(r=>({end:r.responseEnd})));
+ const styles=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>new URL(r.name).pathname.endsWith('/boot-style-v2868126.css.gz')).map(r=>({end:r.responseEnd})));
  expect(styles).toHaveLength(1);expect(Math.min(...resources.filter(r=>!r.name.includes('core.js')).map(r=>r.start))).toBeGreaterThanOrEqual(styles[0].end);
  const core=resources.filter(r=>r.name.includes('core.js'));
  expect(core.map(r=>new URL(r.name).pathname)).toEqual(['/compact-xiantu-v2762-core.js']);
