@@ -1,5 +1,5 @@
 """Exercise packaging integrity without altering the real release or player files."""
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest, zipfile
+import gzip, hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest, zipfile
 from unittest import mock
 SCRIPT=pathlib.Path(__file__).resolve().parents[1]/'scripts/package-game.py'
 class Packaging(unittest.TestCase):
@@ -30,6 +30,20 @@ class Packaging(unittest.TestCase):
         with zipfile.ZipFile(self.target) as z:
             self.assertIn('xiantu-v2831-scroll/vendor/THREE-LICENSE.txt',z.namelist())
             self.assertIn('xiantu-v2831-scroll/vendor/three-r128.min.js',z.namelist())
+    def test_only_boot_stylesheet_gzip_is_shipped(self):
+        css=self.site/'xiantu-v2762.css';css.write_text('html{color:green}')
+        packed=self.site/'boot-style-v2868126.css.gz'
+        packed.write_bytes(gzip.compress(css.read_bytes(),mtime=0))
+        (self.site/'unused.css.gz').write_bytes(packed.read_bytes())
+        page=self.site/'game.html';page.write_text('<script>const href="./boot-style-v2868126.css.gz?v=test";</script>')
+        self.manifest.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in [page,css,packed]))
+        r=self.invoke();self.assertEqual(r.returncode,0,r.stderr)
+        with zipfile.ZipFile(self.target) as z:
+            compressed=[name for name in z.namelist() if name.endswith('.gz')]
+            self.assertEqual(compressed,['xiantu-v2831-scroll/'+packed.name])
+            self.assertEqual(gzip.decompress(z.read(compressed[0])),css.read_bytes())
+        packed.unlink()
+        r=self.invoke();self.assertNotEqual(r.returncode,0);self.assertIn('Unshipped local resource',r.stderr)
     def test_rebuild_ignores_checkout_times_and_permissions(self):
         self.assertEqual(self.invoke().returncode,0)
         expected=self.target.read_bytes()
