@@ -300,7 +300,12 @@ function returnBriefHtmlV286840(timestamp=0){
  const elapsed=Number.isFinite(timestamp)?Math.max(0,Date.now()-timestamp):0,y=tripYieldV286821(),t=tripStateV286821(),route=TRIP_ROUTES_V286821.find(r=>r.key===t.active?.key),todo=sectTodoReadV2868();
  let html=`<section class="sect-board-v2866 loop-board-v286840"><h3>归来简报</h3><p>${timestamp&&elapsed>=60000?`距上次存档约${Math.floor(elapsed/60000)}分钟。`:'修行与宗门近况。'}游历按现实时间累计，弟子派遣按仙历推进。</p>`;
  if(sectCanManageV2866())html+=sectQuickHtmlV2870();
- if(route){const lines=['队伍刚踏上山道，尚未走完一段路。','沿途清点所得，灵石与灵草已记入行囊。','经过几处旧驿，队伍正沿熟悉的路线归拢收获。','行囊已满，队伍在归途等候你的消息。'];html+=`<article><h4>${escapeGameText(route.name)} · 游历</h4><p>${lines[y.units===48?3:y.units>=6?2:y.units?1:0]}</p><p>已累计${y.units*10}/480分钟 · 待领${y.gold}灵石、${y.herbs}灵草</p><button class="choice-btn" onclick="claimReturnTripV286840()" ${y.units?'':'disabled'}>领取游历收获并结束本趟</button><button id="restartReturnTripV2886" class="choice-btn" onclick="claimRestartReturnTripV2886(${token})" ${y.units&&tripRestartAllowedV2886(t)?'':'disabled'}>领取并沿原路线续派</button><button class="choice-btn" onclick="showTripV286821()">查看游历</button></article>`;}
+ if(route){
+  const lines=['队伍刚踏上山道，尚未走完一段路。','沿途清点所得，灵石与灵草已记入行囊。','经过几处旧驿，队伍正沿熟悉的路线归拢收获。','行囊已满，队伍在归途等候你的消息。'];
+  const oldTerms=t.active.rewardPlan!==TRIP_REWARD_PLAN_V286821;
+  const terms=oldTerms?`本趟沿用出发时的收益。${tripRateTextV286821(route,t.active.rewardPlan)}续派后每小时 ${route.goldPerHour} 灵石、${route.herbsPerHour} 灵草。`:route.focus;
+  html+=`<article><h4>${escapeGameText(route.name)} · 游历</h4><p>${terms}</p><p>${lines[y.units===48?3:y.units>=6?2:y.units?1:0]}</p><p>已累计${y.units*10}/480分钟 · 待领${y.gold}灵石、${y.herbs}灵草</p><button class="choice-btn" onclick="claimReturnTripV286840()" ${y.units?'':'disabled'}>领取游历收获并结束本趟</button><button id="restartReturnTripV2886" class="choice-btn" onclick="claimRestartReturnTripV2886(${token})" ${y.units&&tripRestartAllowedV2886(t)?'':'disabled'}>领取并沿原路线续派</button><button class="choice-btn" onclick="showTripV286821()">查看游历</button></article>`;
+ }
  else html+='<p>暂无进行中的游历，可在洞府安排下一趟。</p><button class="choice-btn" onclick="showTripV286821()">安排游历</button>';
  if(todo.total)html+=`<article><h4>山门来讯</h4><p>弟子成果${todo.jobs.length}项 · 途中来信${todo.mails.length}封 · 同门答谢${todo.thanks.length}份</p><button class="choice-btn" onclick="showSectTodoV2868()">查看宗门待办 · ${todo.total}</button></article>`;
  if(miniRunV2778())html+='<button class="choice-btn" onclick="showMiniRealmV2778()">续行秘境 · 已保存进度</button>';

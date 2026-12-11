@@ -14,7 +14,7 @@ const run = fixture.run;
 run('startGame(); closeWorldOverlay()');
 
 function start(region = 'south', flags = {}, boss = false) {
-  const ref = region ? {id:'wm_test', regionId:region} : null;
+  const ref = region ? {id:'wm_test', regionId:region,enemy:{maxHp:2000}} : null;
   run(`resetRuntimeState(); player=createDefaultPlayer();
     startCombat({...ENEMIES[0],name:'野狼',_realmLevel:0,_realmPhase:0,...${JSON.stringify(flags)}},${boss},false,${JSON.stringify(ref)});
     currentEnemy.hp=currentEnemy.maxHp=2000; currentEnemy.atk=30; player.hp=getMaxHp(); player.mp=getMaxMp()`);
@@ -118,6 +118,7 @@ finishEnemyTurn();
 fixture.c.applyArtifactEffects = artifact;
 assert.equal(run('player.hp'), preDodge);
 assert.equal(run('monsterStateV2844().wolfPounce'), 'missed', 'dodging with a sword guard does not emit a parry');
+assert.equal(run('currentEnemy._fieldWolfPounce'),undefined);
 // A genuine parry can reflect lethal damage. The herb seller still crosses;
 // there is no living wolf to pursue, nor a kill or a victory drop for leaving.
 start(null,{_herbalistEscort:'cover'});
@@ -129,6 +130,7 @@ finishEnemyTurn();
 assert.equal(run('currentEnemy.hp'),0);
 assert.equal(run('monsterStateV2844().wolfPounce'),'parried');
 assert.equal(run('currentEnemy._herbalistEscort'),'crossed');
+assert.equal(run('currentEnemy._fieldWolfPounce'),undefined,'escort hits belong to the escort encounter');
 assert.match(run("document.getElementById('combatChoices').innerHTML"),/收剑离开/);
 assert.doesNotMatch(run("document.getElementById('combatChoices').innerHTML"),/留下追狼/);
 assert.equal(run('JSON.stringify([player.gold,player.exp,achievementProgress.monstersKilled])'),beforeReflection);
@@ -140,5 +142,78 @@ for (const [region,flags,boss] of [
   start(region,flags,boss);
   assert.doesNotMatch(chips(),/野狼盯住你|伏身蓄扑|野狼扑击/);
 }
+
+function takeEnemyAction(){
+  fixture.flush(800);
+  fixture.flush(150);
+}
+function loseToNextHit(){
+  run('player.hp=3');
+  for(let turn=0;turn<5&&run("gameState==='combat'");turn++){
+    playerAction();
+    takeEnemyAction();
+  }
+  assert.equal(run('gameState'),'combat-ending');
+}
+function archiveDefeat(){
+  assert.equal(run('COMBAT_FINISH_V2764.pending.kind'),'defeat');
+  // The DOM fixture parses tags but omits text nodes. Supply the native textContent of the plain pounce entry.
+  run("for(const el of document.getElementById('combatLog').children){if(el.innerHTML.includes('野狼扑击 · '))el.textContent=el.innerHTML}");
+  run('completeCombatFinishV2764()');
+  fixture.flush(380);
+  return run("document.getElementById('storyText').innerHTML");
+}
+start();
+playerAction('清风剑诀');finishEnemyTurn();
+playerAction('御剑术');run('player.hp=5');takeEnemyAction();
+assert.equal(run('player.hp'),1,'post-defeat recovery is separate from the actual final hit');
+run('globalThis.reviewWolf=currentEnemy;currentEnemy._fieldWolfPounce.loss=99');
+assert.match(archiveDefeat(),/这一扑实际损失 5 点气血，气血降至 0/);
+assert.match(run('player.lastBattleReviewV2878.wolfPounce.line'),/御剑回锋挡下 .+，气血减少 5 点/);
+assert.equal(run('player.lastBattleReviewV2878.hp'),0,'the report captures the lethal hit before recovery');
+assert.equal(run('player.lastBattleReviewV2878.logs.filter(x=>x===player.lastBattleReviewV2878.wolfPounce.line).length'),1);
+const oldButton=fixture.ids.get('reviewFieldWolfPounce');
+const receiptState=run('JSON.stringify(player)');
+oldButton.click();
+assert.equal(run("document.activeElement===document.querySelector('[data-wolf-pounce]')"),true);
+assert.equal(run("document.querySelector('[data-wolf-pounce]').closest('details').getAttribute('open')"),'');
+assert.deepEqual([...run('currentChoices.map(x=>x.action)')],['task_supplies_v2868103','village']);
+assert.equal(run('JSON.stringify(player)'),receiptState);
+run("showStory('村庄',[])");
+oldButton.click();
+assert.equal(run("document.getElementById('storyText').innerHTML"),'村庄','detached buttons cannot reopen a report');
+run('player=normalizePlayer(loadGame().player);showBattleReviewV2878()');
+assert.equal(run('player.lastBattleReviewV2878.wolfPounce.loss'),5,'real reload retains the evidence');
+assert.equal(run("document.querySelectorAll('[data-wolf-pounce]').length"),1);
+run("startCombat(reviewWolf,false,false,{id:'wm_test',regionId:'south',enemy:reviewWolf})");
+assert.equal(run('currentEnemy._fieldWolfPounce'),undefined,'rematching the same wolf starts a new receipt');
+loseToNextHit();
+assert.doesNotMatch(archiveDefeat(),/回看这一扑/,'a later loss cannot display the previous receipt');
+
+const earlier=twoTurns('south','御剑术');
+run("for(let i=0;i<125;i++)addCombatLog('后续记录 '+i)");
+loseToNextHit();
+assert.match(archiveDefeat(),new RegExp('这一扑实际损失 '+earlier.hpLoss+' 点气血，此后仍有交锋'));
+assert.equal(run('player.lastBattleReviewV2878.wolfPounce.lethal'),false);
+assert.equal(run('player.lastBattleReviewV2878.logs.length'),120);
+assert.equal(run('player.lastBattleReviewV2878.logs.includes(player.lastBattleReviewV2878.wolfPounce.line)'),false);
+fixture.ids.get('reviewFieldWolfPounce').click();
+assert.match(run("document.getElementById('storyText').innerHTML"),/较早的扑击/);
+assert.equal(run("document.activeElement===document.querySelector('[data-wolf-pounce]')"),true,'a pounce that scrolled out of the log can still be reviewed');
+
+start();playerAction('清风剑诀');finishEnemyTurn();playerAction();
+const absorb=fixture.c.absorbElementGuardV286818;
+fixture.c.absorbElementGuardV286818=()=>0;
+takeEnemyAction();
+fixture.c.absorbElementGuardV286818=absorb;
+assert.match(chips(),/气血减少 0 点/);
+loseToNextHit();
+assert.doesNotMatch(archiveDefeat(),/回看这一扑|这一扑实际损失/);
+assert.equal(run('player.lastBattleReviewV2878.wolfPounce'),undefined);
+start('east');loseToNextHit();
+assert.doesNotMatch(archiveDefeat(),/回看这一扑/);
+assert.equal(run('normalizeBattleReviewV2878({kind:"defeat",name:"野狼",logs:["野狼扑击 · 气血减少 5 点。"]}).wolfPounce'),undefined,'old records never infer a cause from log wording');
+assert.equal(run('normalizeBattleReviewV2878({kind:"victory",name:"野狼",wolfPounce:{loss:5,lethal:true,line:"野狼扑击 · 气血减少 5 点。"}}).wolfPounce'),undefined);
+assert.equal(run('normalizeBattleReviewV2878({kind:"defeat",name:"野狼",wolfPounce:{loss:6,lethal:true,line:"野狼扑击 · 气血减少 5 点。"}}).wolfPounce'),undefined);
 assert.deepEqual(fixture.errors,[]);
-console.log(`PASS south field wolf tell, full player turn, interrupt and exclusions. Pounce ${bare.hpLoss}, guarded ${defended.hpLoss}, stronger guard ${stronger.hpLoss}.`);
+console.log(`PASS south field wolf tell, interrupt and exclusions; defeat review, retained log, reload and stale button. Pounce ${bare.hpLoss}, guarded ${defended.hpLoss}, stronger guard ${stronger.hpLoss}, lethal remaining HP 5.`);
