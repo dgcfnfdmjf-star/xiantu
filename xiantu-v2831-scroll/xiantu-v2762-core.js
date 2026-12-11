@@ -14382,7 +14382,14 @@ function villageEnhanceV286897(){
     function rebuildWorldColliders() {
       if(!FLAT_WORLD) return [];
       const colliders=[];
+      const painted=wildSceneReadyV286898()?wildSceneV286898():null;
       for(const poi of (FLAT_WORLD.pois||[])) {
+        const body=painted?.poiBodies?.[poi.id];
+        if(body){
+          const [x,y,r]=body;
+          colliders.push({...wildSceneWorldV286898(x,y),radius:r*FLAT_WORLD.width/painted.width,type:'wild-scene',id:poi.id});
+          continue;
+        }
         const radius=sectScenePoiV286896(poi)||wildSceneRoomV286898(poi)?0:getPoiCollisionRadius(poi);
         if(radius>0) colliders.push({type:'poi', id:poi.id, x:poi.x, y:poi.y, radius});
       }
@@ -15262,28 +15269,30 @@ function villageEnhanceV286897(){
       const blockers=(FLAT_WORLD.colliders||[]).map(c=>({x:c.x,y:c.y,limit:c.radius+radius,physical:c.radius+actorRadius}));
       // Field detours leave some room beyond the 60-unit contact radius.
       if(avoidMonster)blockers.push({x:avoidMonster.x,y:avoidMonster.y,limit:80,physical:80});
-      const clear=(a,b,departure=false)=>{
+      const clear=(a,b,departure=false,onDeck=false)=>{
         const minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x),minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y);
         for(const c of blockers){
-          if(c.x<minX-c.limit||c.x>maxX+c.limit||c.y<minY-c.limit||c.y>maxY+c.limit)continue;
+          const limit=onDeck?Math.min(c.limit,c.physical+0.1):c.limit;
+          if(c.x<minX-limit||c.x>maxX+limit||c.y<minY-limit||c.y>maxY+limit)continue;
           const startDistance=Math.hypot(a.x-c.x,a.y-c.y);
           // Contact may lie inside the planner's extra 4-unit padding. Only the
           // first segment may leave it, monotonically away from the real collider.
-          const leaving=departure&&startDistance<c.limit&&startDistance>=c.physical-1e-6&&(a.x-c.x)*(b.x-a.x)+(a.y-c.y)*(b.y-a.y)>=0;
-          if(!(worldDistanceSegmentV2827(c.x,c.y,a,b)>=(leaving?c.physical-1e-6:c.limit)))return false;
+          const leaving=departure&&startDistance<limit&&startDistance>=c.physical-1e-6&&(a.x-c.x)*(b.x-a.x)+(a.y-c.y)*(b.y-a.y)>=0;
+          if(!(worldDistanceSegmentV2827(c.x,c.y,a,b)>=(leaving?c.physical-1e-6:limit)))return false;
         }
         return true;
       };
+      const crossing=wildBridgeRouteV286898(goal,clear,start);
+      if(crossing)return crossing;
       if(goal.exact&&!clear(goal,goal))return null;
-      const paintedRoute=wildSceneRouteV286898(goal,clear,start);if(paintedRoute)return paintedRoute;
-      const search=step=>{
+      const search=(step,from)=>{
         const cols=Math.ceil(FLAT_WORLD.width/step),rows=Math.ceil(FLAT_WORLD.height/step);
         if(cols*rows>100000)return null; // bounded fallback, never a per-frame search
         const point=id=>({x:(id%cols)*step+step/2,y:Math.floor(id/cols)*step+step/2});
         const open=new Uint8Array(cols*rows),prev=new Int32Array(cols*rows),queue=[];prev.fill(-2);
         for(let id=0;id<open.length;id++){
           const q=point(id);open[id]=q.x>=30&&q.y>=30&&q.x<=FLAT_WORLD.width-30&&q.y<=FLAT_WORLD.height-30&&clear(q,q)?1:0;
-          if(open[id]&&Math.hypot(q.x-p.x,q.y-p.y)<120&&clear(p,q,true)){prev[id]=-1;queue.push(id);}
+          if(open[id]&&Math.hypot(q.x-from.x,q.y-from.y)<120&&clear(from,q,true)){prev[id]=-1;queue.push(id);}
         }
         let found=-1;
         for(let head=0;head<queue.length;head++){
@@ -15295,9 +15304,24 @@ function villageEnhanceV286897(){
           }
         }
         if(found<0)return null;const path=[];for(let id=found;id!==-1;id=prev[id])path.push(point(id));path.reverse();if(goal.exact)path.push({x:goal.x,y:goal.y});
-        const smooth=[];let anchor=p,i=0;while(i<path.length){let far=i;for(let j=i+1;j<path.length;j++){if(clear(anchor,path[j],anchor===p))far=j;else break;}smooth.push(path[far]);anchor=path[far];i=far+1;}return smooth;
+        const smooth=[];let anchor=from,i=0;while(i<path.length){let far=i;for(let j=i+1;j<path.length;j++){if(clear(anchor,path[j],anchor===from))far=j;else break;}smooth.push(path[far]);anchor=path[far];i=far+1;}return smooth;
       };
-      return search(40)||search(20);
+      const fromGround=from=>wildSceneRouteV286898(goal,clear,from)||search(40,from)||search(20,from);
+      const route=fromGround(start);
+      if(route)return route;
+      // The tight courtyard and arch can fit the walker without containing a
+      // grid centre. Join a verified point on the paving before retrying the grid.
+      const scene=wildSceneReadyV286898()&&wildSceneV286898();
+      if(!scene?.planterRecovery||!clear(start,start,true,true))return null;
+      const paving=wildSceneWorldV286898(...scene.planterRecovery.paving);
+      const exit=wildSceneWorldV286898(...scene.bridgeDeck[scene.bridgeDeck.length-1]);
+      const lead=Math.hypot(start.x-paving.x,start.y-paving.y)<80&&clear(start,paving,true,true)
+        ?[paving]:wildBridgeRouteV286898({...exit,exact:true},clear,start);
+      if(!lead)return null;
+      const last=lead[lead.length-1];
+      if(Math.hypot(last.x-start.x,last.y-start.y)<1)return null;
+      const tail=fromGround(last);
+      return tail?[...lead,...tail]:null;
     }
     function stopNavigationV2830(message='',arrived=false){
       if(!arrived)fieldHerbTarget=null;
@@ -15367,12 +15391,39 @@ function villageEnhanceV286897(){
       const a=landmarkPointV2893(o,-w/2,bottom-h),b=landmarkPointV2893(o,w/2,bottom);
       return {left:a.x,right:b.x,top:a.y,bottom:b.y};
     }
+    function paintedTapShapeContainsV2904(points,x,y){
+      let inside=false;
+      for(let i=0,j=points.length-1;i<points.length;j=i++){
+        const [ax,ay]=points[j],[bx,by]=points[i];
+        if((ay>y)!==(by>y)&&x<ax+(bx-ax)*(y-ay)/(by-ay))inside=!inside;
+      }
+      return inside;
+    }
     function tappedPoiV2904(x,y){
       // The four walking actors remain selectable over broad panorama landmark bounds.
       const walk=mapNpcWalkV1;
       if(walk&&walk.owner===player&&walk.region===currentRegion){const b=mapPoiBoundsV286889(walk.poi);if(b&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom)return walk.poi;}
+      const bodies=wildSceneReadyV286898()&&wildSceneV286898()?.poiBodies;
+      if(bodies){
+        // The medallion is drawn above the watermill roof. Leave the water and bridge around it selectable.
+        const marker=FLAT_WORLD.pois.find(o=>{
+          if(!bodies[o.id]||o.action!=='explore_v2828')return false;
+          const center=landmarkPointV2893(o,0,-6*1.38);
+          return Math.hypot(x-center.x,y-center.y)<=14*1.38*center.s;
+        });
+        if(marker)return marker;
+      }
       // Last painted (largest y) wins when roofs overlap, rather than choosing a hidden building centre.
-      return [...FLAT_WORLD.pois].reverse().sort((a,b)=>b.y-a.y).find(o=>{const b=poiTapBoxV2904(o);return b&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom;})||null;
+      return [...FLAT_WORLD.pois].reverse().sort((a,b)=>b.y-a.y).find(o=>{
+        const b=poiTapBoxV2904(o);
+        if(!b||x<b.left||x>b.right||y<b.top||y>b.bottom)return false;
+        const room=wildSceneRoomV286898(o);
+        if(!room?.tapShapes)return true;
+        const plaque=wildSceneWorldV286898(...room.plaque);
+        if(Math.abs(x-plaque.x)<=18&&y>=plaque.y&&y<=plaque.y+Array.from(String(o.name||'')).length*21+22)return true;
+        const at=wildScenePixelV286898(x,y);
+        return room.tapShapes.some(points=>paintedTapShapeContainsV2904(points,at.x,at.y));
+      })||null;
     }
     function enterTappedPoiV2904(nav){
       stopNavigationV2830();const o=nav.poi;
@@ -15384,7 +15435,7 @@ function villageEnhanceV286897(){
     function handleWorldTapV2904(x,y,source='mouse'){
       if(!canMapNpcActV2864()||isWorldOverlayOpen()||document.hidden||![x,y].every(Number.isFinite))return false;
       resetWorldMovementV28686();const poi=tappedPoiV2904(x,y);
-      if(poi){
+      if(poi&&poi.action!=='explore_v2828'){
         const access=scrollPoiAccessV2837(poi);if(!access.allowed){showFloatingText(access.reason||'尚未满足进入条件。','#ffd76a');return false;}
         const ok=startPointNavigationV28685({...poi,silent:true,mark:false,enterPoiV2904:poi});
         if(ok&&autoNavigationV2830)showFloatingText(`前往${poi.name}，抵达后自动进入；操作摇杆或键盘可取消。`,'#9edcff');return ok;
@@ -15392,11 +15443,17 @@ function villageEnhanceV286897(){
       if(source==='touch'&&player.controlMode!=='touch'){
         if(Date.now()-lastGroundTapTipV2904>1600){lastGroundTapTipV2904=Date.now();showFloatingText('摇杆模式：轻点建筑可自动进入；点地行走请切换点触模式。','#9edcff');}return false;
       }
+      if(poi)return startPointNavigationV28685({...poi,silent:true,mark:false}); // Approach the stone; interaction remains manual.
+      // On the painted bank, the tap lands under the boots; movement stores the actor's centre.
+      if(currentRegion==='south'&&wildSceneReadyV286898()){
+        const at=wildScenePixelV286898(x,y);
+        if(at.x>=490&&at.x<=1005&&at.y>=235&&at.y<=365)return setWorldTapDestinationV2900(x,y-17,true);
+      }
       return setWorldTapDestinationV2900(x,y);
     }
     // A tap plans once, using the same collision footprint as deliberate navigation.
     // Straight clear paths keep the existing cheap movement; no per-frame path search.
-    function setWorldTapDestinationV2900(x,y){
+    function setWorldTapDestinationV2900(x,y,paintedBank=false){
       if(!forgeAllowedV2825()||isWorldOverlayOpen()||![x,y].every(Number.isFinite))return false;
       const goal={x:Math.max(30,Math.min(FLAT_WORLD.width-30,x)),y:Math.max(30,Math.min(FLAT_WORLD.height-30,y)),r:0,exact:true,silent:true};
       const p=FLAT_WORLD.player,radius=(p.r||17)+4;
@@ -15405,6 +15462,8 @@ function villageEnhanceV286897(){
       if(blocked){
         // A building's footprint is not a walkable destination: stop in its existing
         // interaction range, without expanding access or saving a new marked POI.
+        // The bank picker already checked buildings and the stone medallion: its interaction radius reaches onto the bridge.
+        if(paintedBank)return startPointNavigationV28685(goal);
         const poi=(FLAT_WORLD.pois||[]).filter(o=>getPoiCollisionRadius(o)>0&&Math.hypot(o.x-goal.x,o.y-goal.y)<getPoiCollisionRadius(o)+radius).sort((a,b)=>Math.hypot(a.x-goal.x,a.y-goal.y)-Math.hypot(b.x-goal.x,b.y-goal.y))[0];
         return startPointNavigationV28685(poi?{...poi,silent:true,mark:false}:goal);
       }
@@ -15543,15 +15602,48 @@ function villageEnhanceV286897(){
     const WILD_SCENES_V286898={
       north:{"file":"north-panorama-v2868108.webp","width":1448,"height":1086,"minimap":true,"overview":true,"actorScale":1,"rooms":{"mountain":{"door":[163,173],"bounds":[99,17,220,190],"mask":[[99,51],[127,37],[147,17],[178,23],[196,42],[220,53],[213,74],[106,74]]},"lx_night_platform":{"door":[627,161],"bounds":[563,37,690,146],"mask":[[563,81],[592,63],[614,37],[646,45],[665,70],[690,84],[683,111],[570,111]]},"lx_insight_platform":{"door":[795,159],"bounds":[733,49,864,149],"mask":[[735,98],[756,74],[793,48],[827,73],[861,96],[846,113],[749,111]]},"lx_array_core":{"door":[969,155],"bounds":[904,61,1030,147]},"lx_forbidden_library":{"door":[1134,165],"bounds":[1058,54,1224,150],"mask":[[1058,92],[1096,77],[1124,54],[1166,61],[1191,83],[1224,95],[1217,119],[1065,119]]},"factions":{"door":[1302,160],"bounds":[1257,61,1348,151]},"lx_hidden_caves":{"door":[409,268],"bounds":[337,154,491,248],"mask":[[337,192],[372,177],[399,154],[437,161],[460,182],[491,194],[484,218],[344,218]]},"lx_beast_hall":{"door":[649,311],"bounds":[572,187,723,295],"mask":[[572,230],[607,213],[632,187],[670,195],[693,219],[723,233],[716,260],[579,260]]},"lx_library":{"door":[799,312],"bounds":[715,183,901,297],"mask":[[715,229],[758,210],[789,183],[836,191],[864,217],[901,232],[894,261],[722,261]]},"lx_forge_hall":{"door":[978,308],"bounds":[903,184,1044,292],"mask":[[903,227],[935,210],[959,184],[995,192],[1016,216],[1044,230],[1037,257],[910,257]]},"lx_night_corridor":{"door":[1140,311],"bounds":[1047,201,1235,295],"mask":[[1047,239],[1090,224],[1122,201],[1169,208],[1197,229],[1235,241],[1228,265],[1054,265]]},"lx_ancestor_cave":{"door":[1313,305],"bounds":[1256,203,1377,294],"mask":[[1257,244],[1284,217],[1345,210],[1374,244],[1367,258],[1265,257]]},"lx_back_forest":{"door":[218,437],"bounds":[161,330,278,425],"mask":[[163,358],[182,346],[189,332],[248,334],[258,349],[278,361],[266,378],[173,376]]},"lx_mini_secret_realm":{"door":[399,436],"bounds":[343,334,458,425],"mask":[[344,367],[362,349],[384,333],[418,339],[435,355],[459,370],[447,383],[353,382]]},"lx_qingxuan_academy":{"door":[628,477],"bounds":[542,365,701,458],"mask":[[542,402],[579,387],[606,365],[645,372],[669,393],[701,405],[694,428],[549,428]]},"lx_main_hall":{"door":[799,506],"bounds":[684,329,927,491],"mask":[[684,394],[740,368],[781,329],[842,340],[878,378],[927,399],[920,439],[691,439]]},"lx_elder_hall":{"door":[984,480],"bounds":[922,363,1050,460],"mask":[[922,402],[951,386],[973,363],[1005,370],[1024,392],[1050,405],[1043,429],[929,429]]},"lx_alchemy_hall":{"door":[1137,481],"bounds":[1065,349,1206,465],"mask":[[1065,395],[1097,377],[1121,349],[1157,357],[1178,384],[1206,399],[1199,428],[1072,428]]},"lx_inner_arena":{"door":[1302,484],"bounds":[1224,362,1381,466]},"lx_spirit_spring":{"door":[239,638],"bounds":[161,518,309,627]},"lx_cliff_bridge":{"door":[450,640],"bounds":[318,553,510,626]},"sect":{"door":[800,677],"bounds":[720,532,882,669]},"lx_night_yaolu":{"door":[1120,617],"bounds":[1030,505,1202,604],"mask":[[1030,545],[1070,529],[1099,505],[1142,512],[1168,535],[1202,548],[1195,572],[1037,572]]},"lx_secret_realm_gate":{"door":[1294,618],"bounds":[1237,500,1356,610]},"lx_border_towers":{"door":[103,769],"bounds":[71,647,139,751],"mask":[[71,689],[87,672],[98,647],[115,654],[125,678],[139,692],[132,718],[78,718]]},"lx_herb_garden":{"door":[607,783],"bounds":[493,676,689,765]},"lx_stone_steps":{"door":[800,854],"bounds":[752,696,855,888]},"lx_task_hall":{"door":[1009,780],"bounds":[941,686,1083,765],"mask":[[941,718],[974,705],[998,686],[1033,692],[1055,710],[1083,720],[1076,740],[948,740]]},"lx_guest_hall":{"door":[1205,779],"bounds":[1143,663,1343,762],"mask":[[1143,703],[1189,687],[1223,663],[1273,670],[1303,693],[1343,706],[1336,730],[1150,730]]},"travel_gate":{"door":[224,935],"bounds":[168,817,283,924],"mask":[[170,849],[193,833],[244,830],[279,852],[271,866],[182,865]]},"lx_defense_wall":{"door":[415,938],"bounds":[353,817,477,924],"mask":[[354,850],[382,830],[444,831],[477,851],[463,869],[363,869]]},"lx_dormitory":{"door":[599,933],"bounds":[520,795,680,916],"mask":[[520,843],[557,824],[584,795],[624,803],[648,831],[680,847],[673,877],[527,877]]},"lx_gate":{"door":[802,999],"bounds":[680,890,933,1016],"mask":[[682,943],[718,932],[742,916],[773,910],[785,888],[816,894],[844,912],[874,921],[895,937],[933,948],[915,965],[697,960]]},"lx_arena":{"door":[1010,929],"bounds":[928,809,1084,913]},"lx_outer_elder_hall":{"door":[1225,930],"bounds":[1155,796,1346,918],"mask":[[1155,845],[1199,825],[1231,796],[1279,805],[1308,833],[1346,848],[1339,879],[1162,879]]}},"bodies":[[125,62,199,94],[580,107,674,133],[1082,107,1201,137],[1271,100,1335,128],[357,209,470,238],[594,252,699,282],[746,252,872,282],[923,252,1020,278],[1076,252,1211,280],[566,414,676,445],[717,434,891,473],[940,415,1027,446],[1087,413,1184,447],[1062,562,1176,588],[85,707,126,742],[960,728,1056,752],[1170,720,1311,750],[547,862,653,902],[1183,861,1317,903]],"rocks":[[194,604,23],[266,603,19],[356,600,18],[390,614,19],[329,739,45],[387,747,27],[510,564,27],[626,595,32],[681,608,25],[284,531,24],[294,359,24],[476,382,20],[503,272,20],[853,55,22],[1395,477,24],[1382,573,26],[1104,966,25],[85,933,28],[180,891,9],[265,891,9],[369,891,9],[456,891,9],[705,989,10],[893,989,10],[1259,568,11],[1330,568,11]],"roads":[[520,178],[705,178],[885,178],[1050,178],[1210,178],[1370,178],[520,328],[705,328],[885,328],[1050,328],[1210,328],[1370,328],[520,497],[705,497],[885,497],[1050,497],[1210,497],[1370,497],[520,667],[705,667],[885,667],[1050,667],[1210,667],[1370,667],[520,790],[705,790],[885,790],[1050,790],[1210,790],[1370,790],[520,957],[705,957],[885,957],[1050,957],[1210,957],[1370,957],[800,497],[800,532],[800,610],[800,677],[800,710],[800,790],[800,854],[800,888],[800,957],[802,999],[800,667],[163,173],[172,230],[180,295],[200,320],[218,437],[240,466],[319,470],[399,466],[465,466],[409,268],[409,290],[459,235],[510,185],[399,436],[226,503],[240,531],[306,545],[334,565],[417,559],[473,601],[450,640],[431,667],[239,638],[245,657],[305,667],[190,710],[147,775],[109,814],[153,909],[224,935],[264,957],[340,957],[415,957],[470,957],[103,769],[439,713],[464,763],[434,796],[627,161],[795,159],[969,155],[1134,165],[1302,160],[649,311],[799,312],[978,308],[1140,311],[1313,305],[628,477],[799,506],[984,480],[1137,481],[1302,484],[1120,617],[1294,618],[607,783],[1009,780],[1205,779],[415,938],[599,933],[1010,929],[1225,930]],"links":[[0,1],[1,2],[2,3],[3,4],[4,5],[6,7],[7,8],[8,9],[9,10],[10,11],[12,13],[13,14],[14,15],[15,16],[16,17],[18,19],[19,20],[20,21],[21,22],[22,23],[24,25],[25,26],[26,27],[27,28],[28,29],[30,31],[31,32],[32,33],[33,34],[34,35],[0,6],[6,12],[12,18],[18,24],[24,30],[3,9],[9,15],[15,21],[21,27],[27,33],[5,11],[11,17],[17,23],[23,29],[29,35],[36,37],[37,38],[38,39],[39,40],[40,41],[41,42],[42,43],[43,44],[44,45],[12,13],[13,36],[36,14],[18,19],[19,46],[46,20],[24,25],[25,41],[41,26],[30,31],[31,44],[44,32],[47,48],[48,49],[49,50],[50,51],[51,52],[52,53],[53,54],[54,55],[55,12],[56,57],[57,58],[58,59],[59,0],[60,54],[52,61],[61,62],[62,63],[63,64],[64,65],[65,66],[66,67],[67,68],[68,18],[69,70],[70,71],[71,68],[70,72],[72,73],[73,74],[74,75],[75,76],[76,77],[77,78],[78,79],[79,80],[80,30],[81,73],[68,82],[82,83],[83,84],[84,24],[85,1],[86,1],[87,3],[88,4],[89,5],[90,7],[91,8],[92,9],[93,10],[94,11],[95,13],[96,36],[97,15],[98,16],[99,17],[100,21],[101,23],[102,24],[103,27],[104,28],[105,79],[106,30],[107,33],[108,34]]},
       south:{file:'south-panorama-v2868101.webp?v=qingyun-shore-124',width:1484,height:1060,minimap:true,overview:true,actorScale:1,rooms:{
-        village:{plaque:[855,110],door:[705,390],bounds:[495,85,990,400],mask:[[516,193],[580,145],[605,175],[625,200],[608,218],[533,228]]},
+        village:{plaque:[855,110],door:[705,390],bounds:[495,85,990,400],mask:[[516,193],[580,145],[605,175],[625,200],[608,218],[533,228]],
+          // Roofs and façades, mill and village gate. The enclosing scene bounds also include roads and the river.
+          tapShapes:[
+            [[633,118],[639,99],[692,97],[699,115],[705,117],[699,124],[699,140],[646,146],[646,123]],
+            [[740,144],[760,128],[770,129],[773,142],[797,117],[803,116],[827,140],[820,164],[792,162],[780,180],[779,194],[754,198],[744,181]],
+            [[614,169],[623,158],[675,154],[679,149],[686,173],[695,179],[688,186],[688,202],[634,211],[630,188]],
+            [[521,211],[545,189],[556,176],[565,182],[599,168],[606,190],[620,201],[606,208],[604,238],[581,246],[530,234],[528,214]],
+            [[815,175],[837,149],[844,153],[875,161],[882,153],[887,168],[902,180],[895,188],[895,207],[841,213],[819,201]],
+            [[675,223],[689,202],[695,209],[737,212],[744,204],[753,219],[762,226],[756,232],[756,256],[735,260],[683,252],[682,230]],
+            [[572,322],[605,294],[610,300],[654,311],[658,306],[672,327],[664,332],[663,354],[641,364],[592,353],[590,330]],
+            [[882,230],[894,218],[947,207],[965,226],[956,233],[972,247],[980,266],[973,280],[946,277],[936,263],[914,254],[895,264],[888,259]],
+            [[680,381],[738,381],[739,399],[679,399]]
+          ]},
         shop:{plaque:[487,330],door:[335,505],bounds:[185,305,500,550],mask:[[195,372],[254,350],[282,307],[394,309],[416,351],[490,350],[496,394],[440,410],[424,439],[232,439],[207,407]]},
         market:{plaque:[1310,350],door:[1040,535],bounds:[915,345,1300,550],mask:[[1034,346],[1120,345],[1137,386],[1125,405],[1034,405]]},
         home:{plaque:[1290,705],door:[1150,840],bounds:[1010,680,1330,900],mask:[[1040,758],[1060,710],[1137,695],[1210,718],[1260,760],[1240,800],[1185,790],[1150,775],[1095,790]]},
         romance:{plaque:[1160,105],door:[1070,220],bounds:[1000,75,1130,235],mask:[[1010,118],[1040,108],[1060,80],[1080,110],[1110,120],[1100,145],[1020,146]]},
         rest:{plaque:[435,770],door:[402,866],bounds:[145,745,430,905]},
         travel_gate:{plaque:[798,800],door:[695,905],bounds:[590,760,800,920],mask:[[599,779],[630,775],[645,752],[753,752],[770,776],[790,781],[775,814],[618,814]]}
-      },bodies:[[530,215,605,265],[635,190,695,235],[680,245,755,275],[775,175,825,220],[830,205,890,250],[635,130,705,164],[580,335,650,365],[215,405,440,480],[1050,395,1125,440],[930,455,977,490],[1200,455,1260,495]],
-      rocks:[[570,515,49],[825,555,44],[1055,755,35],[1245,785,32],[300,835,62],[656,850,13],[750,850,13],[1370,850,45],[130,680,40]],
+      },bodies:[[530,215,605,265],[635,190,695,235],[680,218,755,248],[775,175,825,220],[830,205,890,250],[635,130,705,164],[580,335,650,365],[215,405,440,480],[1050,395,1125,440],[930,455,977,490],[1200,455,1260,495]],
+      // The marker by the mill keeps its interaction point. Its solid base sits
+      // on the upper bank, clear of the arch and its east landing.
+      poiBodies:{explore_v2828_5:[909,227,13]},
+      // Old positions inside the planted terrace return to its paved side.
+      planterRecovery:{bounds:[736,259,817,322],paving:[784,253.5]},
+      bridgeDeck:[[884,262],[899,260],[912,262],[923,266.5],[932,273.5],[941,282.5],[948,289.5]],
+      rocks:[[570,515,49],[825,555,44],[1055,755,35],[1245,785,32],[300,835,62],[656,850,13],[750,850,13],[1370,850,45],[130,680,40],
+        // Qingyun's front retaining wall and stream, in painting pixels.
+        // Leave the central stair between the west and east banks.
+        [497,263,10],[514,273,13],[531,282,13],[549,290,14],[568,296,15],[586,302,14],[605,306,12],[624,306,11],[642,309,11],[660,310,11],[680,313,13],[683,329,10],
+        [751,320,14],[768,320,15],[785,319,15],[801,313,14],[811,302,13],[819,288,11],[836,287,12],[853,285,12],[867,288,10],[881,292,9],
+        // The raised planted bed occupies the courtyard side of the wall.
+        // Trace its back edge on the paving, around the bushes and stone lamp,
+        // so the boots cannot stand among the leaves or on the parapet.
+        [753,297,6],[757,292,6],[763,286,6],[770,286,6],[777,289,6],[783,285,6],[788,279,6],[795,276,6],[800,277,6],[805,274,6],[813,270,6],
+        // The stream widens below the retaining wall. Its lower bank runs
+        // diagonally up to the water beneath the arch.
+        [758,333,8],[774,329,11],[790,321,12],[807,318,11],[824,312,11],[841,305,11],[856,298,11],[872,296,10],[888,300,12],[906,300,9],[925,312,7],
+        // Front parapet follows the stone arch above the channel.
+        [881,287,7],[889,286,7],[896,284,7],[900,283,7],[903,283,7],[906,285,7],[909,287,7],[912,290,7],[915,294,7],[918,298,7],[920,303,7],
+        // The mill occupies the opposite bank, leaving the bridge deck open.
+        [876,239,7],[882,238,7],[892,236,7],[905,236,7],[915,238,7],[924,240,7],[934,244,7],[942,248,7],[950,254,7],[959,262,7],[964,270,7],[969,275,7],[989,275,13]],
       roads:[[705,390],[724,450],[710,525],[680,580],[335,505],[395,535],[500,580],[605,605],[1040,535],[985,555],[900,595],[820,610],[1070,220],[1070,270],[1180,320],[1160,385],[1150,445],[1100,500],[403,212],[363,270],[420,310],[500,355],[585,400],[402,866],[480,830],[535,780],[520,740],[555,700],[610,650],[1150,840],[1050,890],[985,880],[940,810],[875,755],[795,710],[710,665],[695,905],[700,825],[695,760],[700,680]],
       links:[[0,1],[1,2],[2,3],[4,5],[5,6],[6,7],[7,3],[8,9],[9,10],[10,11],[11,3],[12,13],[13,14],[14,15],[15,16],[16,17],[17,8],[18,19],[19,20],[20,21],[21,22],[22,0],[23,24],[24,25],[25,26],[26,27],[27,28],[28,7],[29,30],[30,31],[31,32],[32,33],[33,34],[34,35],[35,3],[36,37],[37,38],[38,39],[39,3]]},
       east:{file:'east-panorama-v286898.webp',frost:'east-frost-v2900.webp',width:1484,height:1060,minimap:true,overview:true,rooms:{
@@ -15633,6 +15725,7 @@ function villageEnhanceV286897(){
     function wildSceneReadyV286898(){return !!SCROLL_ART_V2831.wildScenes?.[currentRegion];}
     function wildSceneRoomV286898(p){return wildSceneReadyV286898()?wildSceneV286898()?.rooms[p?.id]||null:null;}
     function wildSceneWorldV286898(x,y){const scene=wildSceneV286898();return {x:x*FLAT_WORLD.width/(scene?.width||1484),y:y*FLAT_WORLD.height/(scene?.height||1060)};}
+    function wildScenePixelV286898(x,y){const scene=wildSceneV286898();return {x:x*scene.width/FLAT_WORLD.width,y:y*scene.height/FLAT_WORLD.height};}
     function wildSceneDoorV286898(p){const r=wildSceneRoomV286898(p);if(!r)return null;const q=wildSceneWorldV286898(...r.door);return Math.hypot(q.x-p.x,q.y-p.y)<p.r+60?q:null;}
     function wildSceneBoundsV286898(p){const r=wildSceneRoomV286898(p);if(!r)return null;const a=wildSceneWorldV286898(r.bounds[0],r.bounds[1]),b=wildSceneWorldV286898(r.bounds[2],r.bounds[3]);return {left:a.x,top:a.y,right:b.x,bottom:b.y};}
     function drawWildPlaqueV286898(ctx,p){
@@ -15653,6 +15746,14 @@ function villageEnhanceV286897(){
     function wildSceneSafePointV286898(x,y,radius=17){
       if(!wildSceneReadyV286898()||!FLAT_WORLD.colliders.some(c=>c.type==='wild-scene'&&Math.hypot(x-c.x,y-c.y)<c.radius+radius))return null;
       const clear=q=>q.x>=30&&q.y>=30&&q.x<FLAT_WORLD.width-30&&q.y<FLAT_WORLD.height-30&&!FLAT_WORLD.colliders.some(c=>Math.hypot(q.x-c.x,q.y-c.y)<c.radius+radius+5);
+      const planter=wildSceneV286898().planterRecovery;
+      if(planter){
+        const at=wildScenePixelV286898(x,y),[left,top,right,bottom]=planter.bounds;
+        if(at.x>=left&&at.x<=right&&at.y>=top&&at.y<=bottom){
+          const paving=wildSceneWorldV286898(...planter.paving);
+          if(clear(paving))return paving;
+        }
+      }
       for(let r=24;r<=384;r+=24)for(let i=0;i<32;i++){const q={x:x+Math.cos(i*Math.PI/16)*r,y:y+Math.sin(i*Math.PI/16)*r};if(clear(q))return q;}
       return null;
     }
@@ -15699,9 +15800,35 @@ function villageEnhanceV286897(){
       const xs=r.mask.map(v=>v[0]),ys=r.mask.map(v=>v[1]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y,q=wildSceneWorldV286898(x,y),end=wildSceneWorldV286898(x+w,y+h);
       ctx.drawImage(SCROLL_ART_V2831.wildScenes[currentRegion],x,y,w,h,q.x,q.y,end.x-q.x,end.y-q.y);const fr=wildFrostV2900(),k=fr?fr.width/(wildSceneV286898().width||1484):0;if(fr)ctx.drawImage(fr,x*k,y*k,w*k,h*k,q.x,q.y,end.x-q.x,end.y-q.y);ctx.restore();
     }
-    // Prefer authored road junctions for named landmarks. Manual ground clicks retain the existing planner.
+    // A 40-unit navigation grid can miss the curved strip between the two
+    // parapets. Follow its painted centreline using the actor's physical radius
+    // and a small skin instead of requiring four extra world units on each side.
+    function wildBridgeRouteV286898(goal,clear,start){
+      const deck=wildSceneReadyV286898()&&wildSceneV286898()?.bridgeDeck;
+      if(!deck||!goal.exact||goal.id)return null;
+      const crown=wildSceneWorldV286898(...deck[2]);
+      if(Math.hypot(start.x-crown.x,start.y-crown.y)>135||Math.hypot(goal.x-crown.x,goal.y-crown.y)>135)return null;
+      const end={x:goal.x,y:goal.y};
+      if(!clear(end,end,false,true))return null;
+      if(clear(start,end,true,true))return [end];
+      const path=deck.map(xy=>wildSceneWorldV286898(...xy));
+      if(start.x>end.x)path.reverse();
+      let i=path.length-1;
+      while(i>=0&&!clear(start,path[i],true,true))i--;
+      if(i<0)return null;
+      const route=[];
+      for(;i<path.length;i++){
+        const q=path[i];
+        if(route.length&&!clear(route[route.length-1],q,false,true))return null;
+        route.push(q);
+        if(clear(q,end,false,true))return [...route,end];
+      }
+      return null;
+    }
+    // Prefer authored road junctions for named landmarks.
     function wildSceneRouteV286898(goal,clear,start=FLAT_WORLD.player){
-      const scene=wildSceneV286898();if(!wildSceneRoomV286898(goal))return null;
+      const scene=wildSceneV286898();
+      if(!wildSceneRoomV286898(goal))return null;
       const nodes=scene.roads.map(q=>wildSceneWorldV286898(...q));
       const end=nodes.findIndex(q=>Math.hypot(q.x-goal.x,q.y-goal.y)<1);if(end<0)return null;
       const candidates=nodes.map((q,i)=>({i,d:Math.hypot(q.x-start.x,q.y-start.y)})).filter(v=>clear(start,nodes[v.i],true)).sort((a,b)=>a.d-b.d);
