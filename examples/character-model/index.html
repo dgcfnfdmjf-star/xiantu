@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>青禾 · 灵狐角色预览</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box }
+    :root { font: 15px/1.4 system-ui, "Noto Sans CJK SC", sans-serif; color: #163e3c; --jade: #16685f }
+    body { margin: 0; background: linear-gradient(#f4f0df, #faf7ee 52%, #dcf0e4); height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto }
+    header, footer, .tools, .player, button, .title { display: flex; align-items: center }
+    header { justify-content: space-between; padding: clamp(16px,4vh,40px) 4vw 0 }
+    .title { gap: 14px }
+    .seal { width: 50px; color: #bc5036 }
+    h1 { font: 700 34px/1.2 "Noto Serif CJK SC", "Songti SC", serif; margin: 0 0 5px; letter-spacing: .09em }
+    small { font: 500 14px system-ui, sans-serif; letter-spacing: .15em; color: #92692d; vertical-align: middle }
+    #status, .hint, output { font-size: 13px; color: #466663 }
+    main { position: relative; min-height: 0; isolation: isolate }
+    .mountains { position: fixed; z-index: -1; inset: auto 0 0; width: 100%; height: 65%; pointer-events: none }
+    .halo { position: absolute; height: 88%; max-width: 90vw; aspect-ratio: 1; top: 46%; left: 50%; transform: translate(-50%,-50%); border-radius: 100%;
+      background: linear-gradient(#f2dba6aa, #ffe9b600); outline: 1px solid #c8a56873; outline-offset: 13px; pointer-events: none }
+    canvas { position: absolute; width: 100%; height: 100%; touch-action: none; cursor: grab }
+    canvas:active { cursor: grabbing }
+    .tools { gap: 10px }
+    button { border: 1px solid #184b4229; border-radius: 12px; font: 500 14px system-ui, sans-serif; padding: 0 16px; height: 44px; gap: 8px; justify-content: center; color: inherit; background: #fffdf4b8; cursor: pointer }
+    button svg, .hint svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+    button:hover { background: #e5f2e9 }
+    button[aria-pressed=true], #play { background: var(--jade); color: #fffef6 }
+    :focus-visible { outline: 3px solid #d08330; outline-offset: 3px }
+    footer { flex-direction: column; gap: 16px; padding-bottom: max(4vh, env(safe-area-inset-bottom)) }
+    .hint { display: flex; align-items: center; gap: 8px; letter-spacing: .05em }
+    .player { width: min(600px, 92%); gap: 18px; background: #fffef8ef; padding: 14px 20px; border: 1px solid white; border-radius: 24px; box-shadow: 0 10px 30px #16433220 }
+    #play { width: 46px; height: 46px; border-radius: 50%; padding: 0; flex: none }
+    #play svg { stroke: none; fill: currentColor; width: 22px; height: 22px }
+    .clips { display: flex; padding: 4px; background: #e8efe9; border-radius: 12px }
+    .clips button { height: 36px; border: none; border-radius: 9px; background: none; padding: 0 17px }
+    .clips button[aria-pressed=true] { color: var(--jade); background: white; box-shadow: 0 1px 6px #16433216 }
+    input { width: 40px; flex: 1; accent-color: var(--jade); cursor: pointer; margin: 0 }
+    output { font-variant-numeric: tabular-nums; white-space: nowrap }
+    [hidden] { display: none }
+    #error { position: absolute; top: 42%; margin: 0 10%; width: 80%; text-align: center; color: #99351b; z-index: 2 }
+    @media (max-width: 600px) {
+      .title { gap: 9px } .seal { width: 40px } h1 { font-size: 27px } small { font-size: 12px }
+      .tools { gap: 6px } .tools button { width: 44px; padding: 0 } .tools span { display: none }
+      .player { display: grid; grid-template-columns: auto 1fr auto; padding: 12px 16px; gap: 7px 14px; border-radius: 20px }
+      .clips button { flex: 1; padding: 0 8px } input { grid-column: 1 / -1; width: 100%; height: 24px }
+      output { grid-area: 1 / 3 } .halo { height: auto; width: min(80vw, 47vh) }
+    }
+    @media (max-height: 520px) {
+      header { padding-top: 6px } .hint, .seal, #status { display: none }
+      .player { padding: 4px 12px } footer { padding-bottom: 6px } .tools button { height: 36px }
+    }
+  </style>
+</head>
+<body>
+  <!-- 背景仅作衬景。角色、地台和骨架均由 WebGL 绘制。 -->
+  <svg class="mountains" viewBox="0 0 1440 540" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#75a398"/><stop offset="1" stop-color="#ecf4e8"/></linearGradient>
+      <linearGradient id="ridge" x2="0" y2="1"><stop stop-color="#33756d"/><stop offset="1" stop-color="#dbebe0"/></linearGradient>
+    </defs>
+    <g fill="url(#mist)" opacity=".27">
+      <path d="M0 115 46 136 125 92 147 100 190 60 206 68 216 61 294 169 346 190 380 163 414 186 460 138 516 231 754 330H0Z"/>
+      <path d="M1440 10 1370 97 1343 86 1262 182 1214 111 1200 116 1166 79 1115 166 1060 196 1013 161 974 240 701 342H1440Z"/>
+    </g>
+    <path fill="url(#mist)" opacity=".36" d="M0 132 80 179 132 147 148 162 184 143 222 204 265 220 309 273 345 246 365 251 392 228 514 313 778 394 962 322 1092 236 1125 256 1204 201 1239 214 1291 137 1332 155 1385 104 1440 150V427H0Z"/>
+    <path fill="url(#ridge)" opacity=".36" d="M0 171 35 192 64 233 88 221 159 299 196 279 235 303 259 322 316 319 427 390 795 464 1084 369 1149 319 1171 326 1238 261 1290 281 1331 216 1354 211 1380 158 1440 136V540H0Z"/>
+    <path fill="url(#ridge)" opacity=".5" d="M0 269 82 308 103 343 162 358 244 411 368 463 481 540H0ZM1440 244 1383 298 1344 316 1323 348 1288 337 1225 397 1159 422 1072 501 943 540H1440Z"/>
+    <path fill="none" stroke="#49736b" stroke-width="2" stroke-linecap="round" d="M287 37q9 -2 16 5 2 -8 14 -12M333 21q7 -2 12 4 2 -6 11 -8M344 66q5 -1 10 4 3 -6 10 -8"/>
+  </svg>
+  <header>
+    <div class="title">
+      <svg class="seal" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="currentColor"/>
+        <path fill="#fff5df" d="M8 10Q15 11 21 17Q24 16 27 17Q33 11 40 10L37 25 41 29Q30 33 24 40Q18 33 7 29L11 25Z"/>
+        <path fill="currentColor" d="M13 24Q21 24 21 30Q16 30 13 24M35 24Q27 24 27 30Q32 30 35 24M24 18 26 22 24 26 22 22ZM21 33H27L24 36Z"/></svg>
+      <div><h1>青禾 <small>灵狐</small></h1><div id="status" role="status">正在加载角色…</div></div>
+    </div>
+    <div class="tools">
+      <button id="bones" aria-label="显示骨骼" title="显示骨骼" aria-pressed="false" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a3 3 0 1 0 2 5 3 3 0 1 0 4-4l6-6a3 3 0 1 0 4-4 3 3 0 1 0-5-2L4 15Z"/></svg><span>显示骨骼</span>
+      </button>
+      <button id="reset" aria-label="重置视角" title="重置视角" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg><span>重置视角</span>
+      </button>
+    </div>
+  </header>
+  <main>
+    <div class="halo"></div>
+    <canvas aria-label="青禾的三维模型，可拖动旋转和缩放"></canvas>
+    <p id="error" role="alert" hidden></p>
+  </main>
+  <footer>
+    <div class="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a10 5 0 1 1-1 7M3 4v5h5"/></svg>拖动旋转 · 滚轮或双指缩放</div>
+    <div class="player">
+      <button id="play" aria-label="暂停" title="暂停" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+      <div class="clips" aria-label="选择动作">
+        <button data-clip="Wave" aria-pressed="true" disabled>挥手</button>
+        <button data-clip="Idle" aria-pressed="false" disabled>待机</button>
+      </div>
+      <input type="range" min="0" max="1" step="0.001" value="0" aria-label="动画进度" disabled>
+      <output>0.00 / 0.00 s</output>
+    </div>
+  </footer>
+  <!-- 同一版 r128 的本地经典脚本，只读引用仓库中已有的第三方库。 -->
+  <script src="../../games/healing-game/assets/cats/vendor/three-r128/three.min.js"></script>
+  <script src="../../games/healing-game/assets/cats/vendor/three-r128/GLTFLoader.js"></script>
+  <script src="../../games/healing-game/assets/cats/vendor/three-r128/OrbitControls.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>
