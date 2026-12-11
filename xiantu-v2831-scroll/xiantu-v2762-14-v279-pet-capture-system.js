@@ -91,6 +91,7 @@ function findBestCaptureItem(enemyName){
   return Object.entries(CAPTURE_ITEMS).filter(([n,d])=>counts[n]&&!d.isDemon&&!d.isBonding&&(PET_QUALITY_RANK[d.maxQuality]||1)>=targetRank).sort((a,b)=>(PET_QUALITY_RANK[a[1].maxQuality]||1)-(PET_QUALITY_RANK[b[1].maxQuality]||1))[0]?.[0]||null;
 }
 function canCaptureTarget(enemy){
+  if(enemy?._herbalistEscort)return {ok:false,reason:'断后时须护住采药人，追狼后可收服'};
   ensurePetCaptureState();if(!enemy||enemy.hp<=0)return{ok:false,reason:'目标已死亡'};if(isBossFight||isTribulation||enemy.tournamentFight||enemy._isTutorial||enemy._isTaskBattle)return{ok:false,reason:'该战斗无法收服'};
   const pd=getPetData(enemy.name);if(!pd)return{ok:false,reason:'该目标无法收服'};const hpPct=enemy.hp/Math.max(1,enemy.maxHp||enemy.hp);if(hpPct>.25)return{ok:false,reason:'需将血量降至25%以下'};
   const cd=syncCaptureCooldown();if(cd>0)return{ok:false,reason:`御灵冷却 ${Math.ceil(cd)}秒`};if((player.pets||[]).length>=5)return{ok:false,reason:'灵宠已满 5/5'};

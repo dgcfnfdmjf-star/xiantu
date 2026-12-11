@@ -21,7 +21,7 @@
   function savePref(){try{localStorage.setItem(MODE_KEY,state.mode);localStorage.setItem(SPEED_KEY,String(state.speed))}catch(_){}}
   function delay(base){return Math.max(170,Math.round(base/Math.max(1,state.speed)))}
   function clearAuto(){cinemaCancel(state.timer);state.timer=0;state.turnRevision++}
-  function currentModeAllowed(mode){return mode!=='cinema'||!(currentEnemy?._isTutorial)}
+  function currentModeAllowed(mode){return mode!=='cinema'||!(currentEnemy?._isTutorial||currentEnemy?._herbalistEscort)}
 
   const STRATEGY_KEY_V2819='xiantu_auto_strategy_v2819';
   function readStrategyV2819(){
@@ -87,7 +87,7 @@
     const light=document.getElementById('cinemaLightBtnV2776');if(light)light.textContent=state.light?'特写：精简':'特写：完整';
     const report=document.getElementById('battleReportBtnV2756'),cinema=document.getElementById('battleCinemaBtnV2756');
     report?.classList.toggle('active',state.mode==='report');cinema?.classList.toggle('active',state.mode==='cinema');
-    if(cinema){const locked=!!(currentEnemy?._isTutorial);cinema.disabled=locked;cinema.title=locked?'新手引路需先亲自完成一次普通攻击':''}
+    if(cinema){const locked=!currentModeAllowed('cinema');cinema.disabled=locked;cinema.title=currentEnemy?._herbalistEscort?'断后时亲自选招':locked?'新手引路需先亲自完成一次普通攻击':''}
     const pause=document.getElementById('cinemaPauseBtnV2756');if(pause)pause.textContent=state.paused?'▶ 继续':'⏸ 暂停';
     const speed=document.getElementById('cinemaSpeedBtnV2756');if(speed)speed.textContent=`⏩ ${state.speed}倍`;
     const status=document.getElementById('cinemaStatusV2756');if(status)status.textContent=state.paused?'已暂停自动出招 · 当前招式仍会完成结算':(typeof isPlayerTurn!=='undefined'&&isPlayerTurn?'蓄势出招中':'敌方回击中');
@@ -95,7 +95,7 @@
   }
   function setBattlePresentationV2756(mode,opts={}){
     if(!['report','cinema'].includes(mode))return;
-    if(!currentModeAllowed(mode)){showFloatingText?.('📖 首次演武请亲自完成新手攻击','#ffd76a');return}
+    if(!currentModeAllowed(mode)){showFloatingText?.(currentEnemy?._herbalistEscort?'断后时请亲自选招':'📖 首次演武请亲自完成新手攻击','#ffd76a');return}
     if(state.mode!==mode)state.captureIntent=null;
     clearAuto();clearCinemaFx();state.mode=mode;state.active=typeof gameState!=='undefined'&&gameState==='combat';state.paused=false;
     if(opts.save!==false)savePref();syncCinemaControls();
@@ -334,12 +334,12 @@
   const baseStart=window.startCombat;
   if(typeof baseStart==='function')window.startCombat=function(...args){
     if(gameState==='combat'||gameState==='combat-ending'||COMBAT_FINISH_V2764.settling||player.breakthrough?.isAnimating)return false;
-    cleanupCinema();proseHistory=[];proseDropped=0;const historyBox=document.getElementById('battleProseHistoryV286834');if(historyBox)historyBox.open=false;syncProseHistory();state.starting=true;state.round=0;state.skillCursor=0;state.paused=false;state.mode=(args[0]?._isTutorial?'report':readMode());state.speed=readSpeed();state.active=true;
+    cleanupCinema();proseHistory=[];proseDropped=0;const historyBox=document.getElementById('battleProseHistoryV286834');if(historyBox)historyBox.open=false;syncProseHistory();state.starting=true;state.round=0;state.skillCursor=0;state.paused=false;state.mode=(args[0]?._isTutorial||args[0]?._herbalistEscort?'report':readMode());state.speed=readSpeed();state.active=true;
     let result;try{result=baseStart.apply(this,args)}catch(error){cleanupCinema();throw error}finally{state.starting=false}install();
     if(state.mode==='cinema'){playCinemaEntrance();scheduleCinemaTurn(delay(1450))}return result;
   };
   const baseChoices=window.updateCombatChoices;
-  if(typeof baseChoices==='function')window.updateCombatChoices=function(...args){const result=baseChoices.apply(this,args);syncCinemaControls();if(state.mode==='cinema'&&state.active)scheduleCinemaTurn(delay(880));return result};
+  if(typeof baseChoices==='function')window.updateCombatChoices=function(...args){if(typeof renderHerbalistDecision==='function'&&renderHerbalistDecision()){syncCinemaControls();return;}const result=baseChoices.apply(this,args);syncCinemaControls();if(state.mode==='cinema'&&state.active)scheduleCinemaTurn(delay(880));return result};
   const baseUi=window.updateCombatUI;
   if(typeof baseUi==='function')window.updateCombatUI=function(...args){const result=baseUi.apply(this,args);syncCinemaControls();return result};
   const baseLog=window.addCombatLog;

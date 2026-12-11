@@ -33,6 +33,7 @@
         if(tactics.builds.guard)push('self','不动护体 · 盾中减伤10%');
       }
       const guard=guardsV2785.get(currentEnemy),gear=gearBattleV2790.get(currentEnemy),enemy=monsterStateV2844();
+      if(currentEnemy._herbalistEscort==='cover')push('self','采药人尚在石路标前 · 挡住野狼一扑');
       if(enemy?.wolfIntent==='stalking'||enemy?.wolfIntent==='ready'){
         const available=name=>getCombatSkillAvailabilityV2769(player.skills.findIndex(s=>s?.name===name));
         const finisher=available('御剑术');

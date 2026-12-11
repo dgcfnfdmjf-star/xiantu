@@ -14,7 +14,7 @@ function initMonsterAiV2844() {
   if(currentEnemy)MONSTER_JEV_V2844.states.delete(currentEnemy);
   if(!monsterEligibleV2844())return;
   const state={owner:player,token:COMBAT_FINISH_V2764.token,round:0,mp:100,heals:0,cooldowns:{},guard:false,locked:false,requests:0,lastRequestRound:-3,failed:false,status:'本地策略 · 等待出招'};
-  if(currentMonsterRef?.regionId==='south' && currentEnemy.name==='野狼' && !currentEnemy._isElite &&
+  if((currentMonsterRef?.regionId==='south'||currentEnemy._herbalistEscort==='cover') && currentEnemy.name==='野狼' && !currentEnemy._isElite &&
      !currentEnemy._taskId && !currentEnemy._miniRunV2778 && canFleeV286818())state.wolfIntent='stalking';
   MONSTER_JEV_V2844.states.set(currentEnemy,state);
 }
@@ -159,6 +159,7 @@ function runMonsterTurnV2844(resolve) {
       s.wolfResult='野狼扑势被打断';
       addCombatLog(s.wolfResult+'。','pet');
     }
+    if(currentEnemy._herbalistEscort==='cover'&&s.wolfIntent==='spent')currentEnemy._herbalistEscort='missed';
     return resolve();
   }
   s.locked=true;s.round++;
@@ -169,6 +170,10 @@ function runMonsterTurnV2844(resolve) {
     if(currentEnemy.hp<=0){s.locked=false;checkBattleEnd();return;}
     const done=()=>{
       s.locked=false;
+      if(enemy._herbalistEscort==='cover' && monsterStateV2844()===s && gameState==='combat' && isPlayerTurn && s.wolfIntent==='spent'){
+        enemy._herbalistEscort=s.wolfPounce==='parried'?'crossed':'missed';
+        updateCombatChoices();
+      }
       if(s.wolfIntent==='stalking' && monsterStateV2844()===s && gameState==='combat' && isPlayerTurn && !playerPressureStun){
         s.wolfIntent='ready';
         addCombatLog('野狼伏身蓄扑，后腿蹬紧。它的下次普攻将扑向你。','boss');
@@ -177,6 +182,8 @@ function runMonsterTurnV2844(resolve) {
     };
     try{resolve({choice,source,note},done);}catch(error){s.locked=false;throw error;}
   };
+  // This roadside wolf follows through on its tell. After the crossing it uses normal field decisions.
+  if(enemy._herbalistEscort==='cover'&&s.wolfIntent==='ready')return apply('attack');
   const endpoint=forgeJevEndpointV2842(),snapshot=monsterSnapshotV2844(s);
   if(!MONSTER_JEV_V2844.enabled||!FORGE_ADVICE_V2842.access||!endpoint||document.hidden||s.failed||s.round-s.lastRequestRound<3||Date.now()<FORGE_ADVICE_V2842.nextAt||FORGE_ADVICE_V2842.busy||snapshot.available.length<2) {
     return apply(monsterLocalPickV2844(s),'local',s.failed?'云端暂不可用':'');
