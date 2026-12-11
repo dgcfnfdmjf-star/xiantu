@@ -102,10 +102,15 @@ test('pet-capture item chips use the shared frame and opening the pet panel chan
 
 test('combat bag cells share the frame, buttons are 44px and opening the bag spends no turn or item',async({page})=>{
  await boot(page);
- await page.evaluate(()=>{player.inventory=['小还丹','小还丹','聚灵丹','神行符'];player.hp=1;startCombat({name:'野狼',hp:50000,maxHp:50000,atk:1,def:1,gold:1,exp:1});});
+ await page.evaluate(()=>{
+  setBattlePresentationV2756('report');
+  player.inventory=['小还丹','小还丹','聚灵丹','神行符'];
+  player.hp=1;
+  startCombat({name:'野狼',hp:50000,maxHp:50000,atk:1,def:1,gold:1,exp:1});
+ });
  await expect.poll(()=>page.evaluate(()=>gameState==='combat'&&isPlayerTurn)).toBe(true);
  const before=await page.evaluate(()=>JSON.stringify({p:player,e:currentEnemy.hp,t:isPlayerTurn}));
- await page.evaluate(()=>toggleCombatMedicineDrawer(true));
+ await page.getByRole('button',{name:/战斗背包/}).click();
  await expect(page.locator('#combatItemDrawer')).toBeVisible();
  for(const tab of ['all','heal','mp','item','equip']){
   await page.evaluate(t=>setCombatMedicineTab(t),tab);
