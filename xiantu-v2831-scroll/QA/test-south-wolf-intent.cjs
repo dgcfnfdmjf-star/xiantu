@@ -118,6 +118,21 @@ finishEnemyTurn();
 fixture.c.applyArtifactEffects = artifact;
 assert.equal(run('player.hp'), preDodge);
 assert.equal(run('monsterStateV2844().wolfPounce'), 'missed', 'dodging with a sword guard does not emit a parry');
+// A genuine parry can reflect lethal damage. The herb seller still crosses;
+// there is no living wolf to pursue, nor a kill or a victory drop for leaving.
+start(null,{_herbalistEscort:'cover'});
+playerAction('清风剑诀'); finishEnemyTurn();
+playerAction('御剑术');
+run('currentEnemy.hp=1;player._thunderArmorTurns=1;player._thunderReflectRatio=1');
+const beforeReflection=run('JSON.stringify([player.gold,player.exp,achievementProgress.monstersKilled])');
+finishEnemyTurn();
+assert.equal(run('currentEnemy.hp'),0);
+assert.equal(run('monsterStateV2844().wolfPounce'),'parried');
+assert.equal(run('currentEnemy._herbalistEscort'),'crossed');
+assert.match(run("document.getElementById('combatChoices').innerHTML"),/收剑离开/);
+assert.doesNotMatch(run("document.getElementById('combatChoices').innerHTML"),/留下追狼/);
+assert.equal(run('JSON.stringify([player.gold,player.exp,achievementProgress.monstersKilled])'),beforeReflection);
+
 for (const [region,flags,boss] of [
   ['east',{}], [null,{}], ['south',{name:'山贼'}], ['south',{_isElite:true}],
   ['south',{_isTutorial:true}], ['south',{_isTaskBattle:true}], ['south',{tournamentFight:true}], ['south',{},true]

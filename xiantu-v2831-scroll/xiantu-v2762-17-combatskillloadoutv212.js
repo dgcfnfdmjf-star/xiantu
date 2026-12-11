@@ -151,8 +151,8 @@ function autoPickSkillLoadoutV212(element=skillConfigElementV212){
   ensureSkillLoadoutV212(p)[element]=scored.slice(0,3).map(x=>x.s.name);p.skillLoadoutInitializedV212=true;autoSave?.();renderSkillLoadoutPanelV212();if(typeof currentEnemy!=='undefined'&&currentEnemy&&isPlayerTurn)updateCombatChoices?.();showFloatingText?.(`✅ 已为${SKILL_ELEMENT_META_V212[element].label}推荐3个技能`,'#69f0ae')
 }
 function selectSkillConfigElementV212(element){if(!SKILL_ELEMENT_ORDER_V212.includes(element))return;skillConfigElementV212=element;renderSkillLoadoutPanelV212()}
-function showSkillLoadoutPanelV212(element='sword'){pendingSkillSwapV213=null;skillConfigElementV212=SKILL_ELEMENT_ORDER_V212.includes(element)?element:'sword';document.getElementById('skillLoadoutOverlayV212')?.remove();const el=document.createElement('div');el.id='skillLoadoutOverlayV212';el.className='skill-loadout-overlay-v212';el.onclick=e=>{if(e.target===el)closeSkillLoadoutPanelV212()};document.body.appendChild(el);renderSkillLoadoutPanelV212()}
-function closeSkillLoadoutPanelV212(){pendingSkillSwapV213=null;document.getElementById('skillLoadoutOverlayV212')?.remove();if(typeof currentEnemy!=='undefined'&&currentEnemy&&isPlayerTurn)updateCombatChoices?.()}
+function showSkillLoadoutPanelV212(element='sword',onClose=null){pendingSkillSwapV213=null;skillConfigElementV212=SKILL_ELEMENT_ORDER_V212.includes(element)?element:'sword';document.getElementById('skillLoadoutOverlayV212')?.remove();const el=document.createElement('div');el.id='skillLoadoutOverlayV212';el.afterClose=onClose;el.className='skill-loadout-overlay-v212';el.onclick=e=>{if(e.target===el)closeSkillLoadoutPanelV212()};document.body.appendChild(el);renderSkillLoadoutPanelV212()}
+function closeSkillLoadoutPanelV212(){pendingSkillSwapV213=null;const panel=document.getElementById('skillLoadoutOverlayV212');panel?.remove();if(typeof currentEnemy!=='undefined'&&currentEnemy&&isPlayerTurn)updateCombatChoices?.();panel?.afterClose?.()}
 function renderSkillLoadoutPanelV212(){
   const root=document.getElementById('skillLoadoutOverlayV212');if(!root)return;const p=getPlayerV212();if(!p)return;const loadout=ensureSkillLoadoutV212(p),m=SKILL_ELEMENT_META_V212[skillConfigElementV212],learned=getLearnedSkillsByElementV212(skillConfigElementV212),equipped=loadout[skillConfigElementV212]||[];
   const tabs=SKILL_ELEMENT_ORDER_V212.map(el=>{const mm=SKILL_ELEMENT_META_V212[el],n=loadout[el]?.length||0;return `<button class="skill-loadout-tab-v212 ${skillConfigElementV212===el?'active':''}" onclick="selectSkillConfigElementV212('${el}')">${mm.short} ${n}/3</button>`}).join('');
@@ -171,13 +171,14 @@ if(typeof v212SyncUnlockedBase==='function')window.syncUnlockedSkills=function()
 window.toggleCombatSkillDrawerV212=toggleCombatSkillDrawerV212;window.selectCombatSkillElementV212=selectCombatSkillElementV212;window.showSkillLoadoutPanelV212=showSkillLoadoutPanelV212;window.closeSkillLoadoutPanelV212=closeSkillLoadoutPanelV212;window.selectSkillConfigElementV212=selectSkillConfigElementV212;window.toggleSkillEquipV212=toggleSkillEquipV212;window.autoPickSkillLoadoutV212=autoPickSkillLoadoutV212;window.unequipSkillSlotV213=unequipSkillSlotV213;window.chooseSkillSwapV213=chooseSkillSwapV213;window.confirmSkillSwapV213=confirmSkillSwapV213;window.cancelSkillSwapV213=cancelSkillSwapV213;
 
 // V27.69：自动演武与手动出招共用同一份技能资格检查。
+function meetsWeaponRequirement(skill,equipment=player.equipment){return !skill.requiredWeapon||weaponFamilyV2790(equipment)===skill.requiredWeapon;}
 function getCombatSkillAvailabilityV2769(index){
  const p=getPlayerV212();
  if(!p||!Number.isInteger(index)||index<0||!Array.isArray(p.skills)||index>=p.skills.length)return {ok:false,reason:'技能不存在'};
  const skill=p.skills[index];if(!skill||typeof skill.name!=='string')return {ok:false,reason:'技能不存在'};
  const loadout=ensureSkillLoadoutV212(p);
  if(!loadout[skill.element]?.includes(skill.name))return {ok:false,reason:'该技能未携带，请先在技能配置中装备'};
- if(skill.requiredWeapon && weaponFamilyV2790()!==skill.requiredWeapon)return {ok:false,reason:'需装备'+({staff:'棍',spear:'枪',wand:'法杖'}[skill.requiredWeapon]||'对应武器')+'才能施展'};
+ if(!meetsWeaponRequirement(skill))return {ok:false,reason:'需装备'+({staff:'棍',spear:'枪',wand:'法杖'}[skill.requiredWeapon]||'对应武器')+'才能施展'};
  const cost=Number(skill.mpCost??0),mp=Number(p.mp);
  if(!Number.isFinite(cost)||cost<0)return {ok:false,reason:'技能灵力消耗无效'};
  if(!Number.isFinite(mp)||mp<cost)return {ok:false,reason:'灵力不足'};

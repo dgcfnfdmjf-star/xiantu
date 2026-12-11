@@ -4517,9 +4517,9 @@
       const total={};for(const t of set.tiers)for(const [k,v] of Object.entries(t.bonus))total[k]=(total[k]||0)+v;
       EQUIPMENT_SET_BONUSES[name+'套装']={items,tiers:set.tiers,bonus:total,desc:set.mechanic,familyV2790:name};
     }
-    function gearModsV2790(){const out={};for(const name of Object.values(player.equipment||{})){for(const [k,v] of Object.entries(getEquipData(name)?.modsV2790||{}))out[k]=(out[k]||0)+v;}return out;}
+    function gearModsV2790(equipment=player.equipment){const out={};for(const name of Object.values(equipment||{})){for(const [k,v] of Object.entries(getEquipData(name)?.modsV2790||{}))out[k]=(out[k]||0)+v;}return out;}
     function familyStateV2790(name){const p=getSetProgressV2789().find(p=>p.set.familyV2790===name);return {count:p?.count||0,immortal:p?.immortal||false};}
-    function weaponFamilyV2790(){return getEquipData(player.equipment?.weapon)?.weaponFamily||'';}
+    function weaponFamilyV2790(equipment=player.equipment){return getEquipData(equipment?.weapon)?.weaponFamily||'';}
     const gearBattleV2790=new WeakMap();
     function battleGearStateV2790(){let s=gearBattleV2790.get(currentEnemy);if(!s||s.owner!==player){s={owner:player,guardUsed:false,guard:false,weaken:0};gearBattleV2790.set(currentEnemy,s);}return s;}
     function prepareGearSkillV2790(skill){
@@ -6602,6 +6602,42 @@
         default:return '';
       }
     }
+    function fieldHerbFork(herb){
+      // This fork joins the southern herb patch to the painted road at the shop.
+      if(currentRegion!=='south'||herb?.id!=='explore_v2828_3'||player.tutorial?.fieldPillPrep!=='active'||
+         player.hp>=getMaxHp()||interiorV286886||!FLAT_WORLD.pois.includes(herb)||
+         !exploredPointV2828(herb.x,herb.y)||explorationV2828().claimed[herb.id])return null;
+      const start=FLAT_WORLD.player;
+      if(Math.hypot(start.x-herb.x,start.y-herb.y)<herb.r+55)return null;
+      const canvas=document.getElementById('worldCanvas'),cam=FLAT_WORLD.camera,dpr=canvas._dpr||1;
+      const visible=FLAT_WORLD.monsters.filter(m=>m.regionId==='south'&&m.alive&&!m.inCombat&&m.battleCooldown<=0&&
+        m.enemy&&!m.enemy._isElite&&!m.enemy._isTaskBattle&&!m.enemy._isTutorial&&
+        m.x>=cam.x&&m.y>=cam.y&&m.x<=cam.x+canvas.width/dpr&&m.y<=cam.y+canvas.height/dpr&&exploredPointV2828(m.x,m.y));
+      if(!visible.length)return null;
+      const short=planNavigationV2830(herb);
+      const threat=visible.find(m=>short?.some((q,i)=>worldDistanceSegmentV2827(m.x,m.y,i?short[i-1]:start,q)<60));
+      if(!threat)return null;
+      // Plan both legs around the spotted monster's current position. It remains
+      // a normal roaming actor; neither path changes its movement or encounters.
+      const scene=wildSceneV286898(),detour=[];
+      // Road nodes 5 and 4 form the painted shop approach in the south panorama.
+      const bend=wildSceneWorldV286898(...scene.roads[5]),door=wildSceneWorldV286898(...scene.rooms.shop.door);
+      let from=start;
+      for(const stop of [bend,door,short[short.length-1]]){
+        const leg=planNavigationV2830({...stop,exact:true},from,threat);
+        if(!leg?.length)return null;
+        detour.push(...leg);from=stop;
+      }
+      const length=route=>route.reduce((sum,q,i)=>{const prev=i?route[i-1]:start;return sum+Math.hypot(q.x-prev.x,q.y-prev.y);},0);
+      if(length(detour)<=length(short))return null;
+      return {short,detour,threat};
+    }
+    function showFieldHerbFork(herb,fork){
+      const name=discipleEscV2815(fork.threat.enemy.name);
+      showStory(`<section class="main-overview-v2822"><h3>采药岔路</h3><p>${name}守着近路。绕过青云杂货铺多走一段，可避开它眼下的位置。</p><div class="field-herb-paths">${fieldPillButton('short','穿近路')}${fieldPillButton('detour','顺山道绕行')}</div>${fieldPillButton('open','返回备药')}</section>`,[{text:'返回地图',action:'return_to_map'}]);
+      document.getElementById('storyText').scrollTop=0;
+      bindFieldPillButtons(document.getElementById('storyPanel'),{herb,fork});
+    }
     function saveFieldPillStep(step){
       const tutorial=player.tutorial,previous=tutorial.fieldPillPrep;
       if(step)tutorial.fieldPillPrep=step;else delete tutorial.fieldPillPrep;
@@ -6648,6 +6684,11 @@
           if(action==='search'){closeWorldOverlay();window.leaveInteriorV286886?.();}
           if(action==='pause'&&saveFieldPillStep('offered'))closeWorldOverlay();
           if(action==='workshop')window.showMaterialWorkshop('all');
+          if((action==='short'||action==='detour')&&targets.fork){
+            const fork=fieldHerbFork(targets.herb);
+            if(!fork||fork.threat!==targets.fork.threat){showFloatingText('路况已变，请重新查看草点。','#e5cf87');showFieldPillPlan();return;}
+            if(startPointNavigationV28685(targets.herb,fork[action]))fieldHerbTarget={owner:player,region:currentRegion,poi:targets.herb};
+          }
           if((action==='herb'||action==='shop')&&FLAT_WORLD.pois.includes(targets[action])){
             const poi=targets[action];
             if(startNavigationV2830(poi.id)&&action==='herb')fieldHerbTarget={owner:player,region:currentRegion,poi};
@@ -6872,10 +6913,10 @@
       if(!target)return [];
       return target.activeSetBonuses=getSetProgressV2789(target.equipment).filter(p=>p.count>=p.set.tiers[0].count).map(p=>p.name);
     }
-    function getSetBonusStats(){
-      checkSetBonuses(player);
+    function getSetBonusStats(equipment){
+      if(equipment===undefined)checkSetBonuses(player);
       const result={atk:0,def:0,hp:0,mp:0,crit:0,resist:0,damage:0};
-      for(const p of getSetProgressV2789())for(const [k,v] of Object.entries(p.bonus))result[k]=(result[k]||0)+v;
+      for(const p of getSetProgressV2789(equipment))for(const [k,v] of Object.entries(p.bonus))result[k]=(result[k]||0)+v;
       return result;
     }
     function getSetBonus(){return getSetBonusStats();}
@@ -6893,16 +6934,16 @@
       return '<button class="choice-btn" onclick="showOldGearShopV2792()">🏮 六套装备 · 灵品 / 宝器 / 仙器</button><details style="margin-top:12px"><summary style="color:#ffd76a;cursor:pointer">🧩 套装进度与获取提示</summary>'+getSetProgressV2789().map(p=>`<div style="padding:10px 0;border-bottom:1px solid #555"><b>${p.name} ${p.count}/${p.set.items.length}件</b>${p.set.familyV2790?`<p>${p.set.desc}</p><p>全仙器：${p.immortal?'已集齐':`需${p.set.items.length}件均为仙器`}${p.set.oldFamilyV2792?'（旧套装按件数加成，不另增终极机制）':''}</p>`:''}<p style="color:#69f0ae">当前：${describeSetBonusV2789(p.bonus)}</p>${p.set.tiers.map(t=>`<p style="color:${p.count>=t.count?'#69f0ae':'#aaa'}">${p.count>=t.count?'✅':'🔒'} ${t.count}件新增：${describeSetBonusV2789(t.bonus)}</p>`).join('')}<p>未穿戴：${p.missing.join('、')||'已集齐并穿戴'}</p></div>`).join('')+'<p>按不同部件计数，重复佩戴同名装备不增加件数。各档加成累加；玄冰与天星已使用独立前缀部件。 一键换装计入套装收益，已锁定装备保留。</p><p>可在装备商店查找部件，仍需满足装备境界要求。三套新增剑均有灵品、宝器、仙器版本，可计入套装；原加成门槛保持不变。旧版青云剑甲等两件套不属于以上套装。</p></details>';
     }
 
-    function getEquipmentStat(statName, slots=null){
+    function getEquipmentStat(statName, slots=null, equipment=player.equipment){
       let total=0;
       for(const slot of Object.keys(EQUIPMENT_SLOTS)){
-        const name=player.equipment?.[slot],data=name&&getEquipData(name);if(!data)continue;
+        const name=equipment?.[slot],data=name&&getEquipData(name);if(!data)continue;
         const value=!slots||slots.includes(slot)?Number(data.stats?.[statName]||0):Number(data.forgeAffixStatsV2825?.[statName]||0);
         total+=value*getQualityInfo(data.quality).multiplier;
       }
       return Math.floor(total+1e-8);
     }
-    function getEquipAtk(){return getEquipmentStat('atk',['weapon','offhand','bracer','ring1','ring2','artifact1','artifact2','artifact3','lifeArtifact'])+(getSetBonusStats().atk||0);}
+    function getEquipAtk(equipment){return getEquipmentStat('atk',['weapon','offhand','bracer','ring1','ring2','artifact1','artifact2','artifact3','lifeArtifact'],equipment)+(getSetBonusStats(equipment).atk||0);}
     function getEquipDef(){return getEquipmentStat('def',['head','robe','bracer','belt','pants','boots','offhand','jade','artifact1','artifact2','artifact3','lifeArtifact'])+(getSetBonusStats().def||0);}
     function getEquipHp(){return getEquipmentStat('hp',['head','robe','belt','necklace','jade','artifact1','artifact2','artifact3','lifeArtifact'])+(getSetBonusStats().hp||0);}
     function getEquipMp(){return getEquipmentStat('mp',['robe','belt','necklace','artifact1','artifact2','artifact3','lifeArtifact'])+(getSetBonusStats().mp||0);}
@@ -6914,10 +6955,10 @@
 
     function ownerPetTraitBonusV286849(key){return typeof getOwnerPetTraitBonusV286849==='function'?getOwnerPetTraitBonusV286849(key):0;}
     function getControlResistanceV286849(){return Math.min(.6,(gearModsV2790().controlResist||0)+ownerPetTraitBonusV286849('resistance'));}
-    function getAtk(){
-      let atk=player.baseAtk+getPhaseScaledBonus('atkBonus')+getEquipAtk()+calculateFurnitureBonus().atk;
+    function getAtk(equipment){
+      let atk=player.baseAtk+getPhaseScaledBonus('atkBonus')+getEquipAtk(equipment)+calculateFurnitureBonus().atk;
       if(player.activePet){const t=PET_TYPES[player.activePet.type];if(t?.bonus?.type==='atk')atk+=t.bonus.value+player.activePet.level*2;}
-      return Math.floor(atk*(1+(gearModsV2790().atkPct||0))*(1+miniBoonV286840('atk'))*(1+daoBonusesV286883().stat));
+      return Math.floor(atk*(1+(gearModsV2790(equipment).atkPct||0))*(1+miniBoonV286840('atk'))*(1+daoBonusesV286883().stat));
     }
     
     function getDef(){
@@ -7616,7 +7657,7 @@
     }
 
     function combat(action, skillIndex) {
-      if (!isPlayerTurn || gameState!=='combat' || !currentEnemy || currentEnemy.hp<=0) return;
+      if (!isPlayerTurn || gameState!=='combat' || !currentEnemy || currentEnemy.hp<=0 || herbalistEscortDecision()) return;
       // 在扣回合、持续伤害和法宝效果之前检查，拒绝过期按钮及未携带技能。
       if(action==='flee'||action==='escapeScroll'){
         if(!canFleeV286818()){addCombatLog('此战必须分出胜负，无法脱战。');return;}
@@ -7943,6 +7984,16 @@
       updateCombatUI();
       
       if (currentEnemy.hp <= 0) {
+        if(currentEnemy._herbalistEscort){
+          if(currentEnemy._herbalistEscort==='crossed'){
+            isPlayerTurn=true;
+            updateCombatChoices();
+            return;
+          }
+          addCombatLog('野狼夹尾窜入林中。采药人还在石路标这边，你扶他折回村口。','pet');
+          queueCombatFinishV2764('flee',{label:'野狼退走 · 陪采药人回村',delay:650});
+          return;
+        }
         if(currentEnemy._warV2839){finishWarDuelV2839(true);return;}
         if (COMBAT_FINISH_V2764.settling) return;
         const tournamentFightV2764 = !!currentEnemy?.tournamentFight;
@@ -8043,7 +8094,7 @@
 
             // 地图上可见的游荡怪：额外灵石 + 概率装备。
             // 其它普通战斗仍保留原材料、丹药、宠物和法宝掉落。
-            if (currentMonsterRef) {
+            if (currentMonsterRef || currentEnemy._herbalistPursuit) {
               rollWorldMonsterBonusGold(currentEnemy);
               rollWorldMonsterEquipmentDrop(currentEnemy);
             }
@@ -8298,6 +8349,8 @@
         // 雷神附体反伤：敌方实际命中后触发，最低不会把敌方气血扣成负数。
         if ((player._thunderArmorTurns||0)>0 && (player._thunderReflectRatio||0)>0 && enemyDamage>0 && currentEnemy.hp>0) {
           const reflected=dealEnemyDamageV2882(currentEnemy,Math.max(1,Math.floor(enemyDamage*player._thunderReflectRatio)),false,'passive');
+          if(currentEnemy._herbalistEscort==='cover'&&pouncing?.wolfPounce==='parried'&&
+             player.hp>0&&reflected>0&&currentEnemy.hp===0)currentEnemy._herbalistEscort='crossed';
           notifyThunderVfxV286844('reflect','雷神附体·反噬',reflected);
           showDamageNumber(reflected,'enemy',false,false,false,false,'雷神附体·反噬');
           addCombatLog(`⚡ 雷纹铠甲反噬，回敬 ${reflected} 点雷电伤害！`, 'pet');
@@ -9110,7 +9163,47 @@
       if(reopen)queueEquipmentRefreshV2906('panel',100);return true;
     }
 
-    function autoEquipBest(){const best=getBestEquipmentLoadout();return applyEquipmentLoadout(best.loadout,{reopen:true,toast:true});}
+    function weaponChangePreview(next){
+      const current=player.equipment;
+      if(!current)return '';
+      const slots=['weapon','offhand'].filter(slot=>current[slot]&&current[slot]!==next[slot]);
+      if(!slots.length)return '';
+      const lines=slots.map(slot=>EQUIPMENT_SLOTS[slot].label+'　'+current[slot]+' → '+(next[slot]||'空'));
+      const beforeAtk=getAtk(current),afterAtk=getAtk(next),delta=afterAtk-beforeAtk;
+      lines.push('攻击 '+beforeAtk+' → '+afterAtk+'（'+(delta>0?'+':'')+delta+'）');
+      // Match the battle's default loadout for legacy saves without initializing it from a preview.
+      const skills=sanitizeSkillLoadoutV212(player.skillLoadoutV212,player,!player.skillLoadoutInitializedV212);
+      const before=buildFlagsV286821(current,skills),after=buildFlagsV286821(next,skills);
+      const effects=[
+        ['sword','纯阳剑意','三层剑印后的普攻可以引爆','三层剑印后的普攻无法引爆'],
+        ['thunder','五雷回流','雷甲受击可回灵','雷甲受击不再回灵'],
+        ['guard','不动护体','护体期间获得额外减伤','护体期间失去额外减伤']
+      ];
+      for(const [key,name,gain,loss] of effects){
+        if(before[key]!==after[key])lines.push('下场'+(after[key]?'激活':'失去')+name+' · '+(after[key]?gain:loss));
+      }
+      for(const skill of player.skills||[]){
+        if(!skill.requiredWeapon||!skills[skill.element]?.includes(skill.name))continue;
+        const usable=meetsWeaponRequirement(skill,next);
+        if(usable!==meetsWeaponRequirement(skill,current))lines.push(skill.name+' · '+(usable?'满足武器要求':'武器不符，无法施展'));
+      }
+      return lines.join('\n');
+    }
+
+    function autoEquipBest(){
+      if(gameState!=='exploring'||!forgeAllowedV2825())return false;
+      const owner=player,best=getBestEquipmentLoadout().loadout,preview=weaponChangePreview(best);
+      if(!preview)return applyEquipmentLoadout(best);
+      const signature=JSON.stringify([owner.equipment,best]);
+      return gameConfirmOnceV2868114('auto-equip-best','换用整套推荐装备？\n'+preview,()=>{
+        if(player!==owner||gameState!=='exploring'||!forgeAllowedV2825())return false;
+        const fresh=getBestEquipmentLoadout().loadout;
+        if(JSON.stringify([owner.equipment,fresh])!==signature||weaponChangePreview(fresh)!==preview){
+          showFloatingText('装备或招式已变化，请重新查看','#ffd76a');return false;
+        }
+        return applyEquipmentLoadout(fresh);
+      });
+    }
 
     function unequipAllGear(){
       const count=Object.values(player.equipment||{}).filter(Boolean).length;if(!count){showFloatingText?.('装备栏已经是空的','#aaa');return false;}
@@ -10260,7 +10353,7 @@ const VILLAGE_V286897=Object.freeze({
  landscape:Object.freeze({maxHeight:500, width:420, peek:46}),   // landscape: a centred sheet, taller peek on short screens
  storeKey:'xiantu_village_sheet_v286897',
  groups:Object.freeze([
-  ['quest','机缘',['story_event','boss_fight','tribulation','youmingu']],
+  ['quest','机缘',['story_event','boss_fight','herbalist_escort','tribulation','youmingu']],
   ['train','修行',['explore','early_economy_v2773','rest']],
   ['trade','交易',['shop','market']],
   ['home','居所 · 情缘',['home','romance']],
@@ -10383,8 +10476,98 @@ function villageEnhanceV286897(){
  }catch(error){villageResetV286897();throw error;}
 }
 
+    function herbalistEscortAvailable(){
+      return gameState==='exploring' && currentRegion==='south' && player.location==='village' &&
+        player.tutorial?.herbalistEscort!=='safe' && !COMBAT_FINISH_V2764.settling && !player.breakthrough?.isAnimating;
+    }
+    function herbalistPreparation(){
+      const names=['清风剑诀','御剑术'];
+      let total=0;
+      for(const name of names){
+        const index=player.skills.findIndex(skill=>skill.name===name);
+        if(index<0)return {message:'尚未学会'+name+'，可先完成村中引路。'};
+        const check=getCombatSkillAvailabilityV2769(index);
+        if(!check.ok && check.reason!=='灵力不足')return {message:name+'：'+check.reason+'。',action:'equip'};
+        total+=player.skills[index].mpCost;
+      }
+      return player.mp<total?{message:'两招共需 '+total+' 灵力，当前 '+Math.floor(player.mp)+'。可先到灵泉调息。',action:'rest'}:null;
+    }
+    function showHerbalistOffer(){
+      if(!herbalistEscortAvailable())return;
+      const owner=player,need=herbalistPreparation();
+      const action=need?.action==='rest'?'去灵泉调息':need?.action==='equip'?'配置兵刃招式':need?'返回村中整备':'应下断后';
+      showStory('<section id="herbalistOffer"><h3>替采药人断后</h3><p>村口的采药人背着药篓，腿上的伤还在渗血。“等我过了石路标，你就能收剑了。”</p><p>野狼盯人时用清风剑诀起势，伏身时接御剑术回锋，替他挡住迎面一扑。此战亲自出招，受伤与败退按野战处理。</p>'+
+        (need?'<p>'+escapeGameText(need.message)+'</p>':'')+'<button type="button" class="choice-btn" id="herbalistAccept">'+action+'</button></section>',
+        [{text:need?.action?'返回村中整备':'暂不接手',action:'village'}]);
+      const button=document.getElementById('herbalistAccept');
+      button.onclick=()=>{
+        if(!button.isConnected||document.getElementById('storyPanel').classList.contains('hidden')||player!==owner||!herbalistEscortAvailable())return;
+        if(need){
+          if(need.action==='rest')showLocation('rest');
+          else if(need.action==='equip')showSkillLoadoutPanelV212('sword',()=>{
+            if(button.isConnected&&player===owner&&herbalistEscortAvailable())showHerbalistOffer();
+          });
+          else showLocation('village');
+          return;
+        }
+        if(herbalistPreparation()){showHerbalistOffer();return;}
+        const enemy={...createRegionEnemyTemplate(getRegionInfo('south'),'野狼'),_regionId:'south',
+          _realmLevel:Math.max(0,player.level-1),_realmPhase:0,_herbalistEscort:'cover'};
+        startCombat(enemy);
+      };
+    }
+    function herbalistEscortDecision(){
+      const stage=currentEnemy?._herbalistEscort;
+      return gameState==='combat' && (stage==='crossed'||stage==='missed');
+    }
+    function renderHerbalistDecision(){
+      if(!herbalistEscortDecision()||!isPlayerTurn)return false;
+      const choices=document.getElementById('combatChoices'),enemy=currentEnemy,owner=player;
+      const crossed=enemy._herbalistEscort==='crossed';
+      choices.innerHTML='<p class="herbalist-status" role="status">'+(crossed?'回锋挡开狼爪。采药人已经越过石路标，向你挥了挥手。':'狼爪掠过。采药人缩回村口，朝你喊了一声：“先撤回来！”')+'</p>'+
+        '<button type="button" class="choice-btn" data-escort-leave>'+ (crossed?'收剑离开':'随采药人回村')+'</button>'+
+        (crossed&&enemy.hp>0?'<button type="button" class="choice-btn" data-escort-pursue>留下追狼</button>':'');
+      for(const button of choices.querySelectorAll('button')){
+        button.onclick=()=>{
+          if(!button.isConnected||player!==owner||currentEnemy!==enemy||!isPlayerTurn||!herbalistEscortDecision())return;
+          if(crossed&&!saveHerbalistCrossing())return;
+          delete enemy._herbalistEscort;
+          if(button.hasAttribute('data-escort-pursue')){
+            enemy._herbalistPursuit=true;
+            currentCombatReturnMode='world';
+            addCombatLog('采药人已脱险。你转身追上野狼。','gold');
+            updateCombatChoices();
+          }else{
+            queueCombatFinishV2764('flee',{label:crossed?'采药人已脱险 · 返回村口':'已退回村口',delay:220});
+          }
+        };
+      }
+      return true;
+    }
+    function saveHerbalistCrossing(){
+      // A reload during the optional pursuit returns to the crossing, with the actual HP and MP spent.
+      const previous=battleCheckpointV286812;
+      let saved=false;
+      player.tutorial.herbalistEscort='safe';
+      try{
+        battleCheckpointV286812=null;
+        const raw=JSON.stringify(createSaveDataV2768());
+        battleCheckpointV286812={owner:player,raw};
+        saved=saveGame();
+      }finally{
+        if(!saved){
+          battleCheckpointV286812=previous;
+          delete player.tutorial.herbalistEscort;
+        }
+      }
+      if(saved)return true;
+      showFloatingText('护送进度未能保存，请稍后再试。','#ff8a80');
+      return false;
+    }
+
     function showVillage() {
       let choices=[{text:'📜 三万年仙魔战 · 战事总览',action:'ancient_war_v2859',story:true},{text:'💰 赚取灵石（补助 / 跑腿 / 回收）',action:'early_economy_v2773'},{text:'🗺️ 前往其他地域',action:'world_travel_menu',story:true},{text:'🏪 杂货铺',action:'shop'},{text:'⚔️ 南域历练',action:'explore'},{text:'🏪 仙市',action:'market'},{text:'🏠 我的洞府',action:'home',condition:()=>hasReachedRealm(1)},{text:'💗 姻缘亭（感情线）',action:'romance',story:true},{text:'💤 灵泉休息',action:'rest'}];
+      if(herbalistEscortAvailable())choices.unshift({text:'🌿 替采药人断后',action:'herbalist_escort'});
       if(player.storyProgress>=3||hasReachedRealm(2))choices.push({text:'🌑 幽冥谷（特殊秘境）',action:'youmingu',story:true});
       const storyEvent=getStoryEvent();if(storyEvent)choices.unshift({text:`📜 当前主线：${storyEvent.title}`,action:'story_event',chapterId:storyEvent.id,story:true});
       if(storyEvent&&storyEvent.boss&&!player.bossesDefeated.includes(storyEvent.boss))choices.unshift({text:storyEvent.boss==='宗门试炼守将'?`👹 挑战【${storyEvent.boss}】（试炼阵法压制）`:`👹 挑战【${storyEvent.boss}】`,action:'boss_fight',bossName:storyEvent.boss,boss:true});
@@ -11440,6 +11623,7 @@ function villageEnhanceV286897(){
         }
       }
       switch(choice.action) {
+        case 'herbalist_escort': showHerbalistOffer(); break;
         case 'tutorial_begin_world':
           // 进入游戏后优先进入新手引路，不先弹出村庄自由行动面板，避免与引导气泡重叠。
           closeWorldOverlay();
@@ -15071,11 +15255,13 @@ function villageEnhanceV286897(){
       ctx.beginPath();ctx.arc(x(route.end.x),y(route.end.y),mini?5:10,0,Math.PI*2);ctx.stroke();
       ctx.restore();return true;
     }
-    function planNavigationV2830(goal){
+    function planNavigationV2830(goal,start=FLAT_WORLD.player,avoidMonster=null){
       if(!goal||![goal.x,goal.y].every(Number.isFinite))return null;
       const sceneDoor=wildSceneDoorV286898(goal)||sectSceneDoorV286896(goal);if(sceneDoor&&!goal.exact)goal={...goal,...sceneDoor,exact:true};
-      const p=FLAT_WORLD.player,radius=(p.r||17)+4;
-      const blockers=(FLAT_WORLD.colliders||[]).map(c=>({x:c.x,y:c.y,limit:c.radius+radius,physical:c.radius+(p.r||17)}));
+      const p=start,actorRadius=FLAT_WORLD.player.r||17,radius=actorRadius+4;
+      const blockers=(FLAT_WORLD.colliders||[]).map(c=>({x:c.x,y:c.y,limit:c.radius+radius,physical:c.radius+actorRadius}));
+      // Field detours leave some room beyond the 60-unit contact radius.
+      if(avoidMonster)blockers.push({x:avoidMonster.x,y:avoidMonster.y,limit:80,physical:80});
       const clear=(a,b,departure=false)=>{
         const minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x),minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y);
         for(const c of blockers){
@@ -15089,7 +15275,7 @@ function villageEnhanceV286897(){
         return true;
       };
       if(goal.exact&&!clear(goal,goal))return null;
-      const paintedRoute=wildSceneRouteV286898(goal,clear);if(paintedRoute)return paintedRoute;
+      const paintedRoute=wildSceneRouteV286898(goal,clear,start);if(paintedRoute)return paintedRoute;
       const search=step=>{
         const cols=Math.ceil(FLAT_WORLD.width/step),rows=Math.ceil(FLAT_WORLD.height/step);
         if(cols*rows>100000)return null; // bounded fallback, never a per-frame search
@@ -15121,15 +15307,17 @@ function villageEnhanceV286897(){
     function startNavigationV2830(id){
       if(!forgeAllowedV2825())return;const goal=FLAT_WORLD.pois.find(p=>p.id===id);if(!goal)return showFloatingText?.('目标不在当前地图。','#ffd76a');
       if(goal.action==='explore_v2828'&&(!exploredPointV2828(goal.x,goal.y)||explorationV2828().claimed[id]))return showFloatingText?.('该探索点尚未发现或已经领取。','#ffd76a');
+      const fork=fieldHerbFork(goal);
+      if(fork){stopNavigationV2830();showFieldHerbFork(goal,fork);return false;}
       return startPointNavigationV28685(goal);
     }
-    function startPointNavigationV28685(goal){
+    function startPointNavigationV28685(goal,plannedRoute){
       if(typeof interiorV286886!=='undefined'&&interiorV286886){clearInteriorV286886();resetWorldMovementV28686();}
       if(!forgeAllowedV2825()||!goal||!Number.isFinite(goal.x)||!Number.isFinite(goal.y))return false;
       goal={...goal,r:Number.isFinite(goal.r)?Math.max(0,goal.r):0};
       stopNavigationV2830();const p=FLAT_WORLD.player;
       if(Math.hypot(p.x-goal.x,p.y-goal.y)<(goal.exact?1:goal.r+(goal.enterPoiV2904?62:55))){if(goal.enterPoiV2904)return enterTappedPoiV2904({owner:player,region:currentRegion,poi:goal.enterPoiV2904});closeWorldOverlay();if(!goal.silent)showFloatingText?.('已在目标附近，请点击交互。','#9edcff');return true;}
-      const route=planNavigationV2830(goal);if(!route?.length){showFloatingText?.('暂未找到安全路线，请点附近空地或手动绕行。','#ffd76a');return false;}
+      const route=plannedRoute||planNavigationV2830(goal);if(!route?.length){showFloatingText?.('暂未找到安全路线，请点附近空地或手动绕行。','#ffd76a');return false;}
       if(goal.id&&goal.mark!==false){explorationV2828();player.explorationV2828.marked={region:currentRegion,id:goal.id};autoSave();}closeWorldOverlay();
       autoNavigationV2830={owner:player,region:currentRegion,poi:goal.enterPoiV2904||null,goal:goal.id||null,silent:!!goal.silent,route,index:0,target:route[0],lastX:p.x,lastY:p.y,stuck:0};
       FLAT_WORLD.keys={};FLAT_WORLD.target=route[0];FLAT_WORLD.tapTargetFx={...route[0],startedAt:performance.now()};
@@ -15512,9 +15700,9 @@ function villageEnhanceV286897(){
       ctx.drawImage(SCROLL_ART_V2831.wildScenes[currentRegion],x,y,w,h,q.x,q.y,end.x-q.x,end.y-q.y);const fr=wildFrostV2900(),k=fr?fr.width/(wildSceneV286898().width||1484):0;if(fr)ctx.drawImage(fr,x*k,y*k,w*k,h*k,q.x,q.y,end.x-q.x,end.y-q.y);ctx.restore();
     }
     // Prefer authored road junctions for named landmarks. Manual ground clicks retain the existing planner.
-    function wildSceneRouteV286898(goal,clear){
+    function wildSceneRouteV286898(goal,clear,start=FLAT_WORLD.player){
       const scene=wildSceneV286898();if(!wildSceneRoomV286898(goal))return null;
-      const nodes=scene.roads.map(q=>wildSceneWorldV286898(...q)),start=FLAT_WORLD.player;
+      const nodes=scene.roads.map(q=>wildSceneWorldV286898(...q));
       const end=nodes.findIndex(q=>Math.hypot(q.x-goal.x,q.y-goal.y)<1);if(end<0)return null;
       const candidates=nodes.map((q,i)=>({i,d:Math.hypot(q.x-start.x,q.y-start.y)})).filter(v=>clear(start,nodes[v.i],true)).sort((a,b)=>a.d-b.d);
       if(!candidates.length)return null;const begin=candidates[0].i,dist=nodes.map(()=>Infinity),prev=nodes.map(()=>-1),visited=new Set();dist[begin]=0;
@@ -17205,12 +17393,11 @@ function weaknessV286821(enemy){
  return ({treant:'fire',spider:'fire','frost-wolf':'fire',turtle:'thunder',serpent:'thunder',golem:'sword',phoenix:'ice'})[key]||null;
 }
 function weaknessTextV286821(enemy){const el=weaknessV286821(enemy);return el?'弱点：'+SKILL_ELEMENT_META_V212[el].label+'（命中护甲降低25%，元素状态破甲至多50%）':'无已知元素弱点';}
-function buildFlagsV286821(){
- const l=typeof ensureSkillLoadoutV212==='function'?ensureSkillLoadoutV212():{};
+function buildFlagsV286821(equipment=player.equipment,l=typeof ensureSkillLoadoutV212==='function'?ensureSkillLoadoutV212():{}){
  const skills=(player.skills||[]).filter(s=>Object.values(l).some(v=>v.includes(s.name)));
- const sword=weaponFamilyV2790()==='sword'||/剑/.test(player.equipment?.weapon||'');
- return {sword:sword&&(l.sword?.length||0)>=2,thunder:(gearModsV2790().spellCrit||0)>0&&(l.thunder?.length||0)>=2,
- guard:!!getEquipData(player.equipment?.robe||player.equipment?.armor)&&skills.some(s=>s.heal)&&skills.some(s=>s.guardRatio||['iceArmor','fireShield'].includes(s.effect))};
+ const sword=weaponFamilyV2790(equipment)==='sword'||/剑/.test(equipment?.weapon||'');
+ return {sword:sword&&(l.sword?.length||0)>=2,thunder:(gearModsV2790(equipment).spellCrit||0)>0&&(l.thunder?.length||0)>=2,
+ guard:!!getEquipData(equipment?.robe||equipment?.armor)&&skills.some(s=>s.heal)&&skills.some(s=>s.guardRatio||['iceArmor','fireShield'].includes(s.effect))};
 }
 function setupTacticsV286821(){tacticsV286821.set(currentEnemy,{owner:player,marks:0,opened:false,builds:buildFlagsV286821()});}
 function hitTacticsV286821(skill,damage){

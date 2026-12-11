@@ -118,9 +118,9 @@ const v277DoEquipBase=window.doEquip;
 window.doEquip=function(itemName,slot){
   const old=player.equipment?.[slot];
   if(!(old&&isEquipmentLocked(old)&&old!==itemName))return v277DoEquipBase.apply(this,arguments);
-  const owner=player,self=this,args=arguments;
+  const owner=player,self=this,args=arguments,preview=bagWeaponPreview(itemName);
   return equipConfirmV2868114('equip:'+slot,`🔒【${old}】已锁定。仍要替换 ${EQUIPMENT_SLOTS[slot]?.label||slot} 吗？`,()=>
-    player===owner&&player.equipment?.[slot]===old?v277DoEquipBase.apply(self,args):false);
+    player===owner&&gameState==='exploring'&&forgeAllowedV2825()&&player.equipment?.[slot]===old&&bagWeaponPreview(itemName)===preview?v277DoEquipBase.apply(self,args):false);
 };
 const v277UnequipItemBase=window.unequipItem;
 window.unequipItem=function(slot,reopen=false){
@@ -511,15 +511,23 @@ function bagFilterSortV2905(rows,prefs,search){
  }[prefs.sort]||((a,b)=>b.qi-a.qi||b.score-a.score||byName(a,b));
  return out.sort(cmp);
 }
+function bagWeaponPreview(name){
+ const data=getEquipData(name),slot=data&&resolveEquipTargetSlot(data);
+ if(slot!=='weapon'&&slot!=='offhand')return '';
+ return weaponChangePreview({...player.equipment,[slot]:name});
+}
 function bagRowHtmlV2905(r){
  const enc=encodeURIComponent(r.name),open=BAG_RT_V2905.open===r.name,power=Math.max(0,Math.round(Number.isFinite(r.score)?r.score:0));
  const badges=[r.upgrade?'<span class="bv-badge up">↑ 更优</span>':'',r.locked?'<span class="bv-badge lock">🔒</span>':'',r.sets.length?'<span class="bv-badge set">套</span>':'',r.d.forgeBaseV2825?`<span class="bv-badge forge">铭+${r.d.forgeLevelV2825}</span>`:''].join('');
  let detail='';
  if(open){
+  const preview=r.check.ok?bagWeaponPreview(r.name):'';
   detail=`<div class="bv-detail" id="bvDetailV2905"><p>${bagEscV2905(formatEquipItemStatsV286813(r.name))}${r.d.forgeBaseV2825?`<br>强化 +${r.d.forgeLevelV2825} · 铭器保护`:''}</p>`
    +(r.check.ok?getEquipStatComparisonHtml(r.name):`<p class="bv-warn">${bagEscV2905(r.check.reason)}</p>`)
    +(r.sets.length?`<p>🎯 ${bagEscV2905(r.sets.join(' / '))}</p>`:'')+(r.d.desc?`<p class="bv-desc">${bagEscV2905(r.d.desc)}</p>`:'')
+   +(preview?`<div data-weapon-preview>${preview.split('\n').map(line=>'<p>'+bagEscV2905(line)+'</p>').join('')}</div>`:'')
    +`<div class="bv-actions">${r.check.ok?`<button type="button" class="choice-btn" data-bv="equip" data-enc="${enc}">穿戴</button>`:''}`
+   +(preview?`<button type="button" class="choice-btn" data-bv="keep" data-enc="${enc}">保留原武器</button>`:'')
    +`<button type="button" class="choice-btn" data-bv="lock" data-enc="${enc}">${r.locked?'🔓 解锁':'🔒 锁定'}</button>`
    +`<button type="button" class="choice-btn" data-bv="salvage" data-enc="${enc}" ${r.safe?'':'disabled'}>🧩 分解1件${r.safe?`（${r.safe}可分）`:''}</button></div></div>`;
  }
@@ -585,10 +593,19 @@ function bagBindV2905(root){
   const k=b.dataset.bv,enc=b.dataset.enc;
   if(k==='group'){bagPrefsSetV2905({group:b.dataset.v});showEquipmentInventory();}
   else if(k==='wearable'||k==='upgrades'){const p=bagPrefsV2905();bagPrefsSetV2905({[k]:!p[k]});showEquipmentInventory();}
-  else if(k==='toggle'){const name=decodeURIComponent(enc);BAG_RT_V2905.open=BAG_RT_V2905.open===name?null:name;bagRenderListV2905();
+  else if(k==='toggle'||k==='keep'){const name=decodeURIComponent(enc);BAG_RT_V2905.open=k==='keep'||BAG_RT_V2905.open===name?null:name;bagRenderListV2905();
    try{Array.from(root.querySelectorAll('[data-bv="toggle"]')).find(el=>el.dataset.enc===enc)?.focus({preventScroll:true});}catch(_){}
-   if(BAG_RT_V2905.open)try{document.getElementById('bvDetailV2905')?.scrollIntoView?.({block:'nearest'});}catch(_){}}
-  else if(k==='equip')equipItemFromEncoded(enc);
+   if(BAG_RT_V2905.open){
+    const detail=document.getElementById('bvDetailV2905'),preview=detail?.querySelector('[data-weapon-preview]');
+    (preview||detail)?.scrollIntoView?.({block:preview?'center':'nearest'});
+   }}
+  else if(k==='equip'){
+   const shown=Array.from(b.closest('.bv-detail').querySelectorAll('[data-weapon-preview] p'),line=>line.textContent).join('\n');
+   if(shown!==bagWeaponPreview(decodeURIComponent(enc))){
+    bagRenderListV2905();showFloatingText('装备或招式已变化，请重新查看','#ffd76a');return;
+   }
+   equipItemFromEncoded(enc);
+  }
   else if(k==='lock')toggleEquipmentLockEncoded(enc);
   else if(k==='salvage')dismantleOneEquipmentEncoded(enc);
   else if(k==='bulk')bulkDismantleEquipment();
@@ -609,6 +626,7 @@ function bagBindV2905(root){
 // Open the bag already searching for one item (used by 储物袋's equipment tab)
 function openEquipmentBagForV2905(name){
  if(typeof name==='string'&&typeof OLD_GEAR_ALIASES_V2792==='object'&&OLD_GEAR_ALIASES_V2792[name])name=OLD_GEAR_ALIASES_V2792[name];   // pre-V2792 names open as their current piece
+ if(BAG_RT_V2905.owner!==player){clearTimeout(BAG_RT_V2905.timer);BAG_RT_V2905.owner=player;}
  BAG_RT_V2905.search=typeof name==='string'?name.slice(0,60):'';BAG_RT_V2905.open=typeof name==='string'?name:null;
  return showEquipmentInventory();
 }
@@ -664,6 +682,11 @@ function installBagStylesV2905(){
 .bag-view-v2905 .bv-detail{padding:0 10px 10px;font-size:13px;color:#e3dcc8}
 .bag-view-v2905 .bv-detail p{margin:4px 0}
 .bag-view-v2905 .bv-detail .equip-compare{font-size:13px}
+.bag-view-v2905 [data-weapon-preview]{border-inline-start:2px solid #9ec9b2;padding-inline-start:9px;color:#f1e8d1}
+@media (orientation:landscape) and (max-height:520px){
+ .bag-view-v2905 .bv-sticky{display:contents}
+ .bag-view-v2905 .equipment-bag-toolbar-v2803{position:sticky;top:-12px;z-index:5}
+}
 .bag-view-v2905 .bv-warn{color:#ff9b9b}
 .bag-view-v2905 .bv-desc{color:#a9a08a}
 .bag-view-v2905 .bv-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;margin-top:6px}
