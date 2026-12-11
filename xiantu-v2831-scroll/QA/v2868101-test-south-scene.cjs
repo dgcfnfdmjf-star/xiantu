@@ -248,4 +248,94 @@ for (const old of [wall,...hedgeFeet.map(actorAtFoot)]) {
 const [shoreX,shoreY] = recoverOldFeet(actorAtFoot([840,332]));
 a(onSouthBank(shoreX,shoreY),
   'old feet in the stream should return to the vegetated south bank: ' + [shoreX,shoreY]);
-console.log(`PASS south scene: ${routes} clear routes plus ${landingRoutes} from the courtyard and bridge landings, bank collision and recovery, walkable stairs and bridge, NPC and monster sweeps, stable IDs/rewards/fog, camera-independent hit boxes, bounded cache and failure/late-load isolation`);
+
+// South mountain & cliff collision + 2.5D depth regression (V28.68.126 south-2.5d).
+// Reported screenshot mountain stands at eastern waterfall rock (1313, 353);
+// freestanding market-south peak stands at (1072, 610) with walkable ground on all four sides.
+function tapPaintedWorld(px) {
+  const at = f.c.wildSceneWorldV286898(...px);
+  return f.c.handleWorldTapV2904(at.x, at.y, 'touch');
+}
+// 1) Reported screenshot mountain: walking from accessible foot directions cannot enter the rock massif.
+const screenshotPeak = [1313, 353];
+for (const [label, startFoot, targetFoot] of [
+  ['west of screenshot mountain', [1205, 353], screenshotPeak],
+  ['northwest of screenshot mountain', [1185, 310], screenshotPeak],
+  ['south of screenshot mountain', [1285, 480], screenshotPeak]
+]) {
+  const from = actorAtFoot(startFoot), to = actorAtFoot(targetFoot);
+  const [fx, fy] = footAtActor(walkLeg(from, to, 36));
+  a(Math.hypot(fx - screenshotPeak[0], fy - screenshotPeak[1]) > 35,
+    label + ' entered reported screenshot mountain: ' + [fx, fy]);
+}
+// 2) Freestanding central mountain at (1072, 610): approaching from all four cardinal directions cannot stand on the peak.
+const marketPeak = [1072, 610];
+for (const [dir, startFoot] of [
+  ['north', [1072, 550]],
+  ['south', [1072, 672]],
+  ['west', [995, 610]],
+  ['east', [1152, 610]]
+]) {
+  for (const fps of [null, 60]) {
+    const from = actorAtFoot(startFoot), to = actorAtFoot(marketPeak);
+    const frames = fps ? Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) * fps / 250) : 1;
+    const [fx, fy] = footAtActor(walkLeg(from, to, frames));
+    const insidePeak = fx > 1036 && fx < 1108 && fy > 585 && fy < 636;
+    a(!insidePeak, `walking from ${dir} (${fps ? fps + ' FPS' : 'single sweep'}) stood on market-south mountain: ` + [fx, fy]);
+  }
+}
+// 3) Tapping three points on the reported mountain (and other south mountains) must never generate a route.
+const roadStart = actorAtFoot([1180, 353]);
+run(`Object.assign(FLAT_WORLD.player,${JSON.stringify(roadStart)})`);
+for (const rock of [[1313, 353], [1310, 298], [1375, 425]]) {
+  a.equal(tapPaintedWorld(rock), false, 'tap on reported waterfall mountain must be rejected: ' + rock);
+  a(run('!FLAT_WORLD.target&&!FLAT_WORLD.tapTargetFx&&!autoNavigationV2830'), 'rejected mountain tap clears nav: ' + rock);
+  const target = f.c.wildSceneWorldV286898(...rock);
+  a.equal(f.c.planNavigationV2830({...target, exact: true}, roadStart), null, 'planner must reject mountain pixel ' + rock);
+}
+const plazaStart = actorAtFoot([1040, 535]);
+run(`Object.assign(FLAT_WORLD.player,${JSON.stringify(plazaStart)})`);
+for (const rock of [[1072, 610], [785, 445], [570, 955], [845, 955], [1175, 655], [1355, 760]]) {
+  a.equal(tapPaintedWorld(rock), false, 'tap on south mountain massif must be rejected: ' + rock);
+  const target = f.c.wildSceneWorldV286898(...rock);
+  a.equal(f.c.planNavigationV2830({...target, exact: true}, plazaStart), null, 'planner must reject mountain ' + rock);
+}
+// Cave roof above home door cannot be an exact ground destination even though tapping home's POI bounds walks to its door.
+a.equal(f.c.planNavigationV2830({...f.c.wildSceneWorldV286898(1160, 725), exact: true}, plazaStart), null, 'planner must reject cave roof');
+// 4) Old saves or spawns trapped inside the reported mountain or other peaks recover to nearest clear ground and clear stale navigation.
+for (const trappedFoot of [[1313, 353], [1072, 610], [785, 445], [1160, 725], [570, 955]]) {
+  const [rx, ry] = recoverOldFeet(actorAtFoot(trappedFoot));
+  a(Math.hypot(rx - trappedFoot[0], ry - trappedFoot[1]) > 18, 'trapped save at ' + trappedFoot + ' must move clear: ' + [rx, ry]);
+}
+// 5) 2.5D south depth: mountain occluders exist, Y-sort places mountain peaks over actors behind them and below actors in front of them,
+// and baked relief responds cleanly to the 2.5D toggle.
+const occluders = j('wildSceneV286898().occluders||[]');
+a(occluders.length >= 10, 'south panorama must declare mountain/terrain 2.5D occluders');
+a(occluders.some(o => o.id === 'market_south_peak') && occluders.some(o => o.id === 'east_waterfall_peak'),
+  'south occluders must include the freestanding market-south peak and reported waterfall peak');
+{
+  const order = [];
+  const origPlayer = f.c.drawWorldPlayer;
+  const origOcc = f.c.drawWildOccluderV286898;
+  a.equal(typeof origOcc, 'function', 'drawWildOccluderV286898 must be defined');
+  f.c.drawWorldPlayer = (...args) => { order.push('player'); return origPlayer(...args); };
+  f.c.drawWildOccluderV286898 = (ctx, occ, ...rest) => { order.push('occ:' + occ.id); return origOcc(ctx, occ, ...rest); };
+  try {
+    run("Object.assign(document.getElementById('worldCanvas'),{width:844,height:390,_dpr:1});closeWorldOverlay();FLAT_WORLD.monsters=[]");
+    // Standing north of market_south_peak (behind the peak): player draws BEFORE the mountain occluder.
+    const behind = actorAtFoot([1072, 574]);
+    run(`Object.assign(FLAT_WORLD.player,${JSON.stringify(behind)});FLAT_WORLD.camera.x=Math.max(0,FLAT_WORLD.player.x-422);FLAT_WORLD.camera.y=Math.max(0,FLAT_WORLD.player.y-195);ALIVE_V2893.snap=true;drawFlatWorld(1000,1/60)`);
+    const pIdx = order.indexOf('player'), oIdx = order.indexOf('occ:market_south_peak');
+    a(pIdx >= 0 && oIdx > pIdx, 'mountain peak must draw after player when player stands behind peak: ' + JSON.stringify(order));
+    // Standing south of market_south_peak (in front of the mountain foot): peak must NOT draw after player.
+    order.length = 0;
+    const inFront = actorAtFoot([1072, 658]);
+    run(`Object.assign(FLAT_WORLD.player,${JSON.stringify(inFront)});FLAT_WORLD.camera.x=Math.max(0,FLAT_WORLD.player.x-422);FLAT_WORLD.camera.y=Math.max(0,FLAT_WORLD.player.y-195);ALIVE_V2893.snap=true;drawFlatWorld(1100,1/60)`);
+    const pFront = order.indexOf('player'), oFront = order.indexOf('occ:market_south_peak');
+    a(pFront >= 0 && (oFront < 0 || oFront < pFront), 'player must draw after mountain foot when standing in front: ' + JSON.stringify(order));
+  } finally {
+    f.c.drawWorldPlayer = origPlayer;
+    f.c.drawWildOccluderV286898 = origOcc;
+  }
+}
+console.log(`PASS south scene: ${routes} clear routes plus ${landingRoutes} from the courtyard and bridge landings, bank & mountain collision and recovery, 2.5D mountain occlusion, walkable stairs and bridge, NPC and monster sweeps, stable IDs/rewards/fog, camera-independent hit boxes, bounded cache and failure/late-load isolation`);

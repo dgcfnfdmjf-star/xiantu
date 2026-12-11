@@ -15024,6 +15024,7 @@ function villageEnhanceV286897(){
       for(const tree of FLAT_WORLD.decor)if(tree.t==='tree'&&!wildSceneReadyV286898()&&!sectScenePointV286896(tree.x,tree.y)&&visible(tree)&&exploredPointV2828(tree.x,tree.y))items.push(tree);
       const warViewV2840={minX,maxX,minY,maxY};
       if(typeof appendWarUnitsV2840==='function')appendWarUnitsV2840(items,dt,warViewV2840);
+      appendWildOccludersV2868126(items,p,camDraw,vw,vh);
       items.sort((a,b)=>worldDepthV2770(a)-worldDepthV2770(b));
       drawWorldAmbient(ctx, t, minX, maxX, minY, maxY);
       if(typeof mapAliveGroundV2893==='function')mapAliveGroundV2893(ctx,t);
@@ -15033,6 +15034,7 @@ function villageEnhanceV286897(){
       let playerDrawn=false;
       for(const it of items){
         if(!playerDrawn && worldDepthV2770(it)>p.y+17){drawWorldPlayer(ctx,p);playerDrawn=true;}
+        if(it._wildOcc){drawWildOccluderV286898(ctx,it,staticMap);continue;}
         if(!visiblePoi(it))continue;
         if(it._warUnitV2840)drawWarUnitV2840(ctx,it);else if(it.action==='war_map_v2840')drawWarPostV2840(ctx,it);else if(it.t==='tree')drawDepthTreeV2770(ctx,it);else if(it.enemy)drawWorldMonster(ctx,it);else{
           const fade=worldDepthV2770(it)>p.y+17&&Math.abs(it.x-p.x)<82&&it.y-p.y<165;
@@ -15050,7 +15052,7 @@ function villageEnhanceV286897(){
         ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);drawExplorationFogV2828(ctx,camDraw,vw,vh);ctx.restore();
       }
       FLAT_WORLD.deferLabelsV2836=false;
-      if(typeof drawWorldLabelsV2836==='function')drawWorldLabelsV2836(ctx,items.filter(o=>!o._warUnitV2840&&o.action!=='war_map_v2840'));
+      if(typeof drawWorldLabelsV2836==='function')drawWorldLabelsV2836(ctx,items.filter(o=>!o._warUnitV2840&&!o._wildOcc&&o.action!=='war_map_v2840'));
       if(typeof drawWarEffectsV2840==='function')drawWarEffectsV2840(ctx,warViewV2840);
 
 
@@ -15663,6 +15665,43 @@ function villageEnhanceV286897(){
         // Southern foreground mountain peaks flanking the travel gate bridge.
         [75,985,42],[182,1012,30],[355,998,34],[455,980,40],[555,945,34],[565,1015,38],
         [800,975,38],[870,945,34],[915,1010,40],[1015,1005,40],[1115,985,42],[1215,975,44],[1325,965,44],[1425,980,44]],
+      // 2.5D ink-wash highland elevation relief [cx, cy, rx, ry, height] baked once into staticWorldCanvas.
+      relief25d:[
+        [1312,332,62,58,1.15],[1380,428,56,52,1.1],[1368,540,72,62,1.15],[1270,190,95,60,1.0],[1395,245,75,65,1.05],
+        [1072,602,52,40,0.95],
+        [568,498,64,56,1.05],[642,456,36,42,0.9],[786,438,38,44,0.95],[848,542,68,50,1.0],
+        [470,616,42,36,0.85],[554,644,46,36,0.85],[432,756,52,58,1.0],
+        [448,270,32,32,0.75],[1034,306,32,32,0.75],
+        [1162,698,136,68,1.2],[1382,775,78,62,1.05],
+        [140,434,44,48,0.95],[102,218,76,68,1.0],[126,682,58,52,0.85],
+        [215,92,145,56,0.9],[475,74,115,48,0.85],[770,56,155,44,0.85],[1185,84,145,58,0.95],
+        [566,942,64,62,1.2],[846,946,84,64,1.2],[392,968,108,52,1.05],[1238,956,142,56,1.1],[158,988,92,50,0.95]
+      ],
+      // Y-sorted 2.5D mountain, cliff, pine and village-roof occlusion masks in 1484x1060 painting pixels.
+      occluders:[
+        {id:'east_waterfall_peak',baseY:372,mask:[[1282,374],[1274,344],[1276,308],[1298,282],[1328,286],[1354,312],[1364,352],[1352,382],[1298,386]]},
+        {id:'east_lower_crag',baseY:468,mask:[[1330,468],[1338,412],[1368,378],[1402,388],[1428,432],[1420,475],[1345,480]]},
+        {id:'east_pine_cliff',baseY:595,mask:[[1296,595],[1302,540],[1295,498],[1335,468],[1405,474],[1448,512],[1438,572],[1395,606],[1312,608]]},
+        {id:'market_south_peak',baseY:616,mask:[[1024,626],[1026,596],[1048,570],[1074,556],[1098,568],[1118,592],[1124,624],[1094,634],[1046,634]]},
+        {id:'center_west_main',baseY:530,mask:[[515,535],[520,482],[542,452],[566,440],[598,452],[618,488],[622,534],[578,546],[530,545]]},
+        {id:'center_west_crag',baseY:486,mask:[[612,486],[618,448],[638,412],[656,416],[674,452],[672,492],[632,496]]},
+        {id:'center_east_upper',baseY:468,mask:[[750,468],[758,422],[778,392],[804,398],[822,434],[818,472],[772,478]]},
+        {id:'center_east_main',baseY:572,mask:[[778,572],[788,526],[822,496],[866,494],[906,514],[922,546],[902,576],[826,586]]},
+        {id:'mid_west_left',baseY:640,mask:[[432,642],[440,602],[464,578],[494,586],[508,620],[498,648],[448,650]]},
+        {id:'mid_west_right',baseY:670,mask:[[512,670],[520,636],[546,608],[576,612],[598,642],[588,674],[532,678]]},
+        {id:'center_crossroads_tree',baseY:668,mask:[[718,648],[728,608],[762,596],[794,614],[792,652],[756,662]]},
+        {id:'sw_pine_knoll',baseY:796,mask:[[384,796],[390,746],[408,700],[446,690],[478,722],[476,772],[462,806],[404,808]]},
+        {id:'cave_mountain_ridge',baseY:730,mask:[[1004,748],[1018,694],[1068,668],[1124,650],[1174,618],[1218,634],[1256,628],[1298,668],[1312,732],[1258,750],[1145,745],[1042,756]]},
+        {id:'south_bridge_west_peak',baseY:948,mask:[[506,962],[524,904],[560,868],[586,878],[618,926],[626,978],[554,992]]},
+        {id:'south_bridge_east_peak',baseY:952,mask:[[758,975],[772,918],[804,896],[838,882],[878,874],[912,912],[936,968],[862,994],[782,992]]},
+        {id:'south_west_foreground_peaks',baseY:978,mask:[[288,992],[318,940],[352,912],[384,936],[416,952],[456,920],[494,956],[498,996],[320,1004]]},
+        {id:'south_east_foreground_peaks',baseY:966,mask:[[1088,988],[1124,932],[1172,916],[1222,928],[1272,906],[1324,912],[1368,940],[1388,986],[1130,998]]},
+        {id:'shop_west_crag',baseY:468,mask:[[102,472],[108,424],[136,386],[164,394],[182,438],[174,476],[120,480]]},
+        {id:'mentor_stairs_crag',baseY:292,mask:[[418,294],[426,256],[448,236],[472,252],[478,292],[444,300]]},
+        {id:'romance_waterfall_crag',baseY:332,mask:[[1004,334],[1012,294],[1034,274],[1058,288],[1066,328],[1032,338]]},
+        {id:'village_lower_cottage',baseY:355,mask:[[572,322],[605,294],[654,308],[672,327],[663,354],[592,353]]},
+        {id:'village_center_cottage',baseY:252,mask:[[675,223],[689,202],[744,204],[762,226],[756,254],[683,252]]}
+      ],
       roads:[[705,390],[724,450],[710,525],[680,580],[335,505],[395,535],[500,580],[605,605],[1040,535],[985,555],[900,595],[820,610],[1070,220],[1070,270],[1180,320],[1160,385],[1150,445],[1100,500],[403,212],[363,270],[420,310],[500,355],[585,400],[402,866],[480,830],[535,780],[520,740],[555,700],[610,650],[1150,840],[1050,890],[985,880],[940,810],[875,755],[795,710],[710,665],[695,905],[700,825],[695,760],[700,680]],
       links:[[0,1],[1,2],[2,3],[4,5],[5,6],[6,7],[7,3],[8,9],[9,10],[10,11],[11,3],[12,13],[13,14],[14,15],[15,16],[16,17],[17,8],[18,19],[19,20],[20,21],[21,22],[22,0],[23,24],[24,25],[25,26],[26,27],[27,28],[28,7],[29,30],[30,31],[31,32],[32,33],[33,34],[34,35],[35,3],[36,37],[37,38],[38,39],[39,3]]},
       east:{file:'east-panorama-v286898.webp',frost:'east-frost-v2900.webp',width:1484,height:1060,minimap:true,overview:true,rooms:{
@@ -15811,7 +15850,100 @@ function villageEnhanceV286897(){
     }
     function wildFrostV2900(){return SCROLL_ART_V2831.wildFrost?.[currentRegion]||null;}
     function drawWildFrostV2900(ctx,x,y,w,h){const im=wildFrostV2900();if(!im)return;ctx.drawImage(im,x,y,w,h);}
-    function drawWildSceneV286898(ctx){if(!wildSceneReadyV286898())return false;ctx.drawImage(SCROLL_ART_V2831.wildScenes[currentRegion],0,0,FLAT_WORLD.width,FLAT_WORLD.height);drawWildFrostV2900(ctx,0,0,FLAT_WORLD.width,FLAT_WORLD.height);return true;}
+    function drawWildDepthReliefV2868126(ctx){
+      const s=wildSceneV286898();
+      if(!s?.relief25d?.length||(typeof scene25dOnV2888==='function'&&!scene25dOnV2888()))return;
+      const sx=FLAT_WORLD.width/(s.width||1484),sy=FLAT_WORLD.height/(s.height||1060);
+      const paintOval=(x,y,rx,ry,rot,stops)=>{
+        ctx.save();ctx.translate(x,y);if(rot)ctx.rotate(rot);ctx.scale(rx,ry);
+        const g=ctx.createRadialGradient(0,0,0,0,0,1);
+        for(const [off,col] of stops)g.addColorStop(off,col);
+        ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,1,0,Math.PI*2);ctx.fill();ctx.restore();
+      };
+      // Pass 1: directional southeast cast mountain shadows + crisp mountain-foot contact occlusion.
+      for(const [cx,cy,rx,ry,h] of s.relief25d){
+        const wx=cx*sx,wy=cy*sy,wrx=rx*sx,wry=ry*sy;
+        paintOval(wx+wrx*.46*h,wy+wry*.50*h,wrx*1.12,wry*.64,.20,[[0,`rgba(16,27,30,${(.29*h).toFixed(3)})`],[.55,`rgba(16,27,30,${(.14*h).toFixed(3)})`],[1,'rgba(16,27,30,0)']]);
+        paintOval(wx+wrx*.06,wy+wry*.68,wrx*.95,wry*.28,0,[[0,`rgba(10,19,18,${(.33*h).toFixed(3)})`],[.58,`rgba(10,19,18,${(.13*h).toFixed(3)})`],[1,'rgba(10,19,18,0)']]);
+      }
+      // Pass 2: upper-left warm sunlit ridge highlights (matching the scene's upper-left sun).
+      for(const [cx,cy,rx,ry,h] of s.relief25d){
+        const wx=cx*sx,wy=cy*sy,wrx=rx*sx,wry=ry*sy;
+        paintOval(wx-wrx*.24,wy-wry*.44,wrx*.80,wry*.56,-.15,[[0,`rgba(255,248,224,${(.21*h).toFixed(3)})`],[.55,`rgba(255,248,224,${(.08*h).toFixed(3)})`],[1,'rgba(255,248,224,0)']]);
+      }
+      // Pass 3: subtle distant northern mist and grounding foreground ink weight to separate perimeter peaks from valley roads.
+      ctx.save();
+      const northH=FLAT_WORLD.height*.14,ng=ctx.createLinearGradient(0,0,0,northH);
+      ng.addColorStop(0,'rgba(244,240,226,.24)');ng.addColorStop(1,'rgba(244,240,226,0)');
+      ctx.fillStyle=ng;ctx.fillRect(0,0,FLAT_WORLD.width,northH);
+      const southTop=FLAT_WORLD.height*.89,sg=ctx.createLinearGradient(0,southTop,0,FLAT_WORLD.height);
+      sg.addColorStop(0,'rgba(16,24,22,0)');sg.addColorStop(1,'rgba(16,24,22,.18)');
+      ctx.fillStyle=sg;ctx.fillRect(0,southTop,FLAT_WORLD.width,FLAT_WORLD.height-southTop);
+      ctx.restore();
+    }
+    function drawWildSceneV286898(ctx){if(!wildSceneReadyV286898())return false;ctx.drawImage(SCROLL_ART_V2831.wildScenes[currentRegion],0,0,FLAT_WORLD.width,FLAT_WORLD.height);drawWildFrostV2900(ctx,0,0,FLAT_WORLD.width,FLAT_WORLD.height);drawWildDepthReliefV2868126(ctx);return true;}
+    function wildSceneOccludersV2868126(){
+      const s=wildSceneV286898();
+      if(!s?.occluders?.length)return null;
+      const key=`${FLAT_WORLD.width}x${FLAT_WORLD.height}`;
+      if(s._occCacheKey===key&&s._occCache)return s._occCache;
+      const sx=FLAT_WORLD.width/(s.width||1484),sy=FLAT_WORLD.height/(s.height||1060);
+      s._occCache=s.occluders.map(o=>{
+        let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+        const pts=o.mask.map(([x,y])=>{
+          if(x<minX)minX=x;if(y<minY)minY=y;if(x>maxX)maxX=x;if(y>maxY)maxY=y;
+          return [x*sx,y*sy];
+        });
+        return {_wildOcc:true,id:o.id,mask:o.mask,pts,sx:minX,sy:minY,sw:maxX-minX,sh:maxY-minY,left:minX*sx,top:minY*sy,right:maxX*sx,bottom:maxY*sy,y:o.baseY*sy,x:(minX+maxX)*.5*sx};
+      });
+      s._occCacheKey=key;
+      return s._occCache;
+    }
+    function appendWildOccludersV2868126(items,p,cam,vw,vh){
+      if(!wildSceneReadyV286898())return;
+      const list=wildSceneOccludersV2868126();if(!list)return;
+      const vRight=cam.x+vw,vBottom=cam.y+vh;
+      const pDepth=p.y+17,pL=p.x-38,pR=p.x+38,pT=p.y-76,pB=p.y+22;
+      const baseLen=items.length;
+      for(let i=0;i<list.length;i++){
+        const occ=list[i];
+        if(occ.right<cam.x||occ.left>vRight||occ.bottom<cam.y||occ.top>vBottom)continue;
+        let needed=pDepth<occ.y&&pR>=occ.left&&pL<=occ.right&&pB>=occ.top&&pT<=occ.bottom;
+        if(!needed){
+          for(let j=0;j<baseLen;j++){
+            const it=items[j];
+            if(!it.enemy&&getPoiVisualKind(it)!=='npc')continue;
+            if(worldDepthV2770(it)<occ.y&&it.x+38>=occ.left&&it.x-38<=occ.right&&it.y+26>=occ.top&&it.y-68<=occ.bottom){needed=true;break;}
+          }
+        }
+        if(needed)items.push(occ);
+      }
+    }
+    function drawWildOccluderV286898(ctx,occ,sourceCanvas){
+      if(!occ?.pts?.length)return;
+      const useStatic=sourceCanvas&&sourceCanvas.width===FLAT_WORLD.width&&sourceCanvas.height===FLAT_WORLD.height;
+      const img=useStatic?sourceCanvas:SCROLL_ART_V2831.wildScenes?.[currentRegion];
+      if(!img)return;
+      ctx.save();
+      ctx.beginPath();
+      for(let i=0;i<occ.pts.length;i++){const [x,y]=occ.pts[i];if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}
+      ctx.closePath();
+      // Keep the mountain crest solid when covering feet/legs; ease gently only if the actor's upper body is fully buried inside a tall cliff.
+      const actor=FLAT_WORLD.player;
+      if(actor&&actor.y+17<occ.y&&actor.x>=occ.left&&actor.x<=occ.right&&actor.y-24>=occ.top&&actor.y-24<=occ.bottom){
+        const headPx=wildScenePixelV286898(actor.x,actor.y-24);
+        if(paintedTapShapeContainsV2904(occ.mask,headPx.x,headPx.y))ctx.globalAlpha*=.82;
+      }
+      ctx.clip();
+      const w=occ.right-occ.left,h=occ.bottom-occ.top;
+      if(useStatic)ctx.drawImage(img,occ.left,occ.top,w,h,occ.left,occ.top,w,h);
+      else{
+        ctx.drawImage(img,occ.sx,occ.sy,occ.sw,occ.sh,occ.left,occ.top,w,h);
+        const fr=wildFrostV2900(),k=fr?fr.width/(wildSceneV286898().width||1484):0;
+        if(fr)ctx.drawImage(fr,occ.sx*k,occ.sy*k,occ.sw*k,occ.sh*k,occ.left,occ.top,w,h);
+      }
+      ctx.restore();
+    }
     function drawWildMaskV286898(ctx,p){
       const r=wildSceneRoomV286898(p);if(!r?.mask)return;
       ctx.save();ctx.beginPath();r.mask.forEach(([x,y],i)=>{const q=wildSceneWorldV286898(x,y);if(i)ctx.lineTo(q.x,q.y);else ctx.moveTo(q.x,q.y)});ctx.closePath();ctx.clip();
