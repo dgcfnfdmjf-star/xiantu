@@ -34,13 +34,20 @@ def fit_bind(matrices, points):
 def fair_joints(edges, dense, frames, seat, matrices):
     # Smooth the deformed patch *and* its influences with the same stencil.
     # This respects the distance between neighbors in the standing coat,
-    # including edges that the seated-only decimator made long or very short.
+    # including edges that stretch or compress as the leg unfolds.
     a, b = np.vstack((edges, edges[:, ::-1])).T
     length = np.linalg.norm(frames[:, a]-frames[:, b], axis=2).mean(axis=0)
     factor = 1 / np.maximum(length, .008)
     factor /= np.bincount(a, weights=factor)[a]
-    mask = (seat[:, 1] > .075) & (seat[:, 1] < .44)
-    mask &= np.bincount(a, weights=np.abs(dense[a]-dense[b]).sum(axis=1)) > .01
+    # Feather the smoothing into the soles and collar. A hard height cutoff
+    # leaves a visible ridge around the wrist when the pad rotates.
+    def smoothstep(x):
+        t = np.clip(x, 0, 1)
+        return t*t*(3-2*t)
+
+    variation = np.bincount(a, weights=factor * np.abs(dense[a] - dense[b]).sum(axis=1))
+    y = seat[:, 1]
+    mask = smoothstep(variation/.075) * smoothstep((y-.01)/.065) * smoothstep((.47-y)/.055)
     amount = .55*mask[:, None]
     samples = np.concatenate((dense, frames.transpose(1,0,2).reshape(len(seat), -1)), axis=1)
     for _ in range(5):

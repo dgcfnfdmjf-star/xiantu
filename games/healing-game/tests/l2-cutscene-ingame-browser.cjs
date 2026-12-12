@@ -255,6 +255,8 @@ async function checkStroll(page, reduced) {
     await page.locator('#l2csSkip').tap();
     await page.waitForTimeout(750);
     await page.locator('#l2csGo').tap();
+    await takeHolo(page);
+    assert.equal(await cardHidden(), false, 'collecting the keepsake opens the second run’s replay card');
     await page.locator('#kitAgain').click();
     const again = await cs(() => __kittens.state());
     assert(again.total === 0 && again.ended === false, 'kitAgain resets the run');

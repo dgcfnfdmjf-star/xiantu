@@ -59,8 +59,8 @@ for side,sgn in [('L',-1),('R',1)]:
 
 # Ring centres and radii in that same pose, with room through both bends.
 WALK_REAR = [
-    (.164,.300,-.143,.067,.085),(.163,.272,-.126,.067,.080),
-    (.155,.245,-.111,.063,.070),(.147,.221,-.110,.056,.058),
+    (.154,.318,-.157,.064,.084),(.155,.287,-.140,.064,.079),
+    (.152,.253,-.124,.061,.068),(.146,.225,-.120,.055,.056),
     (.137,.205,-.127,.050,.052),(.130,.186,-.157,.044,.048),
     (.126,.162,-.185,.040,.041),(.123,.139,-.208,.037,.037),
     (.122,.116,-.217,.034,.034),(.122,.094,-.213,.033,.033),
@@ -71,19 +71,34 @@ WALK_REAR = [
 
 verts, faces, weights, reference = [], [], [], []
 relaxation = {}
+
+def in_reference_pose(point, weights):
+    matrix = sum(weight * reference_bones[bone] for bone, weight in weights.items())
+    return matrix[:3, :3] @ point + matrix[:3, 3]
+
 def vertex(p, w, walking=None):
     if walking is None:
-        m=sum(weight*reference_bones[bone] for bone,weight in w.items())
-        walking=m[:3,:3]@p+m[:3,3]
+        walking = in_reference_pose(p, w)
     reference.append(walking)
     verts.append(tuple(p))
     weights.append(w)
     return len(verts)-1
 
-def stitch(a, b):
-    for i in range(len(a)):
-        j = (i+1) % len(a)
-        faces.append((a[i], a[j], b[j], b[i]))
+def stitch(outer, inner):
+    if len(outer) == len(inner):
+        for i in range(len(outer)):
+            j = (i + 1) % len(outer)
+            faces.append((outer[i], outer[j], inner[j], inner[i]))
+        return
+    # The wide limb root has three edges for every two around the shaft.
+    # Keep every ring along the bend and taper only its circumference.
+    assert 2 * len(outer) == 3 * len(inner)
+    for a, b in zip(range(0, len(outer), 3), range(0, len(inner), 2)):
+        outer_end = outer[(a + 3) % len(outer)]
+        inner_end = inner[(b + 2) % len(inner)]
+        faces.append((outer[a], outer[a+1], inner[b+1], inner[b]))
+        faces.append((outer[a+1], outer[a+2], inner[b+1]))
+        faces.append((outer[a+2], outer_end, inner_end, inner[b+1]))
 
 def torso(row, col):
     return row*SIDES + col % SIDES
@@ -107,7 +122,7 @@ for y, rx, rz, z in PROFILE:
 # Rectangles in the torso's ring grid. Their perimeter survives as the root loop.
 openings = [('Front', 1, 5, 7, 9), ('Front', -5, -1, 7, 9),
             ('Rear', 5, 10, 2, 6), ('Rear', -10, -5, 2, 6),
-            ('Tail', 11, 13, 3, 5)]
+            ('Tail', 11, 13, 1, 3)]
 def in_opening(row, col):
     return any(lo <= row < hi and (col-start) % SIDES < end-start
                for _,start,end,lo,hi in openings)
@@ -117,6 +132,15 @@ for row in range(len(PROFILE)-1):
         if not in_opening(row,col):
             faces.append((torso(row,col),torso(row,col+1),torso(row+1,col+1),torso(row+1,col)))
 faces.append(tuple(torso(0,i) for i in reversed(range(SIDES))))
+
+def ring_phase(offsets, axis, across, radius, depth):
+    # Fit the orientation of a regular ring to the same ordered rim vertices
+    # in each reference pose. A curled tail and a standing hip turn the rim.
+    phases = np.arange(len(offsets)) * math.tau / len(offsets)
+    x = radius * (offsets @ axis)
+    y = depth * (offsets @ across)
+    return math.atan2(np.sum(y*np.cos(phases) - x*np.sin(phases)),
+                      np.sum(x*np.cos(phases) + y*np.sin(phases)))
 
 def perimeter(start,end,lo,hi):
     return ([torso(lo,c) for c in range(start,end)] +
@@ -167,9 +191,9 @@ REAR = [
     (.162,.040,.126,.016,.015,{'RearPaw':1}),
 ]
 TAIL = [
-    (.084,.151,-.165,.051,.052,{'Body':.67,'TailRoot':.33}),
-    (.151,.134,-.139,.044,.046,{'Body':.22,'TailRoot':.78}),
-    (.209,.107,-.121,.040,.042,{'TailRoot':1}),
+    (.036,.103,-.200,.048,.050,{'Body':.67,'TailRoot':.33}),
+    (.110,.107,-.201,.044,.046,{'Body':.22,'TailRoot':.78}),
+    (.183,.106,-.164,.040,.042,{'TailRoot':1}),
     (.259,.078,-.061,.037,.038,{'TailRoot':.88,'TailMid':.12}),
     (.285,.055,.005,.034,.036,{'TailRoot':.62,'TailMid':.38}),
     (.294,.044,.082,.032,.034,{'TailRoot':.20,'TailMid':.80}),
@@ -183,6 +207,12 @@ TAIL = [
     (.108,.059,.232,.008,.010,{'TailTip':1}),
 ]
 
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from kitten_deform import walk_matrices, refine_walk
+matrices=walk_matrices(ASSETS/'orange-cat.glb',BONES)
+for name in ('TailRoot','TailMid','TailTip'):
+    reference_bones[name] = np.vstack((matrices[0,BONES.index(name)],[0,0,0,1]))
+
 for kind,start,end,lo,hi in openings:
     root = perimeter(start,end,lo,hi)
     relaxation.update((v,.56) for v in root)
@@ -191,10 +221,17 @@ for kind,start,end,lo,hi in openings:
     points = np.array([[x*side,y,z] for x,y,z,*_ in knots])
     prev = root
     root_center = np.mean([verts[v] for v in root],axis=0)
+    walk_points = None
     if kind=='Rear':
         walk_points=np.array([[x*side,y,z] for x,y,z,*_ in WALK_REAR])
-        walk_root=body_matrix[:3,:3]@root_center+body_matrix[:3,3]
-    last_axis = None
+    elif kind=='Tail':
+        walk_points = np.array([in_reference_pose(p, knot[-1]) for p, knot in zip(points, knots)])
+        # The tail leaves the standing rump backwards before joining the
+        # animated arc. The first seated rings turn sideways around the hip.
+        walk_points[:6] = [(0,.398,-.317),(.002,.390,-.349),(.005,.369,-.383),
+                           (.008,.345,-.419),(.006,.330,-.469),(.002,.332,-.530)]
+    walk_root = body_matrix[:3,:3] @ root_center + body_matrix[:3,3]
+    root_offsets = np.array([verts[v] for v in root]) - root_center
     for j,(_,_,_,rx,rz,groups) in enumerate(knots):
         prev_center = points[j-1] if j else root_center
         next_center = points[min(j+1,len(points)-1)]
@@ -204,31 +241,28 @@ for kind,start,end,lo,hi in openings:
         across = np.cross(direction,axis)
         # The opening faces outwards. Continue around it in the same order,
         # choosing the seam phase once to minimise the collar's total stretch.
-        if last_axis is None:
-            offsets = np.array([verts[v] for v in root])-root_center
-            def fit(par):
-                sign,shift=par
-                angles=sign*np.arange(len(root))*math.tau/len(root)+shift
-                ring=np.outer(np.cos(angles)*rx,axis)+np.outer(np.sin(angles)*rz,across)
-                return np.sum((ring-offsets)**2)
-            sign,shift=min([(s,a*math.tau/len(root)) for s in [1] for a in range(len(root))],key=fit)
-        last_axis=axis
+        if j == 0:
+            shift = ring_phase(root_offsets, axis, across, rx, rz)
         w={b+('L' if side<0 else 'R') if b.startswith(('Rear','Front')) else b:v for b,v in groups.items()}
-        if kind=='Rear':
+        if walk_points is not None:
+            wr, wd = WALK_REAR[j][3:] if kind == 'Rear' else (rx, rz)
             prev_walk=walk_points[j-1] if j else walk_root
             tangent=unit(walk_points[min(j+1,len(points)-1)]-prev_walk)
             walk_axis=unit(np.array([1.,0.,0.])-tangent*tangent[0])
             walk_across=np.cross(tangent,walk_axis)
+            if j == 0:
+                walk_shift = ring_phase(root_offsets @ body_matrix[:3,:3].T, walk_axis, walk_across, wr, wd)
         ring=[]
-        for i in range(len(root)):
-            angle=sign*i*math.tau/len(root)+shift
+        sides = len(root) if j < 2 or kind == 'Tail' else 2*len(root)//3
+        for i in range(sides):
+            angle=i*math.tau/sides+shift
             p=points[j]+axis*(rx*math.cos(angle))+across*(rz*math.sin(angle))
             # Pad thickness is anchored at the sole during every foot rotation.
             p[1]=max(.0012,p[1])
             walking=None
-            if kind=='Rear':
-                wr,wd=WALK_REAR[j][3:]
-                walking=walk_points[j]+wr*math.cos(angle)*walk_axis+wd*math.sin(angle)*walk_across
+            if walk_points is not None:
+                walk_angle = angle + walk_shift - shift
+                walking = walk_points[j] + wr*math.cos(walk_angle)*walk_axis + wd*math.sin(walk_angle)*walk_across
                 walking[1]=max(.0012,walking[1])
             ring.append(vertex(p,w,walking))
         if j<3:
@@ -245,13 +279,21 @@ for face in faces:
     for a,b in zip(face,face[1:]+face[:1]):
         neighbors[a].add(b)
         neighbors[b].add(a)
-# Fair the weights with the cage. Otherwise two neighboring points in the
-# armpit can land almost together while retaining very different influences.
-front_collar={i:amount for i,amount in relaxation.items()
-              if any(b.startswith('Front') for j in neighbors[i]|{i} for b in weights[j])}
+# Carry the hip transition one more ring into the flank. The adjacent
+# belly and back turn with the haunch as the rear foot swings forwards.
+hip_rim = set(v for kind, start, end, lo, hi in openings if kind == 'Rear'
+              for v in perimeter(start, end, lo, hi))
+flank = set().union(*(neighbors[v] for v in hip_rim)) - relaxation.keys()
+for i in flank:
+    if SIDES <= i < (len(PROFILE) - 1) * SIDES:
+        relaxation[i] = .30
+# Smooth bone influence across the same neighborhood as the armpit and hip.
+# Neighboring points that move together need similar weights.
+limb_collar = {i: amount for i, amount in relaxation.items()
+               if any(b.startswith(('Front','Rear')) for j in neighbors[i]|{i} for b in weights[j])}
 for _ in range(6):
     previous=weights.copy()
-    for i,amount in front_collar.items():
+    for i,amount in limb_collar.items():
         adjacent=neighbors[i]
         bones=set(previous[i]).union(*(previous[j] for j in adjacent))
         weights[i]={b:(1-amount)*previous[i].get(b,0)
@@ -283,9 +325,7 @@ obj.select_set(True)
 mod=obj.modifiers.new('Round the shared junctions','SUBSURF')
 mod.levels=1
 bpy.ops.object.modifier_apply(modifier=mod.name)
-mod=obj.modifiers.new('Playable triangle budget','DECIMATE')
-mod.ratio=.33
-bpy.ops.object.modifier_apply(modifier=mod.name)
+
 mesh=obj.data
 # Make face winding consistent even at the closed tips and both mirrored roots.
 import bmesh
@@ -320,18 +360,15 @@ for v in mesh.vertices:
     joint[v.index,:len(packed)]=[b for _,b in influences]
     skin[v.index,:len(packed)]=packed
     m=sum(value/255*reference_bones[BONES[index]] for value,(_,index) in zip(packed,influences))
-    # Decimation can collapse a point off its interpolated reference. Preserve
-    # exact planted soles and unmodified areas outside the hip and lower leg.
-    leg=sum(value for value,(_,i) in zip(packed,influences) if BONES[i].startswith(('Rear','Front')))/255
-    amt=min(1,leg*6)
+    # Use the standing reference through the limbs and tail, fading into
+    # the body at their attachments. Both endpoints share these vertices.
+    limb_weight = sum(value for value, (_, i) in zip(packed, influences) if BONES[i] != 'Body') / 255
+    amt = min(1, limb_weight * 6)
     pos=np.linalg.solve(m[:3,:3],walk[v.index]-m[:3,3])
     walk_bind[v.index]=p[v.index]*(1-amt)+pos*amt
 assert len(rim)>=12
 rim.sort(key=lambda i:math.atan2(p[i,0],p[i,2]-.014))
 
-sys.path.insert(0,str(Path(__file__).resolve().parent))
-from kitten_deform import walk_matrices, refine_walk
-matrices=walk_matrices(ASSETS/'orange-cat.glb',BONES)
 tri,p,walk_bind,n,walk_normal,joint,skin=refine_walk(tri,p,walk_bind,n,joint,skin,matrices)
 
 # Use the exact brush palette and washes already baked into the face atlas.

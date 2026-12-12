@@ -4,6 +4,26 @@
   'use strict';
   var T = window.THREE, surfaces = new WeakMap();
 
+  // A shared, mipmapped brush grain for the compact vertex-painted body.
+  // Seated model coordinates keep the fibers continuous through every joint.
+  var grain;
+  function furGrain() {
+    if (grain) return grain;
+    var size = 64, rgba = new Uint8Array(size * size * 4), seed = 19;
+    for (var i = 0; i < rgba.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      rgba[i] = rgba[i + 1] = rgba[i + 2] = seed >>> 24;
+      rgba[i + 3] = 255;
+    }
+    grain = new T.DataTexture(rgba, size, size);
+    grain.wrapS = grain.wrapT = T.RepeatWrapping;
+    grain.magFilter = T.LinearFilter;
+    grain.minFilter = T.LinearMipmapLinearFilter;
+    grain.generateMipmaps = true;
+    grain.needsUpdate = true;
+    return grain;
+  }
+
   function limbWeights(part, g) {
     var joints = g.attributes.skinIndex, weights = g.attributes.skinWeight;
     var data = new Float32Array(joints.count*4);
@@ -95,7 +115,7 @@
           vec3 catRotate(vec4 q, vec3 v) { return v + 2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         #endif
         #ifdef KITTEN_FUR
-          varying float kittenAtlas;
+          varying vec3 kittenBrush;
         #endif
       ` + window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
         .replace('#include <beginnormal_vertex>', `
@@ -104,7 +124,8 @@
           vec3 seat = l2SeatPosition, seatN = l2SeatNormal;
           #ifdef KITTEN_LIMBS
             #ifdef KITTEN_FUR
-              kittenAtlas = smoothstep(.527,.57,seat.y);
+              kittenBrush = vec3(dot(seat,vec3(5.1,.7,3.3)), dot(seat,vec3(.4,1.9,-1.1)),
+                                 smoothstep(.527,.57,seat.y));
             #endif
             vec3 w = abs(catLimb.xyz);
             bool left = dot(catLimb.xyz,vec3(1.)) < 0.;
@@ -147,18 +168,26 @@
           #endif
         `);
       if (pose.kitten && src.map) {
-        shader.fragmentShader = defines + 'varying float kittenAtlas;\n' + shader.fragmentShader
+        shader.uniforms.kittenGrain = { value: furGrain() };
+        shader.fragmentShader = defines + 'uniform sampler2D kittenGrain; varying vec3 kittenBrush;\n' + shader.fragmentShader
           .replace('#include <map_fragment>', `
             vec4 brush = texture2D(map,vUv);
             #ifdef KITTEN_WASH
-              diffuseColor.rgb *= vColor * mix(.96,.78+.24*brush.g,kittenAtlas);
+              diffuseColor.rgb *= vColor * mix(.96,.78+.24*brush.g,kittenBrush.z);
             #else
-              diffuseColor.rgb *= mix(vColor,mapTexelToLinear(brush).rgb,kittenAtlas);
+              diffuseColor.rgb *= mix(vColor,mapTexelToLinear(brush).rgb,kittenBrush.z);
             #endif
+            float grain = texture2D(kittenGrain,kittenBrush.xy).r - .5;
+            diffuseColor.rgb *= 1.0 + .13 * grain * (1.0-kittenBrush.z);
           `).replace('#include <color_fragment>','');
       }
     };
-    if (pose.kitten && src.map) m.vertexColors = true;
+    if (pose.kitten && src.map) {
+      m.vertexColors = true;
+      // The welded fur encloses the entire limb. Back faces from a tight
+      // bend can otherwise draw dark slivers across the outside of the coat.
+      m.side = T.FrontSide;
+    }
     m.customProgramCacheKey = function () { return key + '|garden-cat-pose' + defines; };
     if (pose.coat === 'glow' && m.map) m.emissive.setHex(0x392d19).convertSRGBToLinear();
     return m;
