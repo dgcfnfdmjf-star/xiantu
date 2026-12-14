@@ -4789,17 +4789,48 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
     for (var i = activeRigs.length - 1; i >= 0; i--) {
       var rig = activeRigs[i];
-      if (!rig || !rig.mesh || !rig.mesh.parent) { activeRigs.splice(i, 1); continue; }
+      if (!rig || !rig.owner || !rig.owner.catModel || !rig.owner.catModel.parent) { activeRigs.splice(i, 1); continue; }
       syncRig(rig);
     }
+  }
+
+  function ensureRigMesh(rig) {
+    if (rig.mesh) return true;
+    if (!rig.owner || !rig.owner.catModel || !rig.owner.catModel.parent || !rig.baseMesh) return false;
+    var entry = getShellGeometry(rig.baseMesh.geometry);
+    if (!entry) return false;
+    var shellGeo = new T.BufferGeometry();
+    shellGeo.setIndex(entry.geometry.index);
+    var attrs = entry.geometry.attributes;
+    for (var name in attrs) {
+      if (Object.prototype.hasOwnProperty.call(attrs, name)) shellGeo.setAttribute(name, attrs[name]);
+    }
+    var shellMat = createShellMaterial(rig.baseMesh.material, rig.pose);
+    var shellMesh = new T.SkinnedMesh(shellGeo, shellMat);
+    shellMesh.name = 'CatShellFur';
+    shellMesh.userData.isCatShellFur = true;
+    shellMesh.bind(rig.baseMesh.skeleton, rig.baseMesh.bindMatrix);
+    shellMesh.frustumCulled = false;
+    // Sibling of owner.catModel inside owner.catVisual's base group -> identical transform,
+    // while keeping owner.catModel's mesh list untouched for existing posture/gait checks.
+    rig.owner.catModel.parent.add(shellMesh);
+    rig.mesh = shellMesh;
+    rig.material = shellMat;
+    rig.geometry = shellGeo;
+    rig.indicesPerLayer = entry.indicesPerLayer;
+    rig.trianglesPerLayer = entry.trianglesPerLayer;
+    return true;
   }
 
   function syncRig(rig) {
     var layers = state.layers;
     if (layers <= 0) {
-      rig.mesh.visible = false;
-      rig.geometry.setDrawRange(0, 0);
+      if (rig.mesh) {
+        rig.mesh.visible = false;
+        rig.geometry.setDrawRange(0, 0);
+      }
     } else {
+      if (!ensureRigMesh(rig)) return;
       rig.mesh.visible = rig.baseMesh.visible;
       rig.geometry.setDrawRange(0, layers * rig.indicesPerLayer);
     }
@@ -4923,36 +4954,16 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (!state.inited) initTier();
     var furPart = findFurPart(pose.parts);
     if (!furPart) return null;
-    var entry = getShellGeometry(furPart.geometry);
-    if (!entry) return null;
-
-    // Clone geometry wrapper (shares GPU BufferAttributes, private drawRange!)
-    var shellGeo = new T.BufferGeometry();
-    shellGeo.setIndex(entry.geometry.index);
-    var attrs = entry.geometry.attributes;
-    for (var name in attrs) {
-      if (Object.prototype.hasOwnProperty.call(attrs, name)) shellGeo.setAttribute(name, attrs[name]);
-    }
-
-    var shellMat = createShellMaterial(furPart.material, pose);
-    var shellMesh = new T.SkinnedMesh(shellGeo, shellMat);
-    shellMesh.name = 'CatShellFur';
-    shellMesh.userData.isCatShellFur = true;
-    shellMesh.bind(furPart.skeleton, furPart.bindMatrix);
-    shellMesh.frustumCulled = false;
-
-    // Sibling of owner.catModel inside owner.catVisual's base group -> identical transform,
-    // while keeping owner.catModel's mesh list untouched for existing posture/gait checks.
-    owner.catModel.parent.add(shellMesh);
 
     var rig = {
       owner: owner,
+      pose: pose,
       baseMesh: furPart,
-      mesh: shellMesh,
-      material: shellMat,
-      geometry: shellGeo,
-      indicesPerLayer: entry.indicesPerLayer,
-      trianglesPerLayer: entry.trianglesPerLayer
+      mesh: null,
+      material: null,
+      geometry: null,
+      indicesPerLayer: 0,
+      trianglesPerLayer: 0
     };
     activeRigs.push(rig);
     syncRig(rig);
@@ -4968,32 +4979,37 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (rig.geometry) rig.geometry.dispose();
   }
 
-  /* ---- Base material soft-rim glow patch for low-tier ("0层柔光") ---- */
+  /* ---- Base material soft-rim glow patch for low-tier ("0层柔光", vertex-hoisted Fresnel) ---- */
   function patchBaseMaterial(shader, renderer) {
     shader.uniforms.uLowSoftGlow = globalU.uLowSoftGlow;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCatSoftN;\nvarying vec3 vCatSoftW;'
+        '#include <common>\nvarying float vCatSoftRim;'
       )
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\nvCatSoftN = normalize( mat3( modelMatrix ) * normalize( objectNormal ) );\nvCatSoftW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;'
+        [
+          '#include <project_vertex>',
+          '{',
+          '  vec3 softN = normalize( mat3( modelMatrix ) * normalize( objectNormal ) );',
+          '  vec3 softW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
+          '  float ndv = clamp( abs( dot( softN, normalize( cameraPosition - softW ) ) ), 0.0, 1.0 );',
+          '  vCatSoftRim = pow( 1.0 - ndv, 2.2 );',
+          '}'
+        ].join('\n')
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uLowSoftGlow;\nvarying vec3 vCatSoftN;\nvarying vec3 vCatSoftW;'
+        '#include <common>\nuniform float uLowSoftGlow;\nvarying float vCatSoftRim;'
       )
       .replace(
         'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
         [
           'if ( uLowSoftGlow > 0.01 ) {',
-          '  vec3 vDirW = normalize( cameraPosition - vCatSoftW );',
-          '  float ndv = clamp( abs( dot( normalize( vCatSoftN ), vDirW ) ), 0.0, 1.0 );',
-          '  float softRim = pow( 1.0 - ndv, 2.2 ) * uLowSoftGlow;',
           '  vec3 softTint = diffuseColor.rgb * 0.55 + vec3( 0.28, 0.22, 0.16 );',
-          '  outgoingLight += softTint * softRim * 0.42;',
+          '  outgoingLight += softTint * ( vCatSoftRim * uLowSoftGlow * 0.42 );',
           '}',
           'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
         ].join('\n')
@@ -5044,9 +5060,9 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var alive = 0, tris = 0;
     for (var i = 0; i < activeRigs.length; i++) {
       var r = activeRigs[i];
-      if (r && r.mesh && r.mesh.parent) {
+      if (r && r.owner && r.owner.catModel && r.owner.catModel.parent) {
         alive++;
-        if (state.layers > 0 && r.mesh.visible) tris += Math.round(state.layers * r.trianglesPerLayer);
+        if (state.layers > 0 && r.mesh && r.mesh.visible) tris += Math.round(state.layers * r.trianglesPerLayer);
       }
     }
     return {
