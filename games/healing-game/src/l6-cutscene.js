@@ -530,7 +530,7 @@
       for (i = 0; i < set.lanterns.length; i++) hide(set.lanterns[i]);
       for (i = 0; i < set.cats.length; i++) hide(set.cats[i]);
       for (i = 0; i < set.markers.length; i++) hide(set.markers[i]);
-      hide(set.snow); hide(set.dome);
+      hide(set.snow); hide(set.dome); if (set.cabinPool) hide(set.cabinPool);
       for (i = 0; i < set.clouds.length; i++) hide(set.clouds[i]);
       // the path's lamplight colour is the film's while staged; the gameplay colours come back on close
       if (set.patch && set.patch.instanceColor) { kept.patch = set.patch.instanceColor.array.slice(); st.patchN = set.patch.count; }
@@ -586,10 +586,11 @@
     // The path's pressed-snow patches warm from the front edge towards the cabin as the lanterns light.
     var set = st.set;
     if (set && set.patch && set.patch.instanceColor) {
-      var n = st.patchN, reach = f.path.reach * 1.05;
+      var n = st.patchN, reach = f.path.reach * 1.05, pu = set.patchU;
       for (i = 0; i < n; i++) {
-        var w = clamp((reach - i / (n - 1)) / 0.08 + 1, 0, 1) * f.path.glow;
-        tmpB.setHex(0xaebbe0).lerp(st.warmC || (st.warmC = new T.Color(0xffd08a)), w); set.patch.setColorAt(i, tmpB);
+        var uVal = pu && pu[i] !== undefined ? pu[i] : i / Math.max(1, n - 1);
+        var w = clamp((reach - uVal) / 0.08 + 1, 0, 1) * f.path.glow;
+        tmpB.setHex(0x5d729c).lerp(st.warmC || (st.warmC = new T.Color(0xffc76a)), w); set.patch.setColorAt(i, tmpB);
       }
       set.patch.instanceColor.needsUpdate = true;
     }
