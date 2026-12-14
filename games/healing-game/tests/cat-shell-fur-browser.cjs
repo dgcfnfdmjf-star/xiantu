@@ -45,7 +45,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     await page.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
     await page.goto(baseUrl + '?level=2&mute=1' + (query ? '&' + query : ''));
     await page.locator('#start').click();
-    await page.waitForFunction(() => window.GardenCatFur && window.__kittens && window.__kittens.list.some(k => k.catPose && k.catPose.shellFur), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.GardenCatFur && window.__kittens && window.__kittens.list.length >= 4 && window.__kittens.list.filter(k => ['orange', 'calico', 'black', 'tabby'].includes(k.kind.id)).every(k => k.catPose && k.catPose.shellFur), null, { timeout: 30000 });
     await page.waitForTimeout(700);
     return { context, page };
   }
@@ -62,7 +62,12 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     assert.equal(autoSt.shellTrianglesTotal, 0, 'low tier draws 0 shell triangles');
     assert.ok(autoSt.activeCats >= 1, 'at least 1 active cat rigged with ShellFur');
 
-    // Measure draw calls and switch live through low -> mid (2L) -> high (4L / 5L / 6L)
+    // Measure draw calls and switch live through low -> mid (2L) -> high (4L / 5L / 6L).
+    // Hold kittens in steady idle during the 5-tier sweep (as in cat-models-performance.cjs)
+    // so random hide/roam transitions do not add unrelated scene draw-call jitter.
+    await page.evaluate(() => {
+      window.__kittens.list.forEach(k => { k.state = 'idle'; k.timer = 1e6; k.moving = false; k.tx = k.x; k.tz = k.z; });
+    });
     const tiersReport = {};
     for (const cfg of [
       { key: 'low_0L', tier: 'low', expectedLayers: 0 },

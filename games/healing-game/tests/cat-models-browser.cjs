@@ -240,6 +240,7 @@ async function motionObserverAndIsolation() {
     await page.evaluate(installPoseProbe);
     // Capture the actual prepared, cached GLBs before entering chapter two.
     // Instrument the fixture only; the shipped loader/clone/mixer code is used.
+    await page.evaluate(() => window.__gardenLazy && window.__gardenLazy.ensureCats());
     await page.evaluate(() => {
       const load = THREE.GLTFLoader.prototype.load;
       window.__catPoseTemplates = {};
@@ -421,6 +422,7 @@ async function lateResponses(server) {
   });
   try {
     await f.start(test, server.url);
+    await test.page.evaluate(() => window.__gardenLazy && window.__gardenLazy.ensureCats());
     await test.page.evaluate(() => {
       window.__catTestDecodeComplete = [];
       const load = THREE.GLTFLoader.prototype.load;

@@ -68,8 +68,13 @@ const iRel = build.indexOf('release_html = html'), iPol = build.indexOf("scripts
 assert.ok(iRel > 0 && iPol > iRel && iHolo > iPol, 'holo hook runs after the release freeze and the level-6 polish');
 const site = path.join(ROOT, 'site/healing-game/index.html'), base = path.join(ROOT, 'site/healing-game-v9.5-baseline/index.html');
 if (fs.existsSync(site)) {
-  const html = fs.readFileSync(site, 'utf8');
-  assert.equal(html.split('root.__holoCards = {').length, 2, 'module once in the working site');
+  const chunk = (name) => {
+    const p = path.join(ROOT, 'site/healing-game/chunks', name + '.js');
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+  };
+  const indexHtml = fs.readFileSync(site, 'utf8');
+  const html = indexHtml + '\n' + ['l4-chapter', 'l5-chapter', 'l6-chapter'].map(chunk).join('\n');
+  assert.equal(indexHtml.split('root.__holoCards = {').length, 2, 'module once in the working site');
   assert.ok(html.includes('window.__holoCards.reveal(6,showEnding0)'), 'level-6 ending goes through the reveal');
   assert.ok(html.includes('holo: window.HoloRules.normalize(null)'), 'S.holo default');
   // Levels 1-3: one added line each, after that level's own card function and its cutscene hook.

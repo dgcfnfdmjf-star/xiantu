@@ -54,8 +54,8 @@ async function oneLoad(server, profile, sample, variant = 'models') {
       __kittens.list.filter(k => ['orange', 'calico', 'black', 'tabby'].includes(k.kind.id)).every(k => k.catModel), null, { timeout: 60000 });
     const result = await page.evaluate(() => {
       const start = __catTestEnterAt, last = Math.max(...Object.values(__catTestReadyAt));
-      const assets = performance.getEntriesByType('resource').filter(r => /-cat\.glb$/.test(r.name)).map(r => {
-        const kind = r.name.match(/\/([^/]+)-cat\.glb$/)[1];
+      const assets = performance.getEntriesByType('resource').filter(r => /-cat\.glb(?:\?|$)/.test(r.name)).map(r => {
+        const kind = r.name.match(/\/([^/]+)-cat\.glb(?:\?|$)/)[1];
         return { kind, encodedBytes: r.encodedBodySize, transferredBytes: r.transferSize, startAfterEntryMs: r.startTime - start, responseEndAfterEntryMs: r.responseEnd - start, downloadMs: r.responseEnd - r.startTime, attachAfterEntryMs: __catTestReadyAt[kind] - start, responseEndToAttachMs: __catTestReadyAt[kind] - r.responseEnd };
       });
       return { allAttachedMs: last - start, assets, ambientAttachedMs: __catTestReadyAt['ambient-orange'] - start, liveCats: __kittens.list.length };

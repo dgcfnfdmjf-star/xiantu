@@ -104,6 +104,43 @@ _l5_chapter = _extract_tag('script', '/* Chapter 5 grows inside the original isl
 assert _l5_chapter.count("end.innerHTML=") == 1 or "lotusEnding" in _l5_chapter
 _l6_css = _extract_tag('style', '/* Chapter 6 「雪灯归林」:')
 _l6_chapter = _extract_tag('script', '/* Chapter 6 「雪灯归林」:')
+
+# Copy the 3 tiny chapter BGM track definitions (morningchimes, moonlotus, snowlantern; ~2.4 KB total)
+# inline before music-lush.js (preserving morningchimes_classic & instant L3->L5/L6 MP3 stop).
+# Keep the original blocks inside chunks untouched (register() deduplicates by id) so src/snow-chapter.js stays verbatim.
+def _find_track_reg(src: str, track_id: str) -> str:
+    pat = _re.compile(r'  if\s*\(\s*K\s*&&\s*V\s*\)\s*M\.register\(\{\s*id:\s*\'' + _re.escape(track_id) + r'\'[\s\S]*?\n  \}\);\n')
+    m = pat.search(src)
+    assert m is not None, f'track register block missing for {track_id}'
+    return m.group(0)
+
+_track_l4 = _find_track_reg(_l4_chapter, 'morningchimes')
+_track_l5 = _find_track_reg(_l5_chapter, 'moonlotus')
+_track_l6 = _find_track_reg(_l6_chapter, 'snowlantern')
+_chapter_tracks_script = (
+    "<script>\n/* Pre-registered lightweight synth tracks for lazy chapters L4/L5/L6 (eng-stoploss-v97.py) */\n"
+    "(function (window) {\n  'use strict';\n"
+    "  var GA = window.GardenAudio, M = window.__music2, K = GA && GA.kit, V = M && M.voices;\n"
+    + _track_l4 + _track_l5 + _track_l6
+    + "})(window);\n</script>\n"
+)
+
+# Guard cross-chapter next-level buttons so direct entry to L4/L5/L6 never throws on missing prior-chapter DOM,
+# and L4/L3 endings always show their next-chapter button even before the next chapter chunk loads.
+assert _l4_chapter.count("$('starEnding').querySelector('.jr-card').appendChild(next);") == 1
+_l4_chapter = _l4_chapter.replace(
+    "    var next=document.createElement('button');next.id='chimeNext';next.className='jr-action';next.textContent='第四关：晨风铃谷';next.onclick=function(){$('starStay').click();J.go(4);};\n"
+    "    $('starEnding').querySelector('.jr-card').appendChild(next);",
+    "    if($('starEnding')&&!$('chimeNext')){var next=document.createElement('button');next.id='chimeNext';next.className='jr-action';next.textContent='第四关：晨风铃谷';next.onclick=function(){$('starStay').click();J.go(4);};$('starEnding').querySelector('.jr-card').appendChild(next);}\n"
+    "    if($('chimeEnding')&&!$('lotusFromChime')){var nb5=document.createElement('button');nb5.id='lotusFromChime';nb5.className='jr-action';nb5.textContent='第五关：月汐莲湾';nb5.onclick=function(){$('chimeStay').click();J.go(5);};$('chimeEnding').querySelector('.jr-card').appendChild(nb5);}",
+    1,
+)
+assert _l5_chapter.count("$('chimeEnding').querySelector('.jr-card').appendChild(nextButton);") == 1
+_l5_chapter = _l5_chapter.replace(
+    "    var nextButton=document.createElement('button');nextButton.id='lotusFromChime';nextButton.className='jr-action';nextButton.textContent='第五关：月汐莲湾';nextButton.onclick=function(){$('chimeStay').click();J.go(5);};$('chimeEnding').querySelector('.jr-card').appendChild(nextButton);",
+    "    if($('chimeEnding')&&!$('lotusFromChime')){var nextButton=document.createElement('button');nextButton.id='lotusFromChime';nextButton.className='jr-action';nextButton.textContent='第五关：月汐莲湾';nextButton.onclick=function(){$('chimeStay').click();J.go(5);};$('chimeEnding').querySelector('.jr-card').appendChild(nextButton);}",
+    1,
+)
 # Ensure #springFromSnow works even before L7 chunk loads (J.go(7) will lazy-load L7)
 _l6_chapter = _l6_chapter.replace(
     "var se=$('snowEnding');if(se&&window.HGL7Spring){",
@@ -142,18 +179,33 @@ _l7_media_js = (
     "})(window);\n"
 )
 
-# Guard L3 score helper for L4/L5 cutscenes (which borrow L3 celesta)
-_l3_music_guarded = "if (!window.__l3Score) {\n" + _l3_cs_music + "\n}\n"
+# Guard L3 score helper for L4/L5/L6 cutscenes (which borrow L3 celesta)
+_l3_music_guarded = "if (!window.__l3Score || window.__l3Score._lazyStub) {\n" + _l3_cs_music + "\n}\n"
+
+def _wrap_cutscene_chunk(n: int, body: str) -> str:
+    """Capture GP.init/GP.update synchronously during chunk eval without pausing GP.update during network fetch."""
+    return (
+        f";(function(){{\n"
+        f"  var __gp = window.GardenPlay, __si = __gp && __gp.init, __su = __gp && __gp.update;\n"
+        f"  if (__gp) {{ __gp.init = function () {{}}; __gp.update = function () {{}}; }}\n"
+        f"  try {{\n{body}\n  }} finally {{\n"
+        f"    if (__gp) {{\n"
+        f"      window.__l{n}CsHooks = {{ init: __gp.init, tick: __gp.update }};\n"
+        f"      __gp.init = __si; __gp.update = __su;\n"
+        f"    }}\n"
+        f"  }}\n"
+        f"}})();\n"
+    )
 
 # 3. Write all chunks and record their SHA-256 hashes.
 _chunks = {
     'cats-runtime': _cat_vendor + '\n' + _cat_models,
-    'l1-cutscene': _l1_cs_music + '\n' + _l1_cs,
-    'l2-cutscene': _l2_cs_music + '\n' + _l2_cs,
-    'l3-cutscene': _l3_cs_music + '\n' + _l3_cs,
-    'l4-cutscene': _l3_music_guarded + _l4_cs_music + '\n' + _l4_cs,
-    'l5-cutscene': _l3_music_guarded + _l5_cs_music + '\n' + _l5_cs,
-    'l6-cutscene': _l6_cs_music + '\n' + _l6_cs,
+    'l1-cutscene': _wrap_cutscene_chunk(1, _l1_cs_music + '\n' + _l1_cs),
+    'l2-cutscene': _wrap_cutscene_chunk(2, _l2_cs_music + '\n' + _l2_cs),
+    'l3-cutscene': _wrap_cutscene_chunk(3, _l3_cs_music + '\n' + _l3_cs),
+    'l4-cutscene': _wrap_cutscene_chunk(4, _l3_music_guarded + _l4_cs_music + '\n' + _l4_cs),
+    'l5-cutscene': _wrap_cutscene_chunk(5, _l3_music_guarded + _l5_cs_music + '\n' + _l5_cs),
+    'l6-cutscene': _wrap_cutscene_chunk(6, _l3_music_guarded + _l6_cs_music + '\n' + _l6_cs),
     'l3-chapter': _l3_fx + '\n' + _l3_voyage,
     'l4-chapter': _l4_chapter,
     'l5-chapter': _l5_chapter,
@@ -172,12 +224,30 @@ replace(
     "fetch(window.__voyageMP3 || (window.__assetUrl ? window.__assetUrl('nightvoyage-bgm.mp3') : 'nightvoyage-bgm.mp3'), { signal: controller.signal })",
 )
 
+# 4b. Pre-register lightweight L4/L5/L6 synth tracks right before music-lush.js so morningchimes_classic
+#     is preserved and switching L3->L5/L6 immediately stops nightvoyage MP3 even before chunks load.
+replace(
+    "<script>\n/* ==================================================================\n * music-lush.js",
+    _chapter_tracks_script + "<script>\n/* ==================================================================\n * music-lush.js",
+)
+# Deduplicate track registration by id (safe when chunks replay M.register) and activate if matching current level.
+replace(
+    "    register: function (def) { def.index = GA.addTrack(def); defs.push(def); return def.index; },",
+    "    register: function (def) { var ex = find(def.id); if (ex) { if (LEVEL_THEME[curLevel] === def.id) play(def.id); return ex.index; } def.index = GA.addTrack(def); defs.push(def); if (LEVEL_THEME[curLevel] === def.id) play(def.id); return def.index; },",
+)
+# Ensure #starEnding includes #chimeNext even before l4-chapter.js lazy-loads.
+replace(
+    "    $('starJournal').onclick = function () { setModal('starEnding', false); open('growth'); };",
+    "    $('starJournal').onclick = function () { setModal('starEnding', false); open('growth'); };\n"
+    "    if (!$('chimeNext')) { var cn = document.createElement('button'); cn.id = 'chimeNext'; cn.className = 'jr-action'; cn.textContent = '第四关：晨风铃谷'; cn.onclick = function () { $('starStay').click(); go(4); }; ending.querySelector('.jr-card').appendChild(cn); }",
+)
+
 # 5. Re-insert tiny inline l7-rules.js + lightweight pre-load chapter stubs + chunk-loader + __assetHashes manifest.
 _chapter_stubs = """/* Lightweight pre-load stubs for lazy chapters L4/L5/L6 (replaced seamlessly when chunk loads) */
 (function (w) {
   'use strict';
   if (!w.ChimeChapter) w.ChimeChapter = { _stub: true, hint: function () { return '♪ 先听旋律，再点风铃或底部编号'; }, isModalOpen: function () { return false; }, cancelPreview: function () {}, onLevel: function () {} };
-  if (!w.LotusChapter) w.LotusChapter = { _stub: true, hint: function () { return '☾ 循着六朵月莲找回归途'; }, isModalOpen: function () { return false; }, cameraBusy: function () { return false; }, beforeLevel: function () {}, onLevel: function () {} };
+  if (!w.LotusChapter) w.LotusChapter = { _stub: true, hint: function () { return '☾ 循着六朵月莲找回归途'; }, isModalOpen: function () { return false; }, cameraBusy: function () { return false; }, carryLantern: function () {}, beforeLevel: function () {}, onLevel: function () {} };
   if (!w.SnowChapter) w.SnowChapter = { _stub: true, hint: function () { return '❄ 轻点发光的那盏雪灯，把小路点亮'; }, isModalOpen: function () { return false; }, isActive: function () { return false; }, cameraBusy: function () { return false; }, beforeLevel: function () {}, onLevel: function () {}, stage: function () { return null; }, debug: function () { return { built: false, active: false, visible: false, tinted: 0, kittens: [], lanterns: [], stones: [], lit: [], hiddenFlowers: 0, snow: 0 }; } };
 })(window);
 """
@@ -313,29 +383,38 @@ replace(
     if (n === 3 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(3));
     if (n === 6 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(6));
     _lazyPromises[key] = Promise.all(deps).then(function () {
-      var ph = document.getElementById('l' + n + 'csPaper');
-      if (ph && ph.getAttribute('data-lazy-placeholder') === '1' && ph.parentNode) ph.parentNode.removeChild(ph);
-      var savedInit = GP.init, savedUpdate = GP.update;
-      GP.init = function () {};
-      GP.update = function () {};
+      var prevStub = window['__l' + n + 'Cutscene'];
       return _loadChunk(key).then(function (ok) {
-        var csInit = GP.init, csTick = GP.update;
-        GP.init = savedInit;
-        GP.update = savedUpdate;
         if (!ok) { delete _lazyPromises[key]; return window['__l' + n + 'Cutscene']; }
+        var ph = document.getElementById('l' + n + 'csPaper');
+        if (ph && ph.getAttribute('data-lazy-placeholder') === '1' && ph.parentNode) ph.parentNode.removeChild(ph);
         _lazyLoaded[key] = true;
-        if (csTick && csTick !== savedUpdate) GP._cutsceneTicks.push(csTick);
-        if (_lazyHooks && csInit && csInit !== savedInit) csInit(_lazyHooks);
-        return window['__l' + n + 'Cutscene'];
+        var hooks = window['__l' + n + 'CsHooks'];
+        if (hooks) {
+          if (hooks.tick) GP._cutsceneTicks.push(hooks.tick);
+          if (_lazyHooks && hooks.init) hooks.init(_lazyHooks);
+        }
+        var real = window['__l' + n + 'Cutscene'];
+        if (prevStub && prevStub._lazyStub && real && !real._lazyStub) {
+          prevStub._real = real;
+          if (prevStub._origPlay && prevStub.play !== prevStub._origPlay && typeof real.play === 'function') {
+            var origRealPlay = real.play, wrappedPlay = prevStub.play;
+            prevStub._origRealPlay = origRealPlay;
+            real.play = function () { return wrappedPlay.apply(this, arguments); };
+          }
+        }
+        return real;
       });
     });
     return _lazyPromises[key];
   }
   function _makeCutsceneStub(n) {
+    var key = 'l' + n + '-cutscene';
     var en = _lazyQuery('l' + n + 'cutscene') !== '0';
     var loadingPlay = false;
     var stub = {
       _lazyStub: true,
+      _real: null,
       ready: function () { return !!_lazyHooks; },
       enabled: function () { return en; },
       setEnabled: function (v) { en = !!v; return en; },
@@ -347,24 +426,46 @@ replace(
       muted: function () { return _lazyQuery('mute') === '1'; },
       state: function () { return loadingPlay ? 'playing' : 'idle'; },
       time: function () { return 0; },
-      close: function () { loadingPlay = false; }
+      stage: function () { return { staged: false, blender: 0, rig: [], reduced: false }; },
+      close: function () {
+        loadingPlay = false;
+        if (stub._real && typeof stub._real.close === 'function') return stub._real.close.apply(stub._real, arguments);
+        if (_lazyPromises[key]) {
+          var args = Array.prototype.slice.call(arguments);
+          _lazyPromises[key].then(function (real) {
+            if (real && !real._lazyStub && typeof real.close === 'function') real.close.apply(real, args);
+          });
+        }
+      }
     };
-    ['play', 'preparePaper', 'stage', 'seek', 'pause', 'resume', 'skip', 'duration', 'frame', 'text', 'fly', '_setClock'].forEach(function (m) {
+    ['play', 'preparePaper', 'seek', 'pause', 'resume', 'skip', 'duration', 'frame', 'text', 'fly', '_setClock'].forEach(function (m) {
       stub[m] = function () {
         var args = Array.prototype.slice.call(arguments);
+        if (stub._real) {
+          var fn = (m === 'play' && stub._origRealPlay) ? stub._origRealPlay : stub._real[m];
+          return typeof fn === 'function' ? fn.apply(stub._real, args) : undefined;
+        }
         if (m === 'play') loadingPlay = true;
         var p = _ensureCutscene(n);
         p.then(function (real) {
           loadingPlay = false;
           if (real && !real._lazyStub) {
             if (real.setEnabled && !en) real.setEnabled(false);
-            if (typeof real[m] === 'function') real[m].apply(real, args);
+            var fn = (m === 'play' && stub._origRealPlay) ? stub._origRealPlay : real[m];
+            if (typeof fn === 'function') fn.apply(real, args);
           }
         });
         return undefined;
       };
     });
+    stub._origPlay = stub.play;
     window['__l' + n + 'Cutscene'] = stub;
+    if (!window['__l' + n + 'Score']) {
+      window['__l' + n + 'Score'] = {
+        _lazyStub: true,
+        state: function () { return { active: false, current: false, steps: 0, lastStep: -1, position: 0, musicOn: false, track: '' }; }
+      };
+    }
   }
   for (var _cn = 1; _cn <= 6; _cn++) _makeCutsceneStub(_cn);
   window.__gardenLazy = {

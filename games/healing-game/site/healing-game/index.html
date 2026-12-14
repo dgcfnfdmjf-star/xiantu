@@ -1267,7 +1267,7 @@
     level: function () { return curLevel; },
     voices: { softPiano: softPiano, guitar: guitar, flute: flute, bus: bus },
     // A track defined in another file. Register at load time, before the first onLevel.
-    register: function (def) { def.index = GA.addTrack(def); defs.push(def); return def.index; },
+    register: function (def) { var ex = find(def.id); if (ex) { if (LEVEL_THEME[curLevel] === def.id) play(def.id); return ex.index; } def.index = GA.addTrack(def); defs.push(def); if (LEVEL_THEME[curLevel] === def.id) play(def.id); return def.index; },
     play: function (name) {
       if (!play(name)) return false;
       GA.unlock();
@@ -1542,7 +1542,16 @@
 
   var doc = root.document || null;
   var bootEpoch = (root.performance && root.performance.now) ? root.performance.now() : Date.now();
-  var sessionId = 's_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1e6).toString(36);
+  function makeSessionSuffix() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      var u = new Uint32Array(1);
+      window.crypto.getRandomValues(u);
+      return (u[0] % 1000000).toString(36);
+    }
+    var n = (Date.now() ^ (window.performance ? Math.floor(window.performance.now() * 1000) : 0)) >>> 0;
+    return (n % 1000000).toString(36);
+  }
+  var sessionId = 's_' + Date.now().toString(36) + '_' + makeSessionSuffix();
   var events = [];
   var sink = null;
   var bootTracked = false;
@@ -2673,29 +2682,38 @@
     if (n === 3 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(3));
     if (n === 6 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(6));
     _lazyPromises[key] = Promise.all(deps).then(function () {
-      var ph = document.getElementById('l' + n + 'csPaper');
-      if (ph && ph.getAttribute('data-lazy-placeholder') === '1' && ph.parentNode) ph.parentNode.removeChild(ph);
-      var savedInit = GP.init, savedUpdate = GP.update;
-      GP.init = function () {};
-      GP.update = function () {};
+      var prevStub = window['__l' + n + 'Cutscene'];
       return _loadChunk(key).then(function (ok) {
-        var csInit = GP.init, csTick = GP.update;
-        GP.init = savedInit;
-        GP.update = savedUpdate;
         if (!ok) { delete _lazyPromises[key]; return window['__l' + n + 'Cutscene']; }
+        var ph = document.getElementById('l' + n + 'csPaper');
+        if (ph && ph.getAttribute('data-lazy-placeholder') === '1' && ph.parentNode) ph.parentNode.removeChild(ph);
         _lazyLoaded[key] = true;
-        if (csTick && csTick !== savedUpdate) GP._cutsceneTicks.push(csTick);
-        if (_lazyHooks && csInit && csInit !== savedInit) csInit(_lazyHooks);
-        return window['__l' + n + 'Cutscene'];
+        var hooks = window['__l' + n + 'CsHooks'];
+        if (hooks) {
+          if (hooks.tick) GP._cutsceneTicks.push(hooks.tick);
+          if (_lazyHooks && hooks.init) hooks.init(_lazyHooks);
+        }
+        var real = window['__l' + n + 'Cutscene'];
+        if (prevStub && prevStub._lazyStub && real && !real._lazyStub) {
+          prevStub._real = real;
+          if (prevStub._origPlay && prevStub.play !== prevStub._origPlay && typeof real.play === 'function') {
+            var origRealPlay = real.play, wrappedPlay = prevStub.play;
+            prevStub._origRealPlay = origRealPlay;
+            real.play = function () { return wrappedPlay.apply(this, arguments); };
+          }
+        }
+        return real;
       });
     });
     return _lazyPromises[key];
   }
   function _makeCutsceneStub(n) {
+    var key = 'l' + n + '-cutscene';
     var en = _lazyQuery('l' + n + 'cutscene') !== '0';
     var loadingPlay = false;
     var stub = {
       _lazyStub: true,
+      _real: null,
       ready: function () { return !!_lazyHooks; },
       enabled: function () { return en; },
       setEnabled: function (v) { en = !!v; return en; },
@@ -2707,24 +2725,46 @@
       muted: function () { return _lazyQuery('mute') === '1'; },
       state: function () { return loadingPlay ? 'playing' : 'idle'; },
       time: function () { return 0; },
-      close: function () { loadingPlay = false; }
+      stage: function () { return { staged: false, blender: 0, rig: [], reduced: false }; },
+      close: function () {
+        loadingPlay = false;
+        if (stub._real && typeof stub._real.close === 'function') return stub._real.close.apply(stub._real, arguments);
+        if (_lazyPromises[key]) {
+          var args = Array.prototype.slice.call(arguments);
+          _lazyPromises[key].then(function (real) {
+            if (real && !real._lazyStub && typeof real.close === 'function') real.close.apply(real, args);
+          });
+        }
+      }
     };
-    ['play', 'preparePaper', 'stage', 'seek', 'pause', 'resume', 'skip', 'duration', 'frame', 'text', 'fly', '_setClock'].forEach(function (m) {
+    ['play', 'preparePaper', 'seek', 'pause', 'resume', 'skip', 'duration', 'frame', 'text', 'fly', '_setClock'].forEach(function (m) {
       stub[m] = function () {
         var args = Array.prototype.slice.call(arguments);
+        if (stub._real) {
+          var fn = (m === 'play' && stub._origRealPlay) ? stub._origRealPlay : stub._real[m];
+          return typeof fn === 'function' ? fn.apply(stub._real, args) : undefined;
+        }
         if (m === 'play') loadingPlay = true;
         var p = _ensureCutscene(n);
         p.then(function (real) {
           loadingPlay = false;
           if (real && !real._lazyStub) {
             if (real.setEnabled && !en) real.setEnabled(false);
-            if (typeof real[m] === 'function') real[m].apply(real, args);
+            var fn = (m === 'play' && stub._origRealPlay) ? stub._origRealPlay : real[m];
+            if (typeof fn === 'function') fn.apply(real, args);
           }
         });
         return undefined;
       };
     });
+    stub._origPlay = stub.play;
     window['__l' + n + 'Cutscene'] = stub;
+    if (!window['__l' + n + 'Score']) {
+      window['__l' + n + 'Score'] = {
+        _lazyStub: true,
+        state: function () { return { active: false, current: false, steps: 0, lastStep: -1, position: 0, musicOn: false, track: '' }; }
+      };
+    }
   }
   for (var _cn = 1; _cn <= 6; _cn++) _makeCutsceneStub(_cn);
   window.__gardenLazy = {
@@ -4446,8 +4486,8 @@
   function reveal(n, cont) {
     if (root.GardenTelemetry && root.GardenTelemetry.track) {
       var cs = root['__l' + n + 'Cutscene'];
-      var dur = cs && cs.duration ? cs.duration() : 0;
-      var wt = cs && cs.time ? Math.round(cs.time() * 10) / 10 : 0;
+      var dur = cs && !cs._lazyStub && cs.duration ? cs.duration() : 0;
+      var wt = cs && !cs._lazyStub && cs.time ? Math.round(cs.time() * 10) / 10 : 0;
       root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: wt, durationSec: dur, skipped: dur > 0 && wt < dur - 1 });
     }
     return play({ level: n, source: 'level' + n, onContinue: cont });
@@ -4506,7 +4546,7 @@
 </script>
 <script>
 /* V9.7 asset content hashes + lazy chunk loader */
-window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb": "f817ae4d", "cats/orange-cat.glb": "5340f5f3", "cats/tabby-cat.glb": "4466f986", "chunks/cats-runtime.js": "d605531d", "chunks/l1-cutscene.js": "ff93fe80", "chunks/l2-cutscene.js": "440b1dbe", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "af612dd8", "chunks/l4-chapter.js": "544d0584", "chunks/l4-cutscene.js": "f59e532f", "chunks/l5-chapter.js": "1bf6ba83", "chunks/l5-cutscene.js": "dd71a9f6", "chunks/l6-chapter.js": "9d3db996", "chunks/l6-cutscene.js": "dc6b2729", "chunks/l7-chapter.js": "96061c86", "l7/l7-bgm.mp3": "2c02d667", "l7/l7-clear.mp3": "d4bf4ed9", "l7/l7-kite.png": "4327c7e1", "l7/l7-letter.png": "55eedb6d", "l7/l7-petal.png": "1dd8479b", "l7/l7-ring-hit.png": "f3dd9123", "l7/l7-ring-next.png": "18826c10", "l7/l7-ring.png": "f0e56da6", "l7/l7-seed.png": "9f226841", "l7/l7-spring-overlay.png": "3168efe2", "l7/l7-wind.mp3": "6422b564", "nightvoyage-bgm.mp3": "19a90003"};
+window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb": "f817ae4d", "cats/orange-cat.glb": "5340f5f3", "cats/tabby-cat.glb": "4466f986", "chunks/cats-runtime.js": "d605531d", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "8ad5b957", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "8bde9f58", "chunks/l6-cutscene.js": "aa95daec", "chunks/l7-chapter.js": "96061c86", "l7/l7-bgm.mp3": "2c02d667", "l7/l7-clear.mp3": "d4bf4ed9", "l7/l7-kite.png": "4327c7e1", "l7/l7-letter.png": "55eedb6d", "l7/l7-petal.png": "1dd8479b", "l7/l7-ring-hit.png": "f3dd9123", "l7/l7-ring-next.png": "18826c10", "l7/l7-ring.png": "f0e56da6", "l7/l7-seed.png": "9f226841", "l7/l7-spring-overlay.png": "3168efe2", "l7/l7-wind.mp3": "6422b564", "nightvoyage-bgm.mp3": "19a90003"};
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
  * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L6 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
@@ -4692,7 +4732,7 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
 (function (w) {
   'use strict';
   if (!w.ChimeChapter) w.ChimeChapter = { _stub: true, hint: function () { return '♪ 先听旋律，再点风铃或底部编号'; }, isModalOpen: function () { return false; }, cancelPreview: function () {}, onLevel: function () {} };
-  if (!w.LotusChapter) w.LotusChapter = { _stub: true, hint: function () { return '☾ 循着六朵月莲找回归途'; }, isModalOpen: function () { return false; }, cameraBusy: function () { return false; }, beforeLevel: function () {}, onLevel: function () {} };
+  if (!w.LotusChapter) w.LotusChapter = { _stub: true, hint: function () { return '☾ 循着六朵月莲找回归途'; }, isModalOpen: function () { return false; }, cameraBusy: function () { return false; }, carryLantern: function () {}, beforeLevel: function () {}, onLevel: function () {} };
   if (!w.SnowChapter) w.SnowChapter = { _stub: true, hint: function () { return '❄ 轻点发光的那盏雪灯，把小路点亮'; }, isModalOpen: function () { return false; }, isActive: function () { return false; }, cameraBusy: function () { return false; }, beforeLevel: function () {}, onLevel: function () {}, stage: function () { return null; }, debug: function () { return { built: false, active: false, visible: false, tinted: 0, kittens: [], lanterns: [], stones: [], lit: [], hiddenFlowers: 0, snow: 0 }; } };
 })(window);
 </script>
@@ -6624,6 +6664,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     document.body.appendChild(ending);
     $('starStay').onclick = function () { setModal('starEnding', false); };
     $('starJournal').onclick = function () { setModal('starEnding', false); open('growth'); };
+    if (!$('chimeNext')) { var cn = document.createElement('button'); cn.id = 'chimeNext'; cn.className = 'jr-action'; cn.textContent = '第四关：晨风铃谷'; cn.onclick = function () { $('starStay').click(); go(4); }; ending.querySelector('.jr-card').appendChild(cn); }
     var warning = document.createElement('div'); warning.id = 'starSaveWarning'; warning.hidden = !retryWarning; warning.setAttribute('role', 'status');
     warning.textContent = '浏览器未能保存进度，请先不要关闭页面；检查浏览器存储空间或隐私设置。'; document.body.appendChild(warning);
     var next = document.createElement('button'); next.className = 'btn'; next.id = 'starNext'; next.textContent = '第三关：星灯夜航';
@@ -6943,6 +6984,53 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
   };
 })(window, document);
 
+</script>
+<script>
+/* Pre-registered lightweight synth tracks for lazy chapters L4/L5/L6 (eng-stoploss-v97.py) */
+(function (window) {
+  'use strict';
+  var GA = window.GardenAudio, M = window.__music2, K = GA && GA.kit, V = M && M.voices;
+  if (K && V) M.register({ id: 'morningchimes', name: '晨风来信', key: 62, bpm: 66, swing: 0, delay: .28, level: 1,
+    prog: [[0, 'add9'], [5, 'add9'], [9, 'm7'], [7, 'sus']], mel: ['3---5---', '6---8---', '5-3-2---', '1-------'],
+    play: function (t, s, bar, ch, sd, p) {
+      var out = V.bus(p, 2400);
+      if (s === 0) { K.pad(t, ch.notes, sd * 15, .025, out, 'triangle', 850); K.bass(t, ch.bass, .055, sd * 12, out); }
+      if (s % 4 === 2) V.guitar(t, ch.notes[(s - 2) / 4 % ch.notes.length] + 12, .035, sd * 3, out);
+      var n = K.melNote(this, bar, s, sd); if (n) K.musicBox(t, n.m + 12, .045, out);
+    }
+  });
+  if(K&&V)M.register({id:'moonlotus',name:'月汐摇光',key:65,bpm:64,swing:0,delay:.26,level:1.2,
+    prog:[[0,'six'],[5,'maj9'],[2,'m7'],[7,'sus'],[9,'m7'],[5,'add9'],[0,'maj9'],[7,'sus'],
+      [5,'maj9'],[0,'six'],[9,'m7'],[2,'m9'],[5,'add9'],[0,'maj9'],[7,'sus'],[0,'six']],
+    mel:['1---2-3-','5-----..','4---3-2-','2-------','3---1---','6---5-3-','2-3-5---','2-----..',
+      '6---8---','5---3-2-','3---5---','4---2---','6-5-3---','2---1---','2-----..','1-------'],
+    play:function(t,s,bar,ch,sd,p){
+      var out=V.bus(p,2100),n=ch.notes;
+      if(s===0){K.pad(t,n.slice(0,4),sd*15,.027,out,'sine',760);K.bass(t,ch.bass,.065,sd*12,out);}
+      if(s%2===0&&s!==14){var note=n[[0,2,1,3,2,1,2][s/2]%n.length]+12;
+        if(V.harp)V.harp(t,note,.075,out);else V.guitar(t,note,.04,sd*3,out);}
+      var mn=K.melNote(this,bar,s,sd);
+      if(mn){if(p.loop%3===2)V.softPiano(t,mn.m,.07,mn.dur,out);else V.flute(t,mn.m,.06,mn.dur,out);}
+      if(s===12&&bar%4===3)K.musicBox(t,n[1]+24,.018,out);
+    }
+  });
+  if(K&&V)M.register({id:'snowlantern',name:'雪灯摇篮',key:64,bpm:56,swing:0,delay:.3,level:1.2,
+    prog:[[0,'add9'],[9,'m7'],[5,'maj9'],[7,'sus'],[0,'maj9'],[4,'m7'],[5,'add9'],[7,'sus'],
+      [9,'m9'],[5,'maj9'],[0,'six'],[7,'sus'],[5,'add9'],[2,'m7'],[7,'sus'],[0,'add9']],
+    mel:['5---3---','2-3-1---','6---5-4-','5-------','3-4-5---','7---6---','6-5-4-3-','2-------',
+      '1---3-6-','5---4---','3-2-3-5-','2-------','4---6-5-','3---2---','2-1-2---','1-------'],
+    play:function(t,s,bar,ch,sd,p){
+      var out=V.bus(p,1800),n=ch.notes;
+      if(s===0){K.pad(t,n.slice(0,4),sd*16,.026,out,'sine',640);K.bass(t,ch.bass,.06,sd*14,out);}
+      // Second half of each loop: a slow falling harp figure, like snow settling (never on melody onsets).
+      if(bar>=8&&(s===2||s===6)&&!K.melNote(this,bar,s,sd)){var hn=n[(s===2?3:1)%n.length]+12;if(V.harp)V.harp(t,hn,.045,out);else V.guitar(t,hn,.025,sd*3,out);}
+      if(s===4||s===12)V.guitar(t,n[(bar+s/4)%n.length]+12,.03,sd*4,out);
+      var mn=K.melNote(this,bar,s,sd);
+      if(mn)V.softPiano(t,mn.m,.07,mn.dur,out);
+      if(s===10&&bar%2===1)K.musicBox(t,n[2]+24,.016,out);
+    }
+  });
+})(window);
 </script>
 <script>
 /* ==================================================================

@@ -143,8 +143,8 @@
     $('chimeStay').onclick=closeEnding;
     $('chimeJournal').onclick=function(){closeEnding();J.open('growth');};
     var skip=document.createElement('button');skip.id='chimeSkip';skip.hidden=true;skip.className='jr-action';skip.textContent='跳过演出';skip.onclick=showEnding;document.body.appendChild(skip);
-    var next=document.createElement('button');next.id='chimeNext';next.className='jr-action';next.textContent='第四关：晨风铃谷';next.onclick=function(){$('starStay').click();J.go(4);};
-    $('starEnding').querySelector('.jr-card').appendChild(next);
+    if($('starEnding')&&!$('chimeNext')){var next=document.createElement('button');next.id='chimeNext';next.className='jr-action';next.textContent='第四关：晨风铃谷';next.onclick=function(){$('starStay').click();J.go(4);};$('starEnding').querySelector('.jr-card').appendChild(next);}
+    if($('chimeEnding')&&!$('lotusFromChime')){var nb5=document.createElement('button');nb5.id='lotusFromChime';nb5.className='jr-action';nb5.textContent='第五关：月汐莲湾';nb5.onclick=function(){$('chimeStay').click();J.go(5);};$('chimeEnding').querySelector('.jr-card').appendChild(nb5);}
     document.addEventListener('keydown',function(e){
       if(end.hidden)return;
       if(e.key==='Escape'){e.preventDefault();closeEnding();}

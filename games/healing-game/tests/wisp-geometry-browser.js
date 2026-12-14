@@ -3,9 +3,9 @@ async root => {
  // This catches the 1.35-scale regression without changing the historical center-distance test.
  // Torus obstacles use a conservative convex envelope; sprite halos are deliberately excluded.
  const browser=root.context().browser(),c=await browser.newContext({viewport:{width:390,height:844}}),p=await c.newPage(),errors=[],external=[];p.on('pageerror',e=>errors.push(e.message));
- await p.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1'){external.push(r.request().url());return r.abort();}if(r.request().resourceType()!=='document')return r.continue();const res=await r.fetch();let s=await res.text();s=s.replace('      addStyle(); prepareWisps(); buildLamps(); bindSwipes();','      addStyle(); prepareWisps(); buildLamps(); bindSwipes(); window.__meshCheck={H:H,J:J};');await r.fulfill({response:res,body:s});});
+ await p.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1'){external.push(r.request().url());return r.abort();}if(r.request().resourceType()!=='document'&&!/\/chunks\/l3-chapter\.js(?:\?|$)/.test(r.request().url()))return r.continue();const res=await r.fetch();let s=await res.text();s=s.replace('      addStyle(); prepareWisps(); buildLamps(); bindSwipes();','      addStyle(); prepareWisps(); buildLamps(); bindSwipes(); window.__meshCheck={H:H,J:J};');await r.fulfill({response:res,body:s});});
  await p.addInitScript(()=>{let randomSeed=0xC0FFEE;Math.random=()=>((randomSeed=(Math.imul(randomSeed,1664525)+1013904223)>>>0)/4294967296);localStorage.setItem('hg_level2_unlocked','1');localStorage.setItem('healingGarden.kittens.v1',JSON.stringify({level:3,total:20,ended:true}));localStorage.setItem('healingGarden.journey.v1',JSON.stringify({completed:[1,2],charge:0,lamps:[false,false,false]}));});
- await p.goto('http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/');await p.locator('#start').click();
+ await p.goto('http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/');await p.locator('#start').click();await p.waitForFunction(()=>!!window.__meshCheck);
  const result=await p.evaluate(()=>{
   const T=THREE,{H,J}=__meshCheck,ws=J.wisps,V=()=>new T.Vector3(),crossTemp=V();
   const cached=new Map(),EPS=1e-7;

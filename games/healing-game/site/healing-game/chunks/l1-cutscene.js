@@ -1,3 +1,7 @@
+;(function(){
+  var __gp = window.GardenPlay, __si = __gp && __gp.init, __su = __gp && __gp.update;
+  if (__gp) { __gp.init = function () {}; __gp.update = function () {}; }
+  try {
 
 /* l1-cutscene-music.js: 「蝶归晚风」, the original score for the level-1 clear cutscene.
  * A slow D-major waltz (3/4, one bar = 2 s, 25 bars = 50 s) in the manner of a hand-drawn film score:
@@ -949,3 +953,11 @@
   else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
 
+
+  } finally {
+    if (__gp) {
+      window.__l1CsHooks = { init: __gp.init, tick: __gp.update };
+      __gp.init = __si; __gp.update = __su;
+    }
+  }
+})();

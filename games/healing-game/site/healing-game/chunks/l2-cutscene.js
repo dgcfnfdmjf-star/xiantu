@@ -1,3 +1,7 @@
+;(function(){
+  var __gp = window.GardenPlay, __si = __gp && __gp.init, __su = __gp && __gp.update;
+  if (__gp) { __gp.init = function () {}; __gp.update = function () {}; }
+  try {
 
 /* l2-cutscene-music.js: 「猫团圆舞曲」, the original score for the level-2 clear cutscene.
  * A slow G-major waltz (3/4, one bar = 2 s, 30 bars = 60 s): felt-piano tune over an oom-pah-pah
@@ -1913,3 +1917,11 @@
   else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
 
+
+  } finally {
+    if (__gp) {
+      window.__l2CsHooks = { init: __gp.init, tick: __gp.update };
+      __gp.init = __si; __gp.update = __su;
+    }
+  }
+})();

@@ -68,7 +68,7 @@ const SAVES = {
     if (page.__beforeClear) await page.__beforeClear();
     await page.locator('#chimeKey5').click();
   };
-  const cardShown = page => page.evaluate(() => !document.getElementById('chimeEnding').hidden);
+  const cardShown = page => page.evaluate(() => { const el = document.getElementById('chimeEnding'); return !!el && !el.hidden; });
   // Item 9: the level's holo keepsake card comes between the film (or the old finale) and the original card.
   const takeHolo = async page => {
     await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });

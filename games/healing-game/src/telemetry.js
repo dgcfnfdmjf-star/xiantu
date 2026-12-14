@@ -21,7 +21,16 @@
 
   var doc = root.document || null;
   var bootEpoch = (root.performance && root.performance.now) ? root.performance.now() : Date.now();
-  var sessionId = 's_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1e6).toString(36);
+  function makeSessionSuffix() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      var u = new Uint32Array(1);
+      window.crypto.getRandomValues(u);
+      return (u[0] % 1000000).toString(36);
+    }
+    var n = (Date.now() ^ (window.performance ? Math.floor(window.performance.now() * 1000) : 0)) >>> 0;
+    return (n % 1000000).toString(36);
+  }
+  var sessionId = 's_' + Date.now().toString(36) + '_' + makeSessionSuffix();
   var events = [];
   var sink = null;
   var bootTracked = false;

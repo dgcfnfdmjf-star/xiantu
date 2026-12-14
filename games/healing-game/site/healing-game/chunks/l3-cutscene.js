@@ -1,3 +1,7 @@
+;(function(){
+  var __gp = window.GardenPlay, __si = __gp && __gp.init, __su = __gp && __gp.update;
+  if (__gp) { __gp.init = function () {}; __gp.update = function () {}; }
+  try {
 
 /* l3-cutscene-music.js: 「星灯摇篮曲」, the original score for the level-3 clear cutscene.
  * A night lullaby in F major, 6/8 (two rocking beats a bar, one bar = 2 s, 25 bars = 50 s), in the manner of a
@@ -1106,3 +1110,11 @@
   else boot();
 })(typeof window !== 'undefined' ? window : globalThis);
 
+
+  } finally {
+    if (__gp) {
+      window.__l3CsHooks = { init: __gp.init, tick: __gp.update };
+      __gp.init = __si; __gp.update = __su;
+    }
+  }
+})();

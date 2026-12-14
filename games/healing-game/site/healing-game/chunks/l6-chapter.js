@@ -32,8 +32,8 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
   var TOP=.25,PATH=[[.55,4.35],[.15,3.15],[-.25,1.9],[.55,.7],[.1,-.6],[-.45,-1.75],[-.5,-2.3]];
   var CABIN={x:-.5,z:-3.05},PINES=[[-2.05,-3.85,1],[1.85,-4.0,.9],[4.1,-.55,.95],[-4.2,-.55,.9],[-3.0,3.25,.85],[3.25,2.95,.8]];
   // Island colours in snow (original V5 hex -> deep moonlit winter night hex for crisp cat & lantern contrast). Anything not listed keeps its colour.
-  var WINTER={0xa9dcb2:0x7c93bc,0xe6b8a2:0x6674a2,0xc6a0c0:0x556290,0xc4e8ff:0x688ec2,0xd8cde6:0x93a4ca,0x86c993:0x6f84ad,0xd6c6e2:0x8c9fc6,
-    0xffc4d8:0xb0c2e2,0xffd3e2:0xa4b8dc,0xf7b6cf:0x98aed4,0xa9846f:0x5a4c4e,0xffeaf2:0xaac0e2};
+  var WINTER={0xa9dcb2:0x637aa8,0xe6b8a2:0x586694,0xc6a0c0:0x4b5885,0xc4e8ff:0x5c80b4,0xd8cde6:0x8294bc,0x86c993:0x586d98,0xd6c6e2:0x7c8fb8,
+    0xffc4d8:0xa4b8dc,0xffd3e2:0x98aed4,0xf7b6cf:0x8ca3cc,0xa9846f:0x524548,0xffeaf2:0x9cb4da};
   var EMISSIVE={0x4a2034:0x161f38,0x403048:0x18213d};
   function $(id){return document.getElementById(id);}
   function progress(){return practice||J.progress.snow;}
@@ -89,11 +89,11 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     var win=new T.MeshBasicMaterial({color:0xffcf6e});mesh(new T.PlaneGeometry(.34,.28),win,cabin,.28,.48,.506);
     mesh(new T.BoxGeometry(.4,.04,.04),woodDark,cabin,.28,.48,.52);mesh(new T.BoxGeometry(.04,.34,.04),woodDark,cabin,.28,.48,.52);
     windowGlow=glow(cabin,0xffaa3c,1.75,.68,.28,.48,.62);
-    cabinPool=new T.Mesh(new T.PlaneGeometry(3.2,2.6),new T.MeshBasicMaterial({map:H.glowTex,color:0xffb24c,transparent:true,opacity:.26,depthWrite:false,blending:T.AdditiveBlending}));
-    cabinPool.rotation.x=-Math.PI/2;cabinPool.position.set(-.05,STONE_H+.01,1.15);cabin.add(cabinPool);
+    cabinPool=new T.Mesh(new T.PlaneGeometry(2.3,1.9),new T.MeshBasicMaterial({map:H.glowTex,color:0xffb24c,transparent:true,opacity:.26,depthWrite:false,blending:T.AdditiveBlending}));
+    cabinPool.rotation.x=-Math.PI/2;cabinPool.position.set(-.05,STONE_H+.01,1.0);cabin.add(cabinPool);
     mesh(new T.BoxGeometry(1.42,.05,.16),snowWhite,cabin,0,.03,.55);
     // Six unlit snow lanterns along the path, alternating sides; a side that would clip a prop flips over.
-    var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=new T.CylinderGeometry(.24,.27,.12,12),hole=new T.CircleGeometry(.082,10),poolGeo=new T.PlaneGeometry(1.55,1.55);
+    var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=new T.CylinderGeometry(.24,.27,.12,12),hole=new T.CircleGeometry(.082,10),poolGeo=new T.PlaneGeometry(1.25,1.25);
     var holeMat=new T.MeshBasicMaterial({color:0x1f1928});
     for(i=0;i<R.LANTERNS;i++){
       var u=.06+i*.15,a=pathAt(u),b=pathAt(u+.02),dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1,side=i%2?1:-1,x,z,tries;
@@ -210,7 +210,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       for(i=0;i<24;i++){var ang=base+(i%2?1:-1)*Math.ceil(i/2)*.3,r=.62+(i>12?.25:0);x=lx+Math.sin(ang)*r;z=lz+Math.cos(ang)*r;if(freeSpot(x,z,taken,.18))break;}
       taken.push([x,z]);
       var root=new T.Group();root.name='snow-kitten-'+k.id;root.position.set(x,groundY(x,z),z);group.add(root);
-      var sh=new T.Mesh(new T.PlaneGeometry(.58,.58),new T.MeshBasicMaterial({map:H.glowTex,color:0x101836,transparent:true,opacity:.48,depthWrite:false}));
+      var sh=new T.Mesh(new T.PlaneGeometry(.46,.46),new T.MeshBasicMaterial({map:H.glowTex,color:0x101836,transparent:true,opacity:.42,depthWrite:false}));
       sh.rotation.x=-Math.PI/2;sh.position.y=.006;root.add(sh);
       var marker=new T.Sprite(new T.SpriteMaterial({map:tex[0],transparent:true,depthWrite:false,depthTest:false}));marker.position.set(0,1.12,0);marker.scale.set(.5,.5,1);marker.renderOrder=3;root.add(marker);
       var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,turnTo:null,owner:null,yaw:0,bob:Math.random()*6};

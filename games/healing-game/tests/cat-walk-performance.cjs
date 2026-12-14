@@ -54,8 +54,8 @@ async function oneLoad(browser, server, variant, sample) {
       return { readyMs: Math.max(...Object.values(__walkReady)) - start, cats: __kittens.list.length,
         renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
         models: __kittens.list.filter(k => k.catModel).map(k => ({ kind: k.kind.id, animated: !!k.catMixer })),
-        resources: performance.getEntriesByType('resource').filter(r => /-cat\.glb$/.test(r.name)).map(r => ({
-          kind: r.name.match(/\/([^/]+)-cat\.glb$/)[1], encodedBytes: r.encodedBodySize, transferredBytes: r.transferSize,
+        resources: performance.getEntriesByType('resource').filter(r => /-cat\.glb(?:\?|$)/.test(r.name)).map(r => ({
+          kind: r.name.match(/\/([^/]+)-cat\.glb(?:\?|$)/)[1], encodedBytes: r.encodedBodySize, transferredBytes: r.transferSize,
           startedMs: r.startTime - start, responseEndMs: r.responseEnd - start, downloadedMs: r.duration
         })) };
     });

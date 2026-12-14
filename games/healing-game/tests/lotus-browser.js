@@ -2,7 +2,7 @@ async root=>{
  const browser=root.context().browser();for(const c of browser.contexts())if(c!==root.context())await c.close();await root.goto('about:blank');
  const assert=(v,m)=>{if(!v)throw Error(m)},c=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}),p=await c.newPage(),errors=[],checks=[];p.on('pageerror',e=>errors.push(e.message));
  await p.route('**/*',async r=>{
-  if(new URL(r.request().url()).hostname!=='127.0.0.1')throw Error('External asset');if(r.request().resourceType()!=='document')return r.continue();
+  if(new URL(r.request().url()).hostname!=='127.0.0.1')throw Error('External asset');if(r.request().resourceType()!=='document'&&!/\/chunks\/l5-chapter\.js(?:\?|$)/.test(r.request().url()))return r.continue();
   const response=await r.fetch();let body=await response.text();
   body=body.replace('render();pose(0,0);','window.__lotusInspect={group,flowers,ripples,H,stations,beacons,mote,boat,lanterns,pose,progress,finale:()=>finale,elapsed:()=>elapsed};render();pose(0,0);');
   body=body.replace('  renderer.setPixelRatio(DPR);','  window.__renderer=renderer;window.__drawCount=0;var drawBase=renderer.render;renderer.render=function(){__drawCount++;return drawBase.apply(this,arguments)};\n  renderer.setPixelRatio(DPR);');await r.fulfill({response,body});
@@ -12,7 +12,7 @@ async root=>{
  await p.addInitScript(()=>{if(sessionStorage.getItem('lotus91'))return;sessionStorage.setItem('lotus91','1');localStorage.setItem('hg_level2_unlocked','1');localStorage.setItem('healingGarden.kittens.v1',JSON.stringify({total:20,ended:true,level:4}));localStorage.setItem('healingGarden.journey.v1',JSON.stringify({completed:[1,2,3],lamps:[true,true,true],chimes:{round:2,step:3}}));localStorage.setItem('xiantu_save','KEEP');});
  await p.goto(url);await p.locator('#start').click();await p.locator('#chimeKey5').click();await p.locator('#chimeSkip').click();
  await p.evaluate(()=>{const W=GardenClip.world;window.__sharedIsland={island:W.island,landmarks:W.island.children.slice(0,15).map(o=>({o,geometry:o.geometry,material:o.material,position:o.position.clone(),scale:o.scale.clone(),visible:o.visible})),moving:W.scene.children.filter(o=>o.userData&&typeof o.userData.r==='number')};});
- await p.locator('#lotusFromChime').click();assert((await state()).level===5,'fourth ending enters fifth');
+ await p.locator('#lotusFromChime').click();assert((await state()).level===5,'fourth ending enters fifth');await p.waitForFunction(()=>!!window.__lotusInspect);
  assert(await p.evaluate(()=>{const S=__sharedIsland,P=__lotusInspect;return P.group.parent===S.island&&S.island.visible&&S.landmarks.every(a=>a.o.parent===S.island&&a.o.geometry===a.geometry&&a.o.material===a.material&&a.o.position.equals(a.position)&&a.o.scale.equals(a.scale)&&a.o.visible===a.visible)&&S.moving.every(o=>o.visible)&&!P.group.children.some(o=>o.geometry&&o.geometry.type==='CircleGeometry');}),'chapter5 reuses original chapter4 island, pond, landmarks and moving scenery without a separate disc');
  const before=await state();await p.waitForTimeout(400);await p.screenshot({path:'output/playwright/healing-v9.2-validation/lotus92-dew-phone.png',scale:'css'});
  const old=JSON.stringify((await state()).progress.lotus);await p.locator('#lotusColor1').click();assert(JSON.stringify((await state()).progress.lotus)===old,'wrong color never resets or advances');
