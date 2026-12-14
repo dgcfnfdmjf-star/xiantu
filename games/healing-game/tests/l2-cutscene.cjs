@@ -283,16 +283,17 @@ const release = fs.readFileSync(path.join(ROOT, 'site/healing-game-v9.5-baseline
 const kit = site.slice(site.indexOf('<script>/* kittens.js'));
 
 check('build wires the module and the flagged startEnding hook', () => {
-  assert(site.includes(source), 'module inlined in the working site');
+  const l2Chunk = fs.readFileSync(path.join(ROOT, 'site/healing-game/chunks/l2-cutscene.js'), 'utf8');
+  assert(l2Chunk.includes(source), 'module emitted in chunks/l2-cutscene.js');
   assert(!release.includes('__l2Cutscene'), 'V9.5 release HTML is free of the cutscene');
   assert(kit.includes("if (window.__l2Cutscene && window.__l2Cutscene.enabled()) window.GardenSaves.afterWrite(function () { window.__l2Cutscene.play({ source: 'level2', onContinue: showCard }); });")); // audit-saves (#94): the film waits for the pending save write
   assert(kit.includes('else setTimeout(showCard, 7000);'), 'opt-out path keeps the 7s card');
   const music = fs.readFileSync(path.join(ROOT, 'src/l2-cutscene-music.js'), 'utf8');
-  assert(site.includes(music) && !release.includes('__l2Score'), 'score inlined in the working site only');
-  assert(site.indexOf('window.__musicLush = {') < site.indexOf('window.__l2Score = {'), 'score loads after the music-lush voices');
+  assert(l2Chunk.includes(music) && !release.includes('__l2Score'), 'score emitted in working site chunk only');
+  assert(site.includes('window.__musicLush = {'), 'music-lush voices load in base page before lazy cutscene chunk');
   assert(kit.includes("$('kitStay').addEventListener('click', function () { closeEnding(false); });"));
   assert(kit.includes("$('kitAgain').addEventListener('click', function () { closeEnding(true); });"));
-  assert(site.indexOf('window.__l2Cutscene = api') < site.indexOf('<script>/* kittens.js'), 'module loads before kittens.js');
+  assert(site.includes("window['__l' + n + 'Cutscene'] = stub;"), 'cutscene stub loads before kittens.js');
 });
 
 check('gameplay numbers unchanged', () => {

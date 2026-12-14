@@ -27,7 +27,7 @@ const SAVES = {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const html = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(SITE, 'chunks/l3-cutscene.js'), 'utf8');
   assert.equal(html.split("if (query('cutscene') !== 'l3') return;").length, 2, 'exactly one l3 preview gate in the build');
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);

@@ -254,6 +254,8 @@ exec((ROOT / 'scripts/holo-card-v96.py').read_text())
 exec((ROOT / 'scripts/l7-chapter-v97.py').read_text())
 # V9.7 engineering stop-loss: 8-node telemetry, WebGL contextlost recovery, fur quality UI.
 exec((ROOT / 'scripts/telemetry-webgl-v97.py').read_text())
+# V9.7 engineering stop-loss: split non-first-screen chapters/cutscenes/L7 assets & attach ?v=hash.
+exec((ROOT / 'scripts/eng-stoploss-v97.py').read_text())
 baseline = ROOT / 'site/healing-game-v9.5-baseline/index.html'
 baseline.parent.mkdir(parents=True, exist_ok=True)
 baseline.write_text(release_html)

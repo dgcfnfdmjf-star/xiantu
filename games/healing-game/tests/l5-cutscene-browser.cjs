@@ -28,8 +28,10 @@ const SAVES = {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const html = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
-  for (const id of ['l1', 'l3', 'l4', 'l5']) assert.equal(html.split("if (query('cutscene') !== '" + id + "') return;").length, 2, 'exactly one ' + id + ' preview gate in the build');
+  for (const id of ['l1', 'l3', 'l4', 'l5']) {
+    const chunk = fs.readFileSync(path.join(SITE, 'chunks/' + id + '-cutscene.js'), 'utf8');
+    assert.equal(chunk.split("if (query('cutscene') !== '" + id + "') return;").length, 2, 'exactly one ' + id + ' preview gate in the build');
+  }
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const file = path.resolve(SITE, '.' + (name === '/' ? '/index.html' : name));

@@ -468,7 +468,15 @@
     return true;
   }
   // Hook helper for the level scripts: true if the reveal took over (cont then runs after 收下).
-  function reveal(n, cont) { return play({ level: n, source: 'level' + n, onContinue: cont }); }
+  function reveal(n, cont) {
+    if (root.GardenTelemetry && root.GardenTelemetry.track) {
+      var cs = root['__l' + n + 'Cutscene'];
+      var dur = cs && cs.duration ? cs.duration() : 0;
+      var wt = cs && cs.time ? Math.round(cs.time() * 10) / 10 : 0;
+      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: wt, durationSec: dur, skipped: dur > 0 && wt < dur - 1 });
+    }
+    return play({ level: n, source: 'level' + n, onContinue: cont });
+  }
   function close() {
     if (!open) return false;
     var cb = mode === 'reveal' ? onDone : null; onDone = null;

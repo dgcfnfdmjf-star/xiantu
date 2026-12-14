@@ -7,7 +7,7 @@ async root=>{
   const c=await b.newContext(),p=await c.newPage(),errors=[];let loads=0,release;
   const gate=new Promise(r=>release=r);
   p.on('pageerror',e=>errors.push(e.message));
-  await p.route('**/nightvoyage-bgm.mp3',async r=>{
+  await p.route('**/nightvoyage-bgm.mp3*',async r=>{
    loads++;if(mode==='http')return r.fulfill({status:404,body:'missing'});
    if(mode==='late')await gate;return r.continue();
   });

@@ -325,7 +325,7 @@ async function rulesAndFallback() {
   const server = await f.server({ spawnSequence: ['black', 'black', 'orange', 'calico', 'white', 'tabby'] });
   const caught = { orange: 100, calico: 100, black: 100, white: 100, tabby: 100, glow: 100 };
   const test = await f.fresh(browser, { randomSeed: 129771998, save: { level: 2, total: 18, ended: false, caught, companions: { black: 3 } } });
-  await test.context.route('**/black-cat.glb', route => route.abort('failed'));
+  await test.context.route('**/black-cat.glb*', route => route.abort('failed'));
   try {
     await f.start(test, server.url); await ready(test.page, 'black'); await test.page.waitForTimeout(1000);
     assert(await test.page.evaluate(() => __kittens.list.filter(k => k.kind.id === 'black').every(k => !k.catModel && k.inner.visible)), 'failed GLB keeps original interactive cat');
@@ -415,7 +415,7 @@ async function lateResponses(server) {
   const test = await f.fresh(browser, { save: { level: 1, total: 0, ended: false, caught: {}, companions: {} } });
   let release;
   const gate = new Promise(resolve => { release = resolve; }), held = [], finished = [];
-  await test.context.route('**/*-cat.glb', async route => {
+  await test.context.route('**/*-cat.glb*', async route => {
     held.push(route.request().url()); await gate;
     await route.continue(); finished.push(route.request().url());
   });

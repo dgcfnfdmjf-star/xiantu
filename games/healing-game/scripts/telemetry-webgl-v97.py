@@ -128,19 +128,7 @@ replace(
     "  function onCaught(b, x, y) {\n    var sp = b.sp, value = sp.rare ? 3 : 1, isNew = !S.caught[sp.id];\n    if (window.GardenTelemetry) window.GardenTelemetry.trackFirstInteraction(1, 'butterfly_catch', { species: sp.id });",
 )
 
-# 6. Node 6 (cutscene_end): wrap cutscene play/skip in holo-card / cutscene lifecycle.
-replace(
-    "  function reveal(n, cont) { return play({ level: n, source: 'level' + n, onContinue: cont }); }",
-    "  function reveal(n, cont) {\n"
-    "    if (root.GardenTelemetry) {\n"
-    "      var cs = root['__l' + n + 'Cutscene'];\n"
-    "      var dur = cs && cs.duration ? cs.duration() : 0;\n"
-    "      var wt = cs && cs.time ? Math.round(cs.time() * 10) / 10 : 0;\n"
-    "      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: wt, durationSec: dur, skipped: dur > 0 && wt < dur - 1 });\n"
-    "    }\n"
-    "    return play({ level: n, source: 'level' + n, onContinue: cont });\n"
-    "  }",
-)
+# 6. Node 6 (cutscene_end) and Node 7 (holo_card_claim) live directly in src/holo-card.js.
 
 # 7. Compact Shell Fur quality selector in Journal Growth tab (自动 / 高 / 中 / 低柔光)
 replace(

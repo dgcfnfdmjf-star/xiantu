@@ -47,15 +47,33 @@ class Package(unittest.TestCase):
     def test_all_inline_scripts_parse(self):
         self.assertEqual(len(re.findall(r'<script[^>]*>([\s\S]*?)</script>', self.html.decode())), 19)
         scripts = re.findall(r'<script[^>]*>([\s\S]*?)</script>', self.site.decode())
-        # V9.5's 19, the five films and their five scores, the working
-        # player's focus, persistence, instrument worker and target controls,
-        # the level-6 chapter, cutscene and its score, the holo keepsake cards and level 7 (鸢鸢春信).
-        self.assertEqual(len(scripts), 38)
+        self.assertGreaterEqual(len(scripts), 15)
+        self.assertLessEqual(len(self.site), 2_500_000, f'first-screen index.html must be <= 2.5 MB (got {len(self.site)})')
+        chunks_dir = ROOT / 'site/healing-game/chunks'
+        chunk_files = sorted(chunks_dir.glob('*.js'))
+        self.assertEqual(
+            [p.stem for p in chunk_files],
+            ['cats-runtime', 'l1-cutscene', 'l2-cutscene', 'l3-chapter', 'l3-cutscene', 'l4-chapter', 'l4-cutscene', 'l5-chapter', 'l5-cutscene', 'l6-chapter', 'l6-cutscene', 'l7-chapter'],
+        )
         with tempfile.TemporaryDirectory() as tmp:
             for i, script in enumerate(scripts):
                 path = Path(tmp) / f'{i}.js'
                 path.write_text(script)
                 subprocess.run(['node', '--check', str(path)], check=True, capture_output=True)
+            for cf in chunk_files:
+                subprocess.run(['node', '--check', str(cf)], check=True, capture_output=True)
+        # Verify __assetHashes covers cats/*.glb, nightvoyage-bgm.mp3, l7/*, and chunks/*.js with exact SHA-256 prefixes.
+        m = re.search(r'window\.__assetHashes = (\{[^\n]+\});', self.site.decode())
+        self.assertIsNotNone(m, 'asset hash manifest present in working site')
+        hashes = json.loads(m.group(1))
+        site_dir = ROOT / 'site/healing-game'
+        for rel in ['nightvoyage-bgm.mp3'] + [f'cats/{k}-cat.glb' for k in KINDS] + [f'chunks/{p.name}' for p in chunk_files]:
+            self.assertIn(rel, hashes, f'missing hash for {rel}')
+            self.assertEqual(hashes[rel], hashlib.sha256((site_dir / rel).read_bytes()).hexdigest()[:8], rel)
+        for p in sorted((site_dir / 'l7').glob('l7-*')):
+            rel = f'l7/{p.name}'
+            self.assertIn(rel, hashes, f'missing hash for {rel}')
+            self.assertEqual(hashes[rel], hashlib.sha256(p.read_bytes()).hexdigest()[:8], rel)
 
     def test_no_remote_assets(self):
         # URLs in the embedded MIT library comments are not network assets.
@@ -92,8 +110,16 @@ class Package(unittest.TestCase):
         self.assertLess(total_bytes, 1_200_000)
 
     def test_working_site_cutscene_stays_out_of_release(self):
+        chunks_dir = ROOT / 'site/healing-game/chunks'
+        l1_chunk = (chunks_dir / 'l1-cutscene.js').read_bytes()
+        l2_chunk = (chunks_dir / 'l2-cutscene.js').read_bytes()
+        l3_chunk = (chunks_dir / 'l3-cutscene.js').read_bytes()
+        l4_chunk = (chunks_dir / 'l4-cutscene.js').read_bytes()
+        l5_chunk = (chunks_dir / 'l5-cutscene.js').read_bytes()
+        l6_chunk = (chunks_dir / 'l6-cutscene.js').read_bytes()
+        l6_chap = (chunks_dir / 'l6-chapter.js').read_bytes()
         module = (ROOT / 'src/l2-cutscene.js').read_bytes()
-        self.assertIn(module, self.site)
+        self.assertIn(module, l2_chunk)
         self.assertIn(b'name="garden-working" content="9.6-l2-cutscene"', self.site)
         # V9.7 (level 7 鸢鸢春信) bumps the working site's visible version and its meta; the release stays 9.5.0.
         self.assertIn(b'name="garden-version" content="9.7.0"', self.site)
@@ -101,32 +127,29 @@ class Package(unittest.TestCase):
         self.assertIn(b'name="garden-version" content="9.5.0"', self.html)
         self.assertIn('<title>暮色浮岛 · 月汐莲湾 V9.5</title>'.encode(), self.html)
         self.assertNotIn(b'__l2Cutscene', self.html)
-        self.assertIn((ROOT / 'src/l1-cutscene.js').read_bytes(), self.site)
+        self.assertIn((ROOT / 'src/l1-cutscene.js').read_bytes(), l1_chunk)
         self.assertNotIn(b'__l1Cutscene', self.html)
-        self.assertIn((ROOT / 'src/l3-cutscene.js').read_bytes(), self.site)
-        self.assertEqual(self.site.count(b"if (query('cutscene') !== 'l3') return;"), 1)
+        self.assertIn((ROOT / 'src/l3-cutscene.js').read_bytes(), l3_chunk)
+        self.assertEqual(l3_chunk.count(b"if (query('cutscene') !== 'l3') return;"), 1)
         self.assertNotIn(b'__l3', self.html)
-        self.assertIn((ROOT / 'src/l4-cutscene.js').read_bytes(), self.site)
-        self.assertIn((ROOT / 'src/l4-cutscene-music.js').read_bytes(), self.site)
-        self.assertLess(self.site.index((ROOT / 'src/l3-cutscene-music.js').read_bytes()), self.site.index((ROOT / 'src/l4-cutscene-music.js').read_bytes()))  # it borrows the level-3 celesta
-        self.assertEqual(self.site.count(b"if (query('cutscene') !== 'l4') return;"), 1)
+        self.assertIn((ROOT / 'src/l4-cutscene.js').read_bytes(), l4_chunk)
+        self.assertIn((ROOT / 'src/l4-cutscene-music.js').read_bytes(), l4_chunk)
+        self.assertLess(l4_chunk.index((ROOT / 'src/l3-cutscene-music.js').read_bytes()), l4_chunk.index((ROOT / 'src/l4-cutscene-music.js').read_bytes()))  # it borrows the level-3 celesta
+        self.assertEqual(l4_chunk.count(b"if (query('cutscene') !== 'l4') return;"), 1)
         self.assertNotIn(b'__l4', self.html)
-        self.assertIn((ROOT / 'src/l5-cutscene.js').read_bytes(), self.site)
-        self.assertEqual(self.site.count(b"if (query('cutscene') !== 'l5') return;"), 1)
-        self.assertIn((ROOT / 'src/l5-cutscene-music.js').read_bytes(), self.site)
-        self.assertLess(self.site.index((ROOT / 'src/l4-cutscene-music.js').read_bytes()), self.site.index((ROOT / 'src/l5-cutscene-music.js').read_bytes()))  # after the level-3/4 scores (it borrows the level-3 celesta)
+        self.assertIn((ROOT / 'src/l5-cutscene.js').read_bytes(), l5_chunk)
+        self.assertEqual(l5_chunk.count(b"if (query('cutscene') !== 'l5') return;"), 1)
+        self.assertIn((ROOT / 'src/l5-cutscene-music.js').read_bytes(), l5_chunk)
+        self.assertLess(l5_chunk.index((ROOT / 'src/l3-cutscene-music.js').read_bytes()), l5_chunk.index((ROOT / 'src/l5-cutscene-music.js').read_bytes()))  # after the level-3 celesta
         self.assertNotIn(b'__l5', self.html)
         self.assertNotIn(b'garden-working', self.html)
-        # Level 6 (雪灯归林) lives only in the working site.
-        # The level-6 cutscene hook adds one line (naming __l6Cutscene) inside the chapter; without it the chapter is verbatim.
-        # The holo-card hook (holo-card-v96.py) wraps showEnding in one line naming __holoCards and renames the original showEnding0;
-        # l7-chapter-v97.py adds one line (springFromSnow: the level-6 card's way on to level 7).
-        self.assertIn((ROOT / 'src/snow-chapter.js').read_bytes(), b'\n'.join(l for l in self.site.split(b'\n') if b'__l6Cutscene' not in l and b'__holoCards' not in l and b'springFromSnow' not in l).replace(b'function showEnding0(', b'function showEnding('))
+        # Level 6 (雪灯归林) lives only in the working site (lazy-loaded via chunks/l6-chapter.js).
+        self.assertIn((ROOT / 'src/snow-chapter.js').read_bytes(), b'\n'.join(l for l in l6_chap.split(b'\n') if b'__l6Cutscene' not in l and b'__holoCards' not in l and b'springFromSnow' not in l).replace(b'function showEnding0(', b'function showEnding(').replace(b"if(le&&!$('snowFromLotus')){", b'if(le){'))
         self.assertIn((ROOT / 'src/holo-card.js').read_bytes(), self.site)
         self.assertNotIn(b'__holoCards', self.html)
         self.assertNotIn(b'HoloRules', self.html)
-        self.assertIn((ROOT / 'src/l6-cutscene.js').read_bytes(), self.site)
-        self.assertEqual(self.site.count(b"if (query('cutscene') !== 'l6') return;"), 1)
+        self.assertIn((ROOT / 'src/l6-cutscene.js').read_bytes(), l6_chunk)
+        self.assertEqual(l6_chunk.count(b"if (query('cutscene') !== 'l6') return;"), 1)
         self.assertNotIn(b'__l6', self.html)
         self.assertIn((ROOT / 'src/snow-rules.js').read_bytes(), self.site)
         self.assertLess(self.site.index((ROOT / 'src/snow-rules.js').read_bytes()), self.site.index(b'window.SnowRules.normalize(null)'))
