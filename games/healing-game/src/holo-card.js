@@ -439,7 +439,16 @@
   function take() {
     if (!open) return;
     if (mode !== 'reveal') { close(); return; }
-    if (cur) grant(cur.n);
+    var firstClaim = cur ? grant(cur.n) : false;
+    if (cur && root.GardenTelemetry && root.GardenTelemetry.track) {
+      root.GardenTelemetry.track('holo_card_claim', {
+        level: cur.n,
+        firstClaim: firstClaim,
+        ownedCount: state().owned.length,
+        totalCards: R.count,
+        faceSource: faceSrc[cur.n] || 'live'
+      });
+    }
     var cb = onDone; onDone = null;
     hide();
     if (!doneOnce && typeof cb === 'function') { doneOnce = true; cb(); }

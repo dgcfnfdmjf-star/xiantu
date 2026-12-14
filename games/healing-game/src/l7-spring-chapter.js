@@ -377,6 +377,7 @@
   function pick(it, b) {
     if (!G || G.stage !== 'gather' || b._got) return; b._got = true;
     G.items[it.id] = true; b.classList.add('got');
+    if (global.GardenTelemetry && global.GardenTelemetry.trackFirstInteraction) global.GardenTelemetry.trackFirstInteraction(7, 'l7_part_' + it.id);
     G.H.sfx('pickup'); sparkle(it.x * G.w, it.y * G.h);
     var n = Object.keys(G.items).length; hudCount(n + '/3'); persist();
     G.kit1.classList.remove('bob');

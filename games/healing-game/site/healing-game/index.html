@@ -1518,6 +1518,462 @@
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
+<script>
+/* telemetry.js — 8-node lightweight local funnel & runtime health telemetry for 暮色浮岛 V9.7 (ES5).
+ * Zero external network calls by default; persists a compact funnel summary under
+ * healingGarden.telemetry.v1 (cleaned automatically by GardenReset). */
+(function (root) {
+  'use strict';
+
+  var STORAGE_KEY = 'healingGarden.telemetry.v1';
+  var MAX_EVENTS = 200;
+  var NODES = [
+    'boot_ready',
+    'session_start',
+    'chapter_enter',
+    'first_interaction',
+    'chapter_complete',
+    'cutscene_end',
+    'holo_card_claim',
+    'runtime_health'
+  ];
+  var NODE_SET = {};
+  for (var i = 0; i < NODES.length; i++) NODE_SET[NODES[i]] = true;
+
+  var doc = root.document || null;
+  var bootEpoch = (root.performance && root.performance.now) ? root.performance.now() : Date.now();
+  var sessionId = 's_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1e6).toString(36);
+  var events = [];
+  var sink = null;
+  var bootTracked = false;
+  var startTracked = false;
+  var chapterEnterAt = {};
+  var firstInteracted = {};
+  var currentLevel = 1;
+
+  function nowMs() {
+    return (root.performance && root.performance.now) ? Math.round(root.performance.now() - bootEpoch) : 0;
+  }
+
+  function defaultSummary() {
+    var counts = {};
+    for (var k = 0; k < NODES.length; k++) counts[NODES[k]] = 0;
+    return {
+      v: 1,
+      sessions: 0,
+      counts: counts,
+      chaptersEntered: [],
+      chaptersCompleted: [],
+      cardsClaimed: [],
+      healthCounts: {},
+      lastEventAt: 0
+    };
+  }
+
+  function sanitizeArray(arr, maxVal) {
+    if (!Array.isArray(arr)) return [];
+    var out = [];
+    for (var k = 0; k < arr.length; k++) {
+      var n = +arr[k];
+      if (isFinite(n) && n >= 1 && n <= maxVal && out.indexOf(n) < 0) out.push(n);
+    }
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
+  function loadSummary() {
+    var s = defaultSummary();
+    try {
+      var raw = root.localStorage ? root.localStorage.getItem(STORAGE_KEY) : null;
+      if (!raw) return s;
+      var d = JSON.parse(raw);
+      if (!d || typeof d !== 'object') return s;
+      s.sessions = (typeof d.sessions === 'number' && isFinite(d.sessions) && d.sessions >= 0) ? Math.floor(d.sessions) : 0;
+      if (d.counts && typeof d.counts === 'object') {
+        for (var k = 0; k < NODES.length; k++) {
+          var v = d.counts[NODES[k]];
+          s.counts[NODES[k]] = (typeof v === 'number' && isFinite(v) && v >= 0) ? Math.floor(v) : 0;
+        }
+      }
+      s.chaptersEntered = sanitizeArray(d.chaptersEntered, 7);
+      s.chaptersCompleted = sanitizeArray(d.chaptersCompleted, 7);
+      s.cardsClaimed = sanitizeArray(d.cardsClaimed, 7);
+      if (d.healthCounts && typeof d.healthCounts === 'object') {
+        for (var hk in d.healthCounts) {
+          if (Object.prototype.hasOwnProperty.call(d.healthCounts, hk) && typeof d.healthCounts[hk] === 'number' && isFinite(d.healthCounts[hk])) {
+            s.healthCounts[hk] = Math.max(0, Math.floor(d.healthCounts[hk]));
+          }
+        }
+      }
+      s.lastEventAt = (typeof d.lastEventAt === 'number' && isFinite(d.lastEventAt)) ? d.lastEventAt : 0;
+    } catch (e) { /* storage disabled or corrupt: start clean */ }
+    return s;
+  }
+
+  var summary = loadSummary();
+
+  function persist() {
+    if (root.GardenReset && root.GardenReset.pending && root.GardenReset.pending()) return;
+    try {
+      if (root.localStorage) root.localStorage.setItem(STORAGE_KEY, JSON.stringify(summary));
+    } catch (e) { /* private mode / quota: ignore */ }
+  }
+
+  function clonePayload(p) {
+    if (!p || typeof p !== 'object') return {};
+    var out = {};
+    for (var k in p) {
+      if (!Object.prototype.hasOwnProperty.call(p, k)) continue;
+      var v = p[k];
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || v === null) out[k] = v;
+    }
+    return out;
+  }
+
+  function addUnique(list, n) {
+    n = +n;
+    if (!isFinite(n) || n < 1 || n > 7) return;
+    if (list.indexOf(n) < 0) {
+      list.push(n);
+      list.sort(function (a, b) { return a - b; });
+    }
+  }
+
+  function track(node, payload) {
+    if (!NODE_SET[node]) return false;
+    var data = clonePayload(payload);
+    if (node === 'boot_ready') {
+      if (bootTracked) return false;
+      bootTracked = true;
+      if (data.bootMs === undefined) data.bootMs = nowMs();
+    } else if (node === 'session_start') {
+      if (startTracked) return false;
+      startTracked = true;
+      summary.sessions++;
+      if (data.timeToStartMs === undefined) data.timeToStartMs = nowMs();
+    } else if (node === 'chapter_enter') {
+      var lv = +data.level || currentLevel;
+      if (data.fromLevel === undefined) data.fromLevel = currentLevel;
+      currentLevel = lv;
+      chapterEnterAt[lv] = nowMs();
+      addUnique(summary.chaptersEntered, lv);
+    } else if (node === 'first_interaction') {
+      var ilv = +data.level || currentLevel;
+      if (firstInteracted[ilv]) return false;
+      firstInteracted[ilv] = true;
+      data.level = ilv;
+      if (data.sinceEnterSec === undefined && chapterEnterAt[ilv] !== undefined) {
+        data.sinceEnterSec = Math.round((nowMs() - chapterEnterAt[ilv]) / 100) / 10;
+      }
+    } else if (node === 'chapter_complete') {
+      var clv = +data.level || currentLevel;
+      data.level = clv;
+      if (data.durationSec === undefined && chapterEnterAt[clv] !== undefined) {
+        data.durationSec = Math.round((nowMs() - chapterEnterAt[clv]) / 100) / 10;
+      }
+      addUnique(summary.chaptersCompleted, clv);
+    } else if (node === 'holo_card_claim') {
+      addUnique(summary.cardsClaimed, +data.level || +data.cardLevel);
+    } else if (node === 'runtime_health') {
+      var hk = String(data.kind || 'unknown');
+      summary.healthCounts[hk] = (summary.healthCounts[hk] || 0) + 1;
+      if (data.level === undefined) data.level = currentLevel;
+    }
+
+    var evt = {
+      node: node,
+      ts: Date.now(),
+      tMs: nowMs(),
+      sid: sessionId,
+      data: data
+    };
+    events.push(evt);
+    if (events.length > MAX_EVENTS) events.shift();
+    summary.counts[node] = (summary.counts[node] || 0) + 1;
+    summary.lastEventAt = evt.ts;
+    persist();
+
+    if (typeof sink === 'function') {
+      try { sink(evt); } catch (e) { /* never break gameplay */ }
+    }
+    return true;
+  }
+
+  function flushBeacon() {
+    var endpoint = root.__GARDEN_TELEMETRY_ENDPOINT;
+    if (!endpoint || !events.length || !root.navigator || typeof root.navigator.sendBeacon !== 'function') return;
+    try {
+      var body = JSON.stringify({ sid: sessionId, summary: summary, recent: events.slice(-20) });
+      root.navigator.sendBeacon(endpoint, body);
+    } catch (e) { /* ignore beacon errors */ }
+  }
+
+  if (root.addEventListener) {
+    root.addEventListener('pagehide', function () { persist(); flushBeacon(); });
+  }
+  if (doc && doc.addEventListener) {
+    doc.addEventListener('visibilitychange', function () { if (doc.hidden) persist(); });
+  }
+
+  var api = {
+    STORAGE_KEY: STORAGE_KEY,
+    nodes: function () { return NODES.slice(); },
+    track: track,
+    trackFirstInteraction: function (level, action, extra) {
+      var d = clonePayload(extra);
+      d.level = level || currentLevel;
+      d.action = action || 'tap';
+      return track('first_interaction', d);
+    },
+    setSink: function (fn) { sink = typeof fn === 'function' ? fn : null; },
+    events: function () { return JSON.parse(JSON.stringify(events)); },
+    summary: function () { return JSON.parse(JSON.stringify(summary)); },
+    exportJSON: function () { return JSON.stringify({ sid: sessionId, summary: summary, events: events }); },
+    clear: function () {
+      events.length = 0;
+      summary = defaultSummary();
+      bootTracked = false; startTracked = false;
+      chapterEnterAt = {}; firstInteracted = {};
+      try { if (root.localStorage) root.localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+    }
+  };
+
+  root.GardenTelemetry = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* webgl-recovery.js — Graceful WebGL webglcontextlost / webglcontextrestored recovery for 暮色浮岛 V9.7 (ES5).
+ * Prevents permanent blank canvas on iOS Safari / WeChat / mobile GPU context loss:
+ *   1. Calls e.preventDefault() on webglcontextlost so the browser restores WebGL automatically.
+ *   2. Pauses the Three.js render loop, flushes pending saves, logs runtime_health telemetry,
+ *      and displays a gentle non-destructive recovery overlay (with manual reload fallback after 4s).
+ *   3. On webglcontextrestored, re-uploads all textures, shader uniform textures, geometry/instance
+ *      buffers, and SkinnedMesh bone textures, restores DPR & canvas size, restarts the render loop,
+ *      and logs recovery downtime. */
+(function (window, document) {
+  'use strict';
+
+  var T = window.THREE;
+  var state = {
+    attached: false,
+    lost: false,
+    lostCount: 0,
+    restoredCount: 0,
+    lastLostAt: 0,
+    lastRestoredAt: 0,
+    lastDowntimeMs: 0,
+    refreshedTextures: 0,
+    refreshedMaterials: 0,
+    refreshedSkeletons: 0
+  };
+  var banner = null, reloadBtn = null, fallbackTimer = null;
+
+  function ensureStyle() {
+    if (document.getElementById('webglRecoveryStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'webglRecoveryStyle';
+    st.textContent = [
+      '#webglLostBanner{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(18,22,42,.82);backdrop-filter:blur(6px);color:#f6f1ff;text-align:center}',
+      '#webglLostBanner[hidden]{display:none!important}',
+      '#webglLostBanner .wgl-card{max-width:320px;padding:22px 20px;border-radius:18px;background:rgba(36,42,72,.92);border:1px solid rgba(226,214,255,.32);box-shadow:0 16px 48px rgba(4,8,24,.55)}',
+      '#webglLostBanner h3{margin:0 0 8px;font-size:16px;font-weight:600;color:#ffe6b8}',
+      '#webglLostBanner p{margin:0;font-size:13px;line-height:1.55;color:#dbe4ff}',
+      '#webglLostBanner button{margin-top:14px;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,226,170,.45);background:rgba(255,214,148,.2);color:#fff7e6;font-size:13px;cursor:pointer}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+
+  function ensureBanner() {
+    if (banner) return banner;
+    ensureStyle();
+    banner = document.createElement('div');
+    banner.id = 'webglLostBanner';
+    banner.hidden = true;
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    banner.innerHTML = '<div class="wgl-card"><h3>画面暂时休眠</h3><p>正在温柔恢复小岛画面，你的进度已安全保存……</p><button id="webglReloadBtn" type="button" hidden>重新加载画面</button></div>';
+    document.body.appendChild(banner);
+    reloadBtn = document.getElementById('webglReloadBtn');
+    if (reloadBtn) reloadBtn.onclick = function () { window.location.reload(); };
+    return banner;
+  }
+
+  function showBanner() {
+    var b = ensureBanner();
+    b.hidden = false;
+    if (reloadBtn) reloadBtn.hidden = true;
+    clearTimeout(fallbackTimer);
+    fallbackTimer = setTimeout(function () {
+      if (state.lost && reloadBtn) reloadBtn.hidden = false;
+    }, 4000);
+  }
+
+  function hideBanner() {
+    clearTimeout(fallbackTimer);
+    fallbackTimer = null;
+    if (banner) banner.hidden = true;
+    if (reloadBtn) reloadBtn.hidden = true;
+  }
+
+  var TEX_SLOTS = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap', 'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap'];
+
+  function refreshSceneResources(scene) {
+    var seenTex = new Set(), seenMat = new Set(), seenGeo = new Set(), seenSkel = new Set();
+    var texCount = 0, matCount = 0, skelCount = 0;
+
+    function markTex(tex) {
+      if (!tex || !tex.isTexture || seenTex.has(tex)) return;
+      seenTex.add(tex);
+      tex.needsUpdate = true;
+      texCount++;
+    }
+
+    function markMat(m) {
+      if (!m || seenMat.has(m)) return;
+      seenMat.add(m);
+      m.needsUpdate = true;
+      matCount++;
+      for (var i = 0; i < TEX_SLOTS.length; i++) {
+        if (m[TEX_SLOTS[i]]) markTex(m[TEX_SLOTS[i]]);
+      }
+      if (m.uniforms) {
+        for (var u in m.uniforms) {
+          if (!Object.prototype.hasOwnProperty.call(m.uniforms, u)) continue;
+          var val = m.uniforms[u] && m.uniforms[u].value;
+          if (val && val.isTexture) markTex(val);
+        }
+      }
+    }
+
+    if (scene && scene.traverse) {
+      scene.traverse(function (obj) {
+        if (obj.material) {
+          if (Array.isArray(obj.material)) {
+            for (var i = 0; i < obj.material.length; i++) markMat(obj.material[i]);
+          } else {
+            markMat(obj.material);
+          }
+        }
+        if (obj.geometry && !seenGeo.has(obj.geometry)) {
+          seenGeo.add(obj.geometry);
+          var attrs = obj.geometry.attributes;
+          if (attrs) {
+            for (var k in attrs) {
+              if (Object.prototype.hasOwnProperty.call(attrs, k) && attrs[k]) attrs[k].needsUpdate = true;
+            }
+          }
+          if (obj.geometry.index) obj.geometry.index.needsUpdate = true;
+        }
+        if (obj.isInstancedMesh) {
+          if (obj.instanceMatrix) obj.instanceMatrix.needsUpdate = true;
+          if (obj.instanceColor) obj.instanceColor.needsUpdate = true;
+        }
+        if (obj.isSkinnedMesh && obj.skeleton && !seenSkel.has(obj.skeleton)) {
+          seenSkel.add(obj.skeleton);
+          if (obj.skeleton.boneTexture) {
+            try { obj.skeleton.boneTexture.dispose(); } catch (e) { /* ignore */ }
+            obj.skeleton.boneTexture = null;
+          }
+          skelCount++;
+        }
+      });
+    }
+
+    if (window.GardenCatFur && window.GardenCatFur.onContextRestored) {
+      try { window.GardenCatFur.onContextRestored(); } catch (e) { /* ignore */ }
+    }
+    state.refreshedTextures = texCount;
+    state.refreshedMaterials = matCount;
+    state.refreshedSkeletons = skelCount;
+  }
+
+  function currentLevel() {
+    try { return window.__kittens ? window.__kittens.state().level : 1; } catch (e) { return 1; }
+  }
+
+  function attach(renderer, scene, camera, opts) {
+    if (!renderer || !renderer.domElement) return false;
+    opts = opts || {};
+    var canvas = renderer.domElement;
+    if (canvas.__webglRecoveryBound) return true;
+    canvas.__webglRecoveryBound = true;
+    state.attached = true;
+
+    canvas.addEventListener('webglcontextlost', function (e) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      state.lost = true;
+      state.lostCount++;
+      state.lastLostAt = Date.now();
+      window.__gardenContextLost = true;
+
+      if (typeof opts.pauseLoop === 'function') {
+        try { opts.pauseLoop(); } catch (err) { /* ignore */ }
+      }
+      if (typeof opts.flushSaves === 'function') {
+        try { opts.flushSaves(); } catch (err) { /* ignore */ }
+      }
+      showBanner();
+
+      if (window.GardenTelemetry && window.GardenTelemetry.track) {
+        window.GardenTelemetry.track('runtime_health', {
+          kind: 'webgl_context_lost',
+          level: currentLevel(),
+          lostCount: state.lostCount
+        });
+      }
+    }, false);
+
+    canvas.addEventListener('webglcontextrestored', function () {
+      state.lost = false;
+      state.restoredCount++;
+      state.lastRestoredAt = Date.now();
+      state.lastDowntimeMs = state.lastLostAt ? Math.max(0, state.lastRestoredAt - state.lastLostAt) : 0;
+      window.__gardenContextLost = false;
+
+      try {
+        var dpr = typeof opts.getDpr === 'function' ? opts.getDpr() : Math.min(window.devicePixelRatio || 1, 2);
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        if (camera) {
+          camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+          camera.updateProjectionMatrix();
+        }
+        refreshSceneResources(scene);
+        renderer.render(scene, camera);
+      } catch (err) { /* keep trying via loop */ }
+
+      hideBanner();
+      if (typeof opts.resumeLoop === 'function') {
+        try { opts.resumeLoop(); } catch (err) { /* ignore */ }
+      }
+      if (typeof opts.toast === 'function') {
+        try { opts.toast('画面已恢复 ✦', 2200); } catch (err) { /* ignore */ }
+      }
+
+      if (window.GardenTelemetry && window.GardenTelemetry.track) {
+        window.GardenTelemetry.track('runtime_health', {
+          kind: 'webgl_context_restored',
+          level: currentLevel(),
+          restoredCount: state.restoredCount,
+          downtimeMs: state.lastDowntimeMs,
+          refreshedTextures: state.refreshedTextures,
+          refreshedMaterials: state.refreshedMaterials
+        });
+      }
+    }, false);
+
+    return true;
+  }
+
+  window.GardenWebGLRecovery = {
+    attach: attach,
+    refreshSceneResources: refreshSceneResources,
+    isLost: function () { return state.lost; },
+    state: function () { return JSON.parse(JSON.stringify(state)); }
+  };
+})(window, document);
+
+</script>
 <script>/* gameplay.js — v3 gameplay layer for 暮色浮岛 (ES5, no modules).
  * index.html calls GardenPlay.init(hooks) once and forwards plant / tap / lantern / update events.
  * Adds flower species + collection book, creatures, weather, wishes, achievements, free mode,
@@ -3154,6 +3610,7 @@
   var nextSpawn = 0, releaseUntil = -1;
   function onCaught(b, x, y) {
     var sp = b.sp, value = sp.rare ? 3 : 1, isNew = !S.caught[sp.id];
+    if (window.GardenTelemetry) window.GardenTelemetry.trackFirstInteraction(1, 'butterfly_catch', { species: sp.id });
     S.caught[sp.id] = (S.caught[sp.id] || 0) + 1;
     S.total += value;
     burst(b); chime(sp.rare);
@@ -15558,7 +16015,16 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   function take() {
     if (!open) return;
     if (mode !== 'reveal') { close(); return; }
-    if (cur) grant(cur.n);
+    var firstClaim = cur ? grant(cur.n) : false;
+    if (cur && root.GardenTelemetry && root.GardenTelemetry.track) {
+      root.GardenTelemetry.track('holo_card_claim', {
+        level: cur.n,
+        firstClaim: firstClaim,
+        ownedCount: state().owned.length,
+        totalCards: R.count,
+        faceSource: faceSrc[cur.n] || 'live'
+      });
+    }
     var cb = onDone; onDone = null;
     hide();
     if (!doneOnce && typeof cb === 'function') { doneOnce = true; cb(); }
@@ -15578,7 +16044,15 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     return true;
   }
   // Hook helper for the level scripts: true if the reveal took over (cont then runs after 收下).
-  function reveal(n, cont) { return play({ level: n, source: 'level' + n, onContinue: cont }); }
+  function reveal(n, cont) {
+    if (root.GardenTelemetry) {
+      var cs = root['__l' + n + 'Cutscene'];
+      var dur = cs && cs.duration ? cs.duration() : 0;
+      var wt = cs && cs.time ? Math.round(cs.time() * 10) / 10 : 0;
+      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: wt, durationSec: dur, skipped: dur > 0 && wt < dur - 1 });
+    }
+    return play({ level: n, source: 'level' + n, onContinue: cont });
+  }
   function close() {
     if (!open) return false;
     var cb = mode === 'reveal' ? onDone : null; onDone = null;
@@ -17037,6 +17511,7 @@ window.HGL7AudioData={"meta": {"sr": 32000, "format": "mp3", "bgm": {"loopSec": 
   function pick(it, b) {
     if (!G || G.stage !== 'gather' || b._got) return; b._got = true;
     G.items[it.id] = true; b.classList.add('got');
+    if (global.GardenTelemetry && global.GardenTelemetry.trackFirstInteraction) global.GardenTelemetry.trackFirstInteraction(7, 'l7_part_' + it.id);
     G.H.sfx('pickup'); sparkle(it.x * G.w, it.y * G.h);
     var n = Object.keys(G.items).length; hudCount(n + '/3'); persist();
     G.kit1.classList.remove('bob');
@@ -19017,7 +19492,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
       el.hidden = !issue && !retryWarning;
     }
   }
-  function saveWarning(source) { failing[source || 'journey'] = true; showSaveWarning(); }
+  function saveWarning(source) { failing[source || 'journey'] = true; showSaveWarning(); if (window.GardenTelemetry) window.GardenTelemetry.track('runtime_health', { kind: 'save_warning', source: source || 'journey' }); }
   function saveOk(source) { delete failing[source || 'journey']; showSaveWarning(); }
   function save() {
     if (!API || !API.ready || window.GardenReset.pending()) return false;
@@ -19029,7 +19504,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
   }
   load();
   function done(n) { return S.completed.indexOf(n) !== -1; }
-  function complete(n) { if (done(n)) return false; S.completed.push(n); return true; }
+  function complete(n) { if (done(n)) return false; S.completed.push(n); if (window.GardenTelemetry) window.GardenTelemetry.track('chapter_complete', { level: n, firstClear: true, completedCount: S.completed.length }); return true; }
   function unlocked(n) {
     if (n === 1) return true;
     if (n === 2) return done(1) || window.__bf.state().ended || window.__kittens.state().unlocked;
@@ -19248,6 +19723,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     updateRewards(); lastMiss = -10; feedbackUntil = 0;
     window.GardenClip.syncFlowers(H.flowers, n);
     document.body.setAttribute('data-garden-level', n);
+    if (window.GardenTelemetry) window.GardenTelemetry.track('chapter_enter', { level: n });
     if (window.GardenTargets) window.GardenTargets.onLevel(n);
     if (L3) L3.onLevel(active, litCount() === 3);
     if (FX) FX.onLevel(active, n, H.isStarted());
@@ -19342,6 +19818,12 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
       var next = RANKS[r + 1], fraction = next ? (experience - RANKS[r].xp) / (next.xp - RANKS[r].xp) : 1;
       body = '<h2>Lv.' + (r + 1) + ' · ' + RANKS[r].name + '</h2><div class="jr-meter"><i style="width:' + Math.min(100, fraction * 100) + '%"></i></div><p>' + experience + ' 成长星光' + (next ? ' · 再收集 ' + (next.xp - experience) + ' 点成为「' + next.name + '」' : ' · 小岛已记住你的每一份温柔') + '</p><p class="jr-note">每发现一个新物种 +5；每关首次完成 +20。重复收集与重玩不会重复发放成长星光。</p>';
       ['贝壳风铃', '星砂小径', '云上星环'].forEach(function (name, i) { var owned = r >= i + 1; body += '<div class="jr-reward"><div>' + name + '<br><small class="jr-note">Lv.' + (i + 2) + ' · ' + (owned ? '已获得' : '尚未解锁') + (i === 2 ? ' · 第三关进行中显示' : '') + '</small></div><label><input type="checkbox" data-jr-decor="' + i + '"' + (S.decor[i] && owned ? ' checked' : '') + (owned ? '' : ' disabled') + '>摆放</label></div>'; });
+      if (window.GardenCatFur) {
+        var _fs = window.GardenCatFur.state(), _fcur = _fs.mode === 'auto' ? 'auto' : _fs.tier;
+        var _fopts = [['auto', '自动(' + _fs.tier + ')'], ['high', '高(' + _fs.highLayers + '层)'], ['mid', '中(2层)'], ['low', '低(柔光)']];
+        body += '<div class="jr-reward" style="flex-direction:column;align-items:stretch;gap:8px"><div>猫咪毛发画质<br><small class="jr-note">高 4-6 层 / 中 2 层 / 低 0 层柔光，自动按设备与帧率调节</small></div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          _fopts.map(function (o) { return '<button type="button" data-jr-fur="' + o[0] + '" style="flex:1;min-height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:' + (_fcur === o[0] ? 'rgba(255,214,148,.32)' : 'rgba(255,255,255,.08)') + ';color:#fff6e8;font-size:12px">' + o[1] + '</button>'; }).join('') + '</div></div>';
+      }
       body += '<p class="jr-note">老版本的花卉、蝴蝶与猫咪收藏会自动计入。所有奖励都来自游玩，无需付费或每日签到。</p>';
     }
     $('journeyContent').innerHTML = body;
@@ -19366,9 +19848,10 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     $('journeyClose').onclick = function () { setModal('journeyPanel', false); };
     panel.addEventListener('click', function (e) {
       if (e.target === panel) setModal('journeyPanel', false);
-      var key = e.target.getAttribute('data-jr-tab'), n = e.target.getAttribute('data-jr-go');
+      var key = e.target.getAttribute('data-jr-tab'), n = e.target.getAttribute('data-jr-go'), fur = e.target.getAttribute('data-jr-fur');
       if (key) { tab = key; render(); panel.querySelector('.jr-card').scrollTop = 0; }
       if (n) go(+n);
+      if (fur && window.GardenCatFur) { window.GardenCatFur.setTier(fur); render(); }
     });
     panel.addEventListener('change', function (e) {
       var n = e.target.getAttribute('data-jr-decor');
@@ -19464,11 +19947,13 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
   };
   GP._afterTicks.push(updateCommon);
   GP.onTap = function (ray, hit, mode) {
-    if (LC && level() === 5) { LC.tap(ray); return true; }
-    if (SC && level() === 6) { SC.tap(ray); return true; }
-    if (CH && level() === 4 && CH.tap(ray)) return true;
-    if (tap(ray, mode)) return true;
+    var _lv = level(), _gt = window.GardenTelemetry;
+    if (LC && _lv === 5) { LC.tap(ray); if (_gt) _gt.trackFirstInteraction(5, 'lotus_tap'); return true; }
+    if (SC && _lv === 6) { SC.tap(ray); if (_gt) _gt.trackFirstInteraction(6, 'snow_tap'); return true; }
+    if (CH && _lv === 4 && CH.tap(ray)) { if (_gt) _gt.trackFirstInteraction(4, 'chime_tap'); return true; }
+    if (tap(ray, mode)) { if (_gt) _gt.trackFirstInteraction(3, 'wisp_or_lamp'); return true; }
     var used = baseTap.apply(GP, arguments);
+    if (used && _gt) _gt.trackFirstInteraction(_lv, _lv === 2 ? 'kitten_tap' : 'garden_tap');
     if (!used && FX && canPlay() && mode === 'net') { FX.ripple(ray); miss(); }
     return used;
   };
@@ -23992,6 +24477,11 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
   $('start').addEventListener('click', function () {
     if (started) return;
     started = true;
+    if (window.GardenTelemetry) {
+      var _lv0 = window.__kittens ? window.__kittens.state().level : 1;
+      var _ret = !!(window.__journey && window.__journey.state().progress.completed.length);
+      window.GardenTelemetry.track('session_start', { level: _lv0, returning: _ret });
+    }
     $('start').classList.add('hidden');
     Sound.unlock();
     Sound.startMusic();
@@ -24267,9 +24757,17 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
   }
 
   var frameId = null;
+  function pauseFrameLoop() {
+    if (frameId !== null) cancelAnimationFrame(frameId);
+    frameId = null; pointers = {}; pCount = 0;
+  }
+  function resumeFrameLoop() {
+    if (document.hidden || window.__gardenContextLost) return;
+    if (frameId === null) { clock.getDelta(); frame(); }
+  }
   function frame() {
     frameId = null;
-    if (document.hidden) return;
+    if (document.hidden || window.__gardenContextLost) return;
     var dt = Math.min(clock.getDelta(), 0.05);
     update(dt);
     if (window.__bfSyncBatch) window.__bfSyncBatch();
@@ -24277,11 +24775,27 @@ body[data-garden-level="6"] #modes,body[data-garden-level="6"] #gpAch{display:no
     frameId = requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-      if (frameId !== null) cancelAnimationFrame(frameId);
-      frameId = null; pointers = {}; pCount = 0;
-    } else if (frameId === null) { clock.getDelta(); frame(); }
+    if (document.hidden) pauseFrameLoop();
+    else resumeFrameLoop();
   });
+  if (window.GardenWebGLRecovery) {
+    window.GardenWebGLRecovery.attach(renderer, scene, camera, {
+      pauseLoop: pauseFrameLoop,
+      resumeLoop: resumeFrameLoop,
+      getDpr: function () { return DPR; },
+      flushSaves: function () { try { window.dispatchEvent(new Event('pagehide')); } catch (e) {} },
+      toast: toast
+    });
+  }
+  if (window.GardenTelemetry) {
+    var _furInit = window.GardenCatFur ? (window.GardenCatFur.init(renderer), window.GardenCatFur.state()) : null;
+    window.GardenTelemetry.track('boot_ready', {
+      initialLevel: window.__kittens ? window.__kittens.state().level : 1,
+      furTier: _furInit ? _furInit.tier : 'deferred',
+      dpr: DPR,
+      isMobile: IS_MOBILE
+    });
+  }
   if (window.GardenPlay) window.GardenPlay.init({
     THREE: THREE, scene: scene, camera: camera, island: island, grassTop: grassTop, glowTex: glowTex, TOP_Y: TOP_Y,
     TREE: TREE, POND: POND, IS_MOBILE: IS_MOBILE, flowers: flowers, GOAL: GOAL, toast: toast, emitSpark: emitSpark,
