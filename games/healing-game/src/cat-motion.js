@@ -80,7 +80,17 @@
     // The gameplay footprint still switches at the original movement boundary.
     k.catWalkWeight = moving ? 1 : 0;
     k.catWalkActive = moving;
+    if (window.GardenCatFur && window.GardenCatFur.sampleFrame && dt > 0 && k === firstSampledCat(k)) {
+      window.GardenCatFur.sampleFrame(dt);
+    }
     return true;
+  }
+  var _sampleTick = -1;
+  function firstSampledCat(k) {
+    var m = k.catMotion;
+    if (!m || m.time === _sampleTick) return null;
+    _sampleTick = m.time;
+    return k;
   }
 
   function reset(k) {

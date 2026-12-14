@@ -31,8 +31,9 @@
         window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
           .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);')
           .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStand);');
+      if (window.GardenCatFur && window.GardenCatFur.patchBaseMaterial) window.GardenCatFur.patchBaseMaterial(shader, renderer);
     };
-    m.customProgramCacheKey = function () { return key + '|garden-cat-pose'; };
+    m.customProgramCacheKey = function () { return key + '|garden-cat-pose-fur'; };
     return m;
   }
 
@@ -94,6 +95,7 @@
       }
     });
     captureSeat(pose); blend(pose, 0);
+    if (window.GardenCatFur && window.GardenCatFur.attachToPose) pose.shellFur = window.GardenCatFur.attachToPose(owner, pose);
     return pose;
   }
 
@@ -122,6 +124,10 @@
   }
 
   function dispose(pose) {
+    if (pose.shellFur && window.GardenCatFur && window.GardenCatFur.detachRig) {
+      window.GardenCatFur.detachRig(pose.shellFur);
+      pose.shellFur = null;
+    }
     blink(pose, 0);
     pose.face.forEach(function (p) { pose.head.add(p); });
     pose.head.parent.remove(pose.seatHead);

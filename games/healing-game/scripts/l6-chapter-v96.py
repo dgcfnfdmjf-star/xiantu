@@ -52,7 +52,7 @@ replace(MAIN6, '<style>\n' + (ROOT / 'src/snow-chapter.css').read_text() + '\n</
 # Add the shared presentation to the existing model script in the working build.
 # The archived V9.5 package and the number/order of script tags stay reproducible.
 cat_motion = '\n'.join((ROOT / ('src/' + name + '.js')).read_text()
-                       for name in ('cat-surface', 'cat-pose', 'cat-motion'))
+                       for name in ('cat-surface', 'cat-pose', 'cat-shell-fur', 'cat-motion'))
 replace('/* cat-models.js —', cat_motion + '\n/* cat-models.js —')
 replace('  function poseWalk(k, dt) {', '  function poseWalk(k, dt, t) {')
 replace('      poseWalk(k, dt);', '      poseWalk(k, dt, t);')
