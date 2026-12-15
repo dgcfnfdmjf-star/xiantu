@@ -108,6 +108,53 @@ async function hidden(page, value) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, value);
 }
+// A tucked patch can meet the fur in a full stride yet open a hole while
+// standing up. Pair the two copies of each hind rim in the common Walk bind
+// and sample their actual skinned + seated blend in both directions.
+function checkHindRimsAndPaws(kind) {
+  const k = __kittens.list.find(k => k.kind.id === kind && k.catPose);
+  const part = prefix => k.catPose.parts.find(p => p.material.name.startsWith(prefix));
+  const fur = part('Watercolor fur'), cap = part('Anatomical closures'), detail = part('Sepia facial detail');
+  const keys = new Map(), pairs = [], padCounts = {};
+  for (const mesh of [fur, cap, detail]) {
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+    for (const i of new Set(mesh.geometry.index.array)) {
+      const joint = mesh.skeleton.bones[skinIndex.getX(i)].name;
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      if (mesh === detail) {
+        // The lowest vertices are the four digital pads and central pad.
+        if (/Paw/.test(joint) && skinWeight.getX(i) === 1 && y < .0015) {
+          padCounts[joint] = (padCounts[joint] || 0) + 1;
+        }
+      } else if (/^(Body|Haunch|RearPaw)/.test(joint)) {
+        const key = [joint, x, y, z].join(',');
+        if (mesh === fur) keys.set(key, i);
+        else if (keys.has(key)) pairs.push([keys.get(key), i]);
+      }
+    }
+  }
+  const seat = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  function point(mesh, i, p) {
+    const attrs = mesh.geometry.attributes;
+    __catTestSkinVertex(mesh, i, p.fromBufferAttribute(attrs.position, i));
+    seat.fromBufferAttribute(attrs.l2SeatPosition, i);
+    GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
+    return p.lerp(seat, 1 - k.catStand);
+  }
+  let gap = 0;
+  for (const [frame, stand] of [.25, .5, .75, 1, .75, .5, .25].entries()) {
+    GardenCatMotion.seek(k, frame * .1, stand, frame / 7, 1);
+    // Match the renderer: refresh inverse binds on newly visible closures.
+    __catTestScene.updateMatrixWorld(true);
+    k.catModel.updateMatrixWorld(true);
+    fur.skeleton.update();
+    cap.skeleton.update();
+    for (const [i, j] of pairs) gap = Math.max(gap, point(fur, i, a).distanceTo(point(cap, j, b)));
+  }
+  GardenCatMotion.reset(k);
+  return { kind, pairs: pairs.length, gap, padCounts };
+}
+
 async function checkScene(browser, server, mobile) {
   const test = await f.fresh(browser, { mobile, randomSeed: 638471 });
   const { page } = test, label = mobile ? 'phone' : 'desktop';
@@ -150,7 +197,15 @@ async function checkScene(browser, server, mobile) {
     const stillPaused = await page.evaluate(sampleModel, 'orange');
     assert.equal(stillPaused.actionTime, paused.actionTime, 'background freezes mixer time');
     assert.equal(maxDifference(paused, stillPaused), 0, 'background freezes actual skinned surface');
-    for (const kind of f.kinds) await stop(page, kind);
+    const surfaces = [];
+    for (const kind of f.kinds) {
+      const result = await page.evaluate(checkHindRimsAndPaws, kind);
+      assert.equal(result.pairs, 791, kind + ': every body, thigh and rear-foot patch edge matches the coat');
+      assert(result.gap < 1e-6, kind + ': joined hind surfaces ' + JSON.stringify(result));
+      assert.deepEqual(Object.values(result.padCounts), [5, 5, 5, 5], kind + ': four toes and a central pad on each paw');
+      surfaces.push(result);
+      await stop(page, kind);
+    }
     const rest = {};
     for (const kind of f.kinds) rest[kind] = await page.evaluate(sampleModel, kind);
     const clearance = await page.evaluate(() => {
@@ -262,7 +317,7 @@ async function checkScene(browser, server, mobile) {
     }
     assert(await page.evaluate(() => __kittens.list.every(k => !k.catWalkActive)), 'chapter exit stops all Walk actions');
     assert.deepEqual(test.errors, [], 'no browser errors'); assert.deepEqual(test.external, [], 'no external requests');
-    report.scenes.push({ label, viewport: mobile ? '390x844 DPR2' : '1200x900 DPR1', ownership, phases, clearance, movement: { before: [movingA.x, movingA.z], after: [movingB.x, movingB.z], speed: movingB.speed, actionTimeScale: movingB.timeScale } });
+    report.scenes.push({ label, viewport: mobile ? '390x844 DPR2' : '1200x900 DPR1', ownership, phases, clearance, surfaces, movement: { before: [movingA.x, movingA.z], after: [movingB.x, movingB.z], speed: movingB.speed, actionTimeScale: movingB.timeScale } });
     report.checks.push(label + ': actual roam articulation/+Z; independent skin clones; opposite paw steps; periodic Walk and repeatable idle; 96 ground samples per coat; special-state/background/exit stop; untouched saves before real moving-head two-tap input');
     console.log('PASS ' + label + ' animated cats');
   } finally { await test.context.close(); }

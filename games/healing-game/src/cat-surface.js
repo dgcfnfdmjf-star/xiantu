@@ -4,7 +4,185 @@
   'use strict';
   var T = window.THREE, surfaces = new WeakMap();
 
-  function geometryFor(seated, walk) {
+  // The GLB tucks the closure patches inside the torso in its seated bind.
+  // During a partial rise the old patch edges lagged behind the coat, exposing
+  // the inside of the hip, hock and paw. Stitch in the common Walk bind, then
+  // give both copies of each rim vertex identical endpoints and skinning.
+  function stitchClosures(g, fur, seat) {
+    var a = g.attributes, f = fur.attributes, byJoint = [];
+    var walk = a.position.clone(), rest = a.position.clone(), weights = a.skinWeight.clone();
+    var normal = a.normal.clone(), restNormal = normal.clone();
+    var p = new T.Vector3(), q = new T.Vector3(), n = new T.Vector3();
+    for (var i = 0; i < f.position.count; i++) {
+      var joint = f.skinIndex.getX(i);
+      if (!byJoint[joint]) byJoint[joint] = [];
+      byJoint[joint].push(i);
+    }
+    for (var v = 0; v < walk.count; v++) {
+      // Coincident body/leg vertices can be attached to different bones.
+      var group = byJoint[a.skinIndex.getX(v)];
+      if (!group) continue;
+      p.fromBufferAttribute(walk, v);
+      var best = Infinity, hit = 0;
+      for (var j = 0; j < group.length; j++) {
+        var d = q.fromBufferAttribute(f.position, group[j]).distanceToSquared(p);
+        if (d < best) { best = d; hit = group[j]; }
+        if (d === 0) break;
+      }
+      q.fromBufferAttribute(f.position, hit);
+      // 0.1 mm covers quantization of the bind and morph delta. Interior
+      // vertices only need the local change of bind, not a snap to the rim.
+      if (best < 1e-8) {
+        p.copy(q);
+        walk.setXYZ(v, p.x, p.y, p.z);
+        weights.copyAt(v, f.skinWeight, hit);
+        n.fromBufferAttribute(f.normal, hit).normalize();
+        normal.setXYZ(v, n.x, n.y, n.z);
+        n.fromBufferAttribute(seat.attributes.normal, hit).normalize();
+        restNormal.setXYZ(v, n.x, n.y, n.z);
+      }
+      p.sub(q);
+      p.add(q.fromBufferAttribute(seat.attributes.position, hit));
+      rest.setXYZ(v, p.x, p.y, p.z);
+    }
+    g.setAttribute('position', walk);
+    g.setAttribute('normal', normal);
+    g.setAttribute('skinWeight', weights);
+    g.setAttribute('l2SeatPosition', rest);
+    g.setAttribute('l2SeatNormal', restNormal);
+  }
+
+  // At rest, normals soften the joins in the fused sculpt. Once the thigh
+  // swings out, match the gradients on both sides of the cut to the ellipsoids
+  // in scripts/cat-walk/rounded_caps.py, converted to glTF (+Y up, +Z forward).
+  // Without this step the old tail socket reads as a dark disc.
+  function walkingNormals(g, bones, tabby) {
+    var a = g.attributes, p = new T.Vector3(), n = new T.Vector3();
+    var normals = new Float32Array(a.position.count * 3);
+    var flank = tabby && new Float32Array(a.position.count);
+    for (var i = 0; i < a.position.count; i++) {
+      var name = bones[a.skinIndex.getX(i)].name;
+      p.fromBufferAttribute(a.position, i);
+      n.fromBufferAttribute(a.normal, i).normalize();
+      var side = Math.sign(p.x);
+      if (flank && (name === 'Body' || /^Haunch/.test(name))) {
+        flank[i] = T.MathUtils.smoothstep(Math.abs(p.x), .035, .110) *
+          (1 - T.MathUtils.smoothstep(p.y, .235, .34)) * (1 - T.MathUtils.smoothstep(p.z, .012, .10));
+      }
+      if (/^Haunch/.test(name)) {
+        n.set((p.x - side*.137)/(.096*.096), (p.y-.157)/(.143*.143), (p.z+.027)/(.127*.127));
+      } else if (/^RearPaw/.test(name)) {
+        n.set((p.x - side*.162)/(.065*.065), (p.y-.045)/(.043*.043), (p.z-.054)/(.090*.090));
+      } else if (/^FrontPaw/.test(name) && p.z > .16) {
+        var toe = T.MathUtils.smoothstep(p.z, .16, .21);
+        p.set((p.x - side*.077)/(.057*.057), (p.y-.044)/(.044*.044), (p.z-.165)/(.077*.077)).normalize();
+        n.lerp(p, toe);
+      } else if (name === 'Body' && p.y < .34) {
+        p.set(p.x/(.184*.184), (p.y-.235)/(.221*.221), (p.z+.047)/(.145*.145)).normalize();
+        n.lerp(p, 1 - T.MathUtils.smoothstep(a.position.getY(i), .25, .34));
+      }
+      n.normalize().toArray(normals, i * 3);
+    }
+    g.setAttribute('normal', new T.BufferAttribute(normals, 3));
+    if (flank) g.setAttribute('catFlank', new T.BufferAttribute(flank, 1));
+  }
+
+  // Recess the old flat soles just enough to clear the pads. Preserve the
+  // exported ground plane and keep the correction below the ankle sockets.
+  function recessSoles(g, bones) {
+    var a = g.attributes, walk = a.position.clone(), seat = a.l2SeatPosition.clone();
+    for (var i = 0; i < walk.count; i++) {
+      if (walk.getY(i) < .005 && /Paw/.test(bones[a.skinIndex.getX(i)].name)) {
+        walk.setY(i, .005);
+        seat.setY(i, Math.max(.005, seat.getY(i)));
+      }
+    }
+    g.setAttribute('position', walk);
+    g.setAttribute('l2SeatPosition', seat);
+  }
+
+  // Batch the paws with the existing untextured, skinned detail primitive.
+  // A paw follows its Walk bone and uses the same seated gesture as the fur.
+  // This keeps the draw count fixed and avoids duplicating toes in fur shells.
+  function shapePaws(g, part, coat) {
+    var a = g.attributes, bones = part.skeleton.bones, detail = part.material.color;
+    var positions = [], normals = [], colors = [], joints = [], weights = [], indices = [];
+    var n = new T.Vector3(), p = new T.Vector3(), vec = new T.Vector4();
+    for (var i = 0; i < a.position.count; i++) {
+      p.fromBufferAttribute(a.position, i).toArray(positions, 3*i);
+      n.fromBufferAttribute(a.normal, i).normalize().toArray(normals, 3*i);
+      detail.toArray(colors, 3*i);
+      vec.fromBufferAttribute(a.skinIndex, i).toArray(joints, 4*i);
+      vec.fromBufferAttribute(a.skinWeight, i).toArray(weights, 4*i);
+    }
+    // Drop the old two hairline marks on each forefoot.
+    for (i = 0; i < g.index.count; i += 3) {
+      var v = g.index.getX(i);
+      if (!/^FrontPaw/.test(bones[a.skinIndex.getX(v)].name)) indices.push(v, g.index.getX(i+1), g.index.getX(i+2));
+    }
+    var toe = new T.SphereGeometry(1, 10, 5);
+    var pad = new T.Color(coat.r < .1 ? 0x9f727b : 0xd47d79).convertSRGBToLinear();
+
+    bones.forEach(function (bone, joint) {
+      var match = /^(Front|Rear)Paw\.?[LR]$/.exec(bone.name);
+      if (!match) return;
+      var front = match[1] === 'Front';
+      // Use the inverse bind rather than the current pose of this instance.
+      p.setFromMatrixPosition(part.skeleton.boneInverses[joint].clone().invert());
+      var x = p.x, z = p.z;
+      var width = front ? 1 : 1.10;
+      var tint = coat.clone().lerp(new T.Color(1, .87, .76), (front ? .27 : .10) * coat.r);
+      function vertex(dx, y, dz, color, shade) {
+        positions.push(x + width*dx, y, z + width*dz);
+        normals.push(n.x, n.y, n.z);
+        colors.push(color.r*shade, color.g*shade, color.b*shade);
+        joints.push(joint, 0, 0, 0);
+        weights.push(1, 0, 0, 0);
+      }
+      function bean(dx, dz, rx, rz, palm) {
+        var start = positions.length / 3, count = palm ? 24 : 8;
+        n.set(0, -1, 0);
+        vertex(dx, .001, dz, pad, 1.12);
+        for (var k = 0; k < count; k++) {
+          var angle = k * Math.PI * 2 / count, u = Math.cos(angle), v = Math.sin(angle);
+          // Three lobes along the heel, two softer bumps toward the toes.
+          var radius = palm ? 1 - .10*Math.sin(3*angle) - .08*Math.sin(5*angle) : 1;
+          n.set(u, -1, v).normalize();
+          vertex(dx + rx*u*radius, .0022, dz + rz*v*radius, pad, .93);
+          vertex(dx + rx*u*radius*1.08, palm ? .019 : .011, dz + rz*v*radius*1.08, pad, .69);
+          var b = start + 1 + 2*k, c = start + 1 + 2*((k+1)%count);
+          indices.push(start, b, c, b, b+1, c, c, b+1, c+1);
+        }
+      }
+      // The middle pair lead, with shorter, splayed outer digits.
+      for (var digit = -1.5; digit <= 1.5; digit++) {
+        var outer = Math.abs(digit) > 1, dx = digit*.028, dz = outer ? .040 : .054;
+        var start = positions.length / 3;
+        for (var j = 0; j < toe.attributes.position.count; j++) {
+          p.fromBufferAttribute(toe.attributes.position, j);
+          n.set(p.x/.024, p.y/.028, p.z/.038).normalize();
+          var shade = 1 + .20*p.z - .20*Math.abs(p.x);
+          vertex(dx + .024*p.x + digit*.0015*p.z, Math.max(.005, .030 + .028*p.y), dz + .038*p.z, tint, shade);
+        }
+        for (j = 0; j < toe.index.count; j++) indices.push(start + toe.index.getX(j));
+        bean(dx, dz + .003, .011, .016, false);
+      }
+      bean(0, -.004, .032, .030, true);
+    });
+    toe.dispose();
+    var pos = new T.Float32BufferAttribute(positions, 3), norm = new T.Float32BufferAttribute(normals, 3);
+    g.setIndex(indices);
+    g.setAttribute('position', pos);
+    g.setAttribute('normal', norm);
+    g.setAttribute('l2SeatPosition', pos);
+    g.setAttribute('l2SeatNormal', norm);
+    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(joints, 4));
+    g.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4));
+    g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  }
+
+  function geometryFor(index, parts, originals, shin) {
+    var part = parts[index], seated = originals[index].geometry, walk = part.geometry;
     var g = surfaces.get(walk);
     if (g) return g;
     g = new T.BufferGeometry();
@@ -14,12 +192,28 @@
     g.morphTargetsRelative = walk.morphTargetsRelative;
     g.setAttribute('l2SeatPosition', seated.attributes.position);
     g.setAttribute('l2SeatNormal', seated.attributes.normal);
-    g.setAttribute('catAnatomy', window.GardenCatPose.weights(seated.attributes.position));
+    if (/^Anatomical closures/.test(part.material.name)) {
+      var fur = parts.findIndex(function (p) { return /^Watercolor fur/.test(p.material.name); });
+      if (fur >= 0) stitchClosures(g, parts[fur].geometry, originals[fur].geometry);
+    }
+    if (/^(Watercolor fur|Anatomical closures)/.test(part.material.name)) walkingNormals(g, part.skeleton.bones, shin && /^Tabby/.test(shin.name));
+    if (/^Watercolor fur/.test(part.material.name)) recessSoles(g, part.skeleton.bones);
+    if (part.material.name === 'Sepia facial detail' && shin) shapePaws(g, part, shin.material.color);
+    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition);
+    if (part.material.name === 'Sepia facial detail' && g.attributes.color) {
+      // The curled tail grazes the seated right foot. Keep all pads and
+      // digits rigidly together even when the tip swishes past them.
+      for (var i = 0; i < anatomy.count; i++) {
+        var name = part.skeleton.bones[g.attributes.skinIndex.getX(i)].name;
+        if (/Paw/.test(name)) anatomy.setXYZW(i, 0, 0, /^Front/.test(name) ? Math.sign(g.attributes.position.getX(i)) : 0, 0);
+      }
+    }
+    g.setAttribute('catAnatomy', anatomy);
     surfaces.set(walk, g);
     return g;
   }
 
-  function materialFor(src, pose) {
+  function materialFor(src, pose, flankColor) {
     var m = src.clone(), previous = src.onBeforeCompile, key = src.customProgramCacheKey();
     m.onBeforeCompile = function (shader, renderer) {
       previous.call(m, shader, renderer);
@@ -31,9 +225,18 @@
         window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
           .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);')
           .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStand);');
+      // Soften the mismatch between the 256 px patch atlas and 1024 px
+      // outer fur only around the tabby's exposed hip. Keep the seated coat.
+      if (flankColor) {
+        shader.uniforms.catCoat = { value: flankColor };
+        shader.vertexShader = 'attribute float catFlank; varying float vCatFlank;\n' + shader.vertexShader
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCatFlank = catFlank * smoothstep(0., .7, catStand);');
+        shader.fragmentShader = 'uniform vec3 catCoat; varying float vCatFlank;\n' + shader.fragmentShader
+          .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, catCoat, .94 * vCatFlank);');
+      }
       if (window.GardenCatFur && window.GardenCatFur.patchBaseMaterial) window.GardenCatFur.patchBaseMaterial(shader, renderer);
     };
-    m.customProgramCacheKey = function () { return key + '|garden-cat-pose-fur'; };
+    m.customProgramCacheKey = function () { return key + '|garden-cat-pose-fur' + (flankColor ? '|tabby' : ''); };
     return m;
   }
 
@@ -62,8 +265,14 @@
     var prepared;
     try {
       shapes.setWalk(model, true);
+      var shin = parts.find(function (p) { return /^Hidden hind shins/.test(p.material.name); });
       prepared = parts.map(function (p, i) {
-        var geometry = geometryFor(seated[i].geometry, p.geometry), material = materialFor(p.material, pose);
+        var geometry = geometryFor(i, parts, seated, shin);
+        var material = materialFor(p.material, pose, geometry.attributes.catFlank && shin.material.color);
+        if (p.material.name === 'Sepia facial detail' && geometry.attributes.color) {
+          material.vertexColors = true;
+          material.color.setHex(0xffffff);
+        }
         pose.materials.push(material);
         return geometry;
       });
