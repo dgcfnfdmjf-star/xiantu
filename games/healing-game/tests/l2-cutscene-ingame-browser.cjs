@@ -255,6 +255,9 @@ async function checkStroll(page, reduced) {
     await page.locator('#l2csSkip').tap();
     await page.waitForTimeout(750);
     await page.locator('#l2csGo').tap();
+    assert.equal(await cardHidden(), true, 'the second trial also reveals its holo before the reset option');
+    await takeHolo(page);
+    assert.equal(await cardHidden(), false, 'the real ending card now offers reset');
     await page.locator('#kitAgain').click();
     const again = await cs(() => __kittens.state());
     assert(again.total === 0 && again.ended === false, 'kitAgain resets the run');

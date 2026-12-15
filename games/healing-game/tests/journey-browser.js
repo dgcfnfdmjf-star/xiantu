@@ -12,16 +12,16 @@ async root => {
   if(!body.includes(anchor))throw Error('Catch inspection anchor missing');
   body=body.replace(anchor,'    (window.__caughtWispSlots||(window.__caughtWispSlots=[])).push(w.slot);\n'+anchor);await r.fulfill({response,body});
  });
- const url='http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/';
+ const url='http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/?l3cutscene=0';
  const assert=(v,m)=>{if(!v)throw Error(m)};
  async function start(){await page.locator('#start').click();await page.waitForTimeout(1500);}
  async function state(){return page.evaluate(()=>__journey.state());}
  async function journal(tab='journey'){await page.locator('#kitLevelBtn').click();if(tab!=='journey')await page.locator('[data-jr-tab="'+tab+'"]').click();}
  await page.goto(url);await start();
- assert(await page.title()==='暮色浮岛 · 雪灯归林 V9.6','version');
+ assert(await page.title()==='暮色浮岛 · 鸢鸢春信 V9.7','version');
  await page.evaluate(()=>localStorage.setItem('xiantu_save','untouched'));
  await journal();assert(await page.locator('[data-jr-go="2"]').isDisabled(),'new save chapter2 locked');assert(await page.locator('[data-jr-go="3"]').isDisabled(),'new save chapter3 locked');
- await page.locator('[data-jr-tab="collection"]').click();assert(await page.locator('.jr-item').count()===51,'51 species in journal (incl. 4 level-6 kittens)');await page.locator('#journeyClose').click();
+ await page.locator('[data-jr-tab="collection"]').click();assert(await page.locator('.jr-item').count()===57,'57 journal items including all six spring keepsakes');await page.locator('#journeyClose').click();
  await page.evaluate(()=>{__garden.plantRandom();window.dispatchEvent(new PageTransitionEvent('pagehide'));});
  await page.reload();await start();assert(await page.evaluate(()=>__garden.count())===1,'immediate close flushes flower');
  // Migrate a real-shaped V5 save; no V6 progress exists in this fixture.
@@ -80,6 +80,8 @@ async root => {
   await page.touchscreen.tap(target.x,target.y);
  }
  await page.locator('#starFinaleSkip').click();
+ assert(await page.locator('#starEnding').isHidden(),'reveal precedes chapter ending');
+ await page.locator('#holoTake').click();
  assert(await page.locator('#starEnding').isVisible(),'chapter ending visible');
  await page.screenshot({path:'output/playwright/v8-ending.png',scale:'css'});
  await page.locator('#starJournal').click();const completed=await state();assert(completed.progress.completed.includes(3),'chapter completion stored');
@@ -93,6 +95,6 @@ async root => {
  await page.setViewportSize({width:390,height:844});
  await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('Storage full','QuotaExceededError');};});await pick();assert(await page.locator('#starSaveWarning').isVisible(),'save failure is visible');
  assert(errors.length===0,'page errors: '+errors.join(';'));assert(external.length===0,'external requests');
- const result={version:'9.5.0',migrated,completed,restored,childCount,repeatTap,errors,external,checks:'locks, migration, real touch collection, duplicate guard, modal input, charge cap, partial reload, 3 lamps, ending, growth idempotence, decor persistence, switching, landscape, isolated saves, quota warning'};
+ const result={version:'9.7.0',migrated,completed,restored,childCount,repeatTap,errors,external,checks:'locks, migration, real touch collection, duplicate guard, modal input, charge cap, partial reload, 3 lamps, ending, growth idempotence, decor persistence, switching, landscape, isolated saves, quota warning'};
  await root.evaluate(r=>window.__journeyResult=r,result);await context.close();return result;
 }

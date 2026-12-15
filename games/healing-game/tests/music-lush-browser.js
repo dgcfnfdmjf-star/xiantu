@@ -9,11 +9,12 @@ async root => {
   await p.addInitScript(([SR,seconds])=>{
    window.requestAnimationFrame=()=>0;let seed=12345;Math.random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
    const off=new OfflineAudioContext(2,SR*seconds,SR);window.__off=off;window.AudioContext=window.webkitAudioContext=function(){return off};
-   const si=window.setInterval;window.setInterval=function(f,d){if(d===25&&f.name==='schedule'&&!window.__tick){window.__tick=f;return 1}return si.apply(this,arguments)};
+   const si=window.setInterval;window.setInterval=function(f,d){if(f.name==='schedule'&&!window.__tick){window.__tick=f;return 1}return si.apply(this,arguments)};
   },[SR,seconds]);
   await p.goto(url);
   const m=await p.evaluate(async([first,seconds,then,name])=>{
    __music2.play(first);const off=__off,step=.05;let peakLive=0,steps=0,tickMs=0,maxTick=0;
+   if(typeof window.__tick!=='function')throw Error('GardenAudio scheduler was not registered');
    for(let t=step;t<seconds;t+=step){off.suspend(t).then(()=>{const a=performance.now();__tick();const d=performance.now()-a;tickMs+=d;if(d>maxTick)maxTick=d;steps++;
      if(window.__musicLush)peakLive=Math.max(peakLive,__musicLush.live());
      if(then&&Math.abs(off.currentTime-then[0])<step/2&&!window.__sw){window.__sw=1;__music2.play(then[1])}

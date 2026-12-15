@@ -1,7 +1,7 @@
 'use strict';
 
 // Level-1 clear cutscene on the built page (390x844 phone). Synthetic saves only.
-//  A. real clear path: 30th point -> startEnding -> cutscene -> skip -> tap to continue -> the existing #bfEnding card
+//  A. real clear path: 30th point -> startEnding -> cutscene -> skip -> continue -> take holo -> the existing #bfEnding card
 //     (exactly once) -> 第二关 button reaches level 2; zoom still works; saves match the ?l1cutscene=0 run.
 //  B. ?l1cutscene=0 keeps the old 5.2 s card.   C. ?cutscene=l1 preview (muted starts at once), no save writes.
 // Run after python3 games/healing-game/scripts/build.py:
@@ -261,6 +261,9 @@ const KEY = 'healingGarden.butterflies.v1';
     await page.locator('#l1csSkip').tap();
     await page.waitForTimeout(750); // Skip and Continue are two distinct gestures.
     await page.locator('#l1csGo').tap();
+    assert.equal(await cardHidden(page), true, 'a silent film still reveals the holo first');
+    await takeHolo(page);
+    assert.equal(await cardHidden(page), false, 'the original ending follows the silent film and holo');
     await page.locator('#bfStay').tap();
     quiet = await page.evaluate(() => ({ s: __l1Score.state(), cs: __l1Cutscene.state() }));
     assert(quiet.cs === 'closed' && !quiet.s.active && quiet.s.musicOn === false && quiet.s.track === quietTheme, 'closed with the film, switch still off: ' + JSON.stringify(quiet));

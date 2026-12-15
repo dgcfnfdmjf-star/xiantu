@@ -16,6 +16,24 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.mp3': 'audio/mpeg', '.glb'
 const angle = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])));
 const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
+// Test-only supplement to sit(). Its old index-count heuristic also counts the
+// toes that cat-surface.js now batches into the skinned facial detail.
+function inspectCoat(pose) {
+  const coats = pose.parts.filter(p => p.visible && p.material.name.startsWith('Watercolor fur'));
+  const detail = pose.parts.find(p => p.visible && p.material.name === 'Sepia facial detail');
+  const shell = pose.shellFur, layers = window.GardenCatFur.getLayers();
+  const mesh = shell && shell.mesh;
+  return {
+    coats: coats.length, coatTriangles: coats[0]?.geometry.index.count / 3,
+    detailTriangles: detail?.geometry.index.count / 3,
+    shellOK: !!shell && shell.baseMesh === coats[0] && (layers === 0
+      ? !mesh || (!mesh.visible && mesh.geometry.drawRange.count === 0)
+      : !!mesh && mesh.visible && mesh.userData.isCatShellFur && !pose.parts.includes(mesh) &&
+        mesh.skeleton === coats[0].skeleton && shell.indicesPerLayer > 0 &&
+        mesh.geometry.drawRange.count === layers * shell.indicesPerLayer)
+  };
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   let failGlb = false;
@@ -24,6 +42,13 @@ const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     const file = path.resolve(SITE, '.' + (name === '/' ? '/index.html' : name));
     if (!file.startsWith(SITE + path.sep) || !fs.existsSync(file) || (failGlb && file.endsWith('.glb'))) { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    if (path.basename(file) === 'l2-cutscene.js') {
+      const marker = 'o.fur = r.pose.parts.filter';
+      const source = fs.readFileSync(file, 'utf8');
+      assert(source.includes(marker), 'missing L2 pose inspection point');
+      res.end(source.replace(marker, 'Object.assign(o, (' + inspectCoat.toString() + ')(r.pose)); ' + marker));
+      return;
+    }
     fs.createReadStream(file).pipe(res);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -245,9 +270,13 @@ const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
           assert(b.lo > -0.02, 'paws stay on the grass through the blend, ' + at + ' lo=' + b.lo);
           if (s.blender) {
             assert(Math.abs(s.stand - c.stand) < 3e-3 && Math.abs(s.surface - c.stand) < 3e-3, 'stage shows the model stand amount, ' + at);
-            assert(s.opaque && s.fur === 1, 'one opaque fur surface throughout the transition, ' + at);
+            assert(s.opaque && s.coats === 1 && s.coatTriangles === 5254, 'one opaque fur surface throughout the transition, ' + at);
+            assert(s.shellOK, 'shell draw range follows the active tier independently of the coat, ' + at);
             assert.equal(s.face, 3, 'one set of eyes, nose and whiskers, ' + at);
-            assert(s.triangles <= 7430, 'transition does not draw duplicate anatomy, ' + at);
+            assert.equal(s.detailTriangles, 2046, 'one batched set of paw pads and facial details, ' + at);
+            // Charge the original 200-triangle detail to the GLB budget, and
+            // separately verify its replacement above (cat-walk-assets.cjs).
+            assert(s.triangles - s.detailTriangles + 200 <= 7430, 'transition does not draw duplicate anatomy, ' + at);
           } else assert(s.legs <= 0.65 * c.stand + 0.3 * c.bat + 1e-3 || c.bat > 0.5, 'procedural stride follows the stand ramp, ' + at);
           if (!n) continue;
           const p = rows[n - 1].f[i], q = rows[n - 1].s[i], a = rows[n - 1].b[i];
