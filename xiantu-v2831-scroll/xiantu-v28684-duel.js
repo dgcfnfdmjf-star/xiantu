@@ -2966,11 +2966,24 @@ function mapFxLoadV2868104(){
  h.loading=new Promise(resolve=>{const s=document.createElement('script');let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);h.api=window.XiantuMapFxV2868104||null;h.failed=!h.api;resolve(h.api);};const timer=setTimeout(finish,10000);s.src='./xiantu-v2868104-map-fx.js?v='+encodeURIComponent(window.__xiantuBuildFilesV2814?.['xiantu-v28684-duel.js']||'28.68.116');s.onload=finish;s.onerror=finish;document.head.appendChild(s);});return h.loading;
 }
 function mapFxCancelV2868104(){const h=MAP_FX_HOST_V2868104;h.revision++;try{h.api?.pause(true);}catch(_){h.failed=true;}}
+function mapFxNeedsLoadV2868127(){
+ if(typeof interiorStateV286886==='function'&&interiorStateV286886())return true;
+ if(typeof FLAT_WORLD!=='undefined'&&Array.isArray(FLAT_WORLD.pois)){
+  for(const p of FLAT_WORLD.pois){
+   const id=p?.buildingId||p?.action;
+   if(['alchemy','alchemy_hall','night_yaolu','secret','secret_realm_gate','mini_secret_realm','main_hall','forbidden_library'].includes(id)||p?.id==='war_command_v2840')return true;
+  }
+ }
+ const pref=mapFxPreferenceV2868104();
+ const isHigh=pref==='high'||(pref==='auto'&&!(typeof PERF_CONFIG!=='undefined'&&(PERF_CONFIG.mobile||PERF_CONFIG.lowEnd)));
+ return isHigh&&!!(typeof FLAT_WORLD!=='undefined'&&FLAT_WORLD.moving);
+}
 function mapFxFrameV2868104(t){
  const h=MAP_FX_HOST_V2868104;if(h.failed)return;
  if(mapFxPreferenceV2868104()==='off'||mapFxReducedV2868104()){try{h.api?.pause(true);}catch(_){}return;}
  if(document.hidden||isWorldOverlayOpen()||gameState!=='exploring'||!document.body.classList.contains('flat-world-active')){try{h.api?.pause(false);}catch(_){}return;}
- if(!h.api){mapFxLoadV2868104();return;}
+ if(typeof wildSceneV286898==='function'&&wildSceneV286898()&&!wildSceneReadyV286898()&&!SCROLL_ART_V2831?.wildSceneFailed?.[currentRegion])return;
+ if(!h.api){if(mapFxNeedsLoadV2868127())mapFxLoadV2868104();return;}
  try{h.api.frame(t);}catch(_){h.api.pause(true);h.failed=true;}
 }
 function mapFxEventV2868104(kind,success){

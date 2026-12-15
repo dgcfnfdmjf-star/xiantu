@@ -2245,8 +2245,10 @@
         const visible=id==='startChar'||!!(c&&c.offsetParent!==null&&!c.closest('.hidden'));
         if(c&&visible) drawProtagonistPortrait(c);
       });
+      const storyPanel=document.getElementById('storyPanel');
       const storyImg=document.getElementById('storyProtagonistPortrait');
-      if(storyImg && storyImg.src!==PROTAGONIST_PORTRAIT_SRC) storyImg.src=PROTAGONIST_PORTRAIT_SRC;
+      const storyVisible=!!(storyImg && storyPanel && !storyPanel.classList.contains('hidden') && !storyImg.closest('.hidden'));
+      if(storyVisible && storyImg.getAttribute('src')!==PROTAGONIST_PORTRAIT_SRC) storyImg.src=PROTAGONIST_PORTRAIT_SRC;
     }
     PROTAGONIST_PORTRAIT_IMAGE.addEventListener('load',refreshProtagonistPortraits);
 
@@ -5297,7 +5299,7 @@
       if (!Number.isInteger(material?.atlasTile)) return '';
       const left = -100 * (material.atlasTile % 3);
       const top = -100 * Math.floor(material.atlasTile / 3);
-      return `<span class="xt-cell-icon xt-material-art" aria-hidden="true"><img src="./assets/ui/alchemy-materials.webp" alt="${material.icon}" style="left:${left}%;top:${top}%" onerror="this.parentNode.textContent=this.alt"></span>`;
+      return `<span class="xt-cell-icon xt-material-art" aria-hidden="true"><img src="./assets/ui/alchemy-materials.webp" alt="${material.icon}" loading="lazy" decoding="async" style="left:${left}%;top:${top}%" onerror="this.parentNode.textContent=this.alt"></span>`;
     }
 
     // 丹方定义
@@ -7121,8 +7123,8 @@
       document.getElementById('saveRemindV2895')?.remove();
       window.jevStoryChangedV2846?.();
       document.getElementById('storyPanel')?.classList.remove('equipment-bag-view-v2803','equipment-bag-expanded-v2803');
-      refreshProtagonistPortraits();
       document.getElementById('storyPanel').classList.remove('hidden');
+      refreshProtagonistPortraits();
       document.getElementById('combatPanel').classList.add('hidden');
       document.getElementById('alchemyPanel').classList.add('hidden');
       document.getElementById('petPanel').classList.add('hidden');
@@ -10407,7 +10409,7 @@ function villageStripHtmlV286897(){
  const T=document.getElementById('storyText'),q=sel=>T?.querySelector?.(sel)?.textContent?.trim()||'';
  const img=document.getElementById('storyProtagonistPortrait'),src=img&&img.complete&&img.naturalWidth>0?img.getAttribute('src'):'';   // a missing portrait falls back to the village emblem
  const tip=(q('.area-info-box')||'推荐：先补给 → 再历练 → 之后再去仙市与洞府。');
- return `<div class="vstrip-v286897" role="note"><span class="vavatar-v286897">${src?`<img src="${villageEscV286897(src)}" alt="">`:'🏘️'}</span>`
+ return `<div class="vstrip-v286897" role="note"><span class="vavatar-v286897">${src?`<img src="${villageEscV286897(src)}" alt="" loading="lazy" decoding="async">`:'🏘️'}</span>`
   +`<span class="vstrip-text-v286897"><b>${villageEscV286897(q('.area-scene-title')||'南域 · 青云村')}</b><i>${villageEscV286897(q('.area-scene-sub'))}</i><span>${villageEscV286897(tip)}</span></span></div>`;
 }
 
@@ -15827,7 +15829,7 @@ function villageEnhanceV286897(){
       const art=SCROLL_ART_V2831;art.wildSceneRequested=art.wildSceneRequested||{};
       if(art.wildScenes?.[region]){const image=art.wildScenes[region];delete art.wildScenes[region];art.wildScenes[region]=image;return;}
       if(art.wildSceneRequested[region])return;
-      art.wildSceneRequested[region]=true;const im=new Image();im.decoding='async';
+      art.wildSceneRequested[region]=true;const im=new Image();im.decoding='async';try{im.fetchPriority='high';}catch(_){}
       const failed=()=>{im.onload=im.onerror=null;(art.wildSceneFailed||(art.wildSceneFailed={}))[region]=true;
         if(currentRegion===region){releaseStaticWorldCacheV2767();loadRegionalBuildingsV286879();loadJoinedArchitectureV286896();loadNorthernTerrainV286896();loadSectSceneV286896();}art.sceneSettledV2868111?.();};
       im.onload=()=>{im.onload=im.onerror=null;if(im.naturalWidth!==(s.width||1484)||im.naturalHeight!==(s.height||1060)){failed();return;}
@@ -16269,7 +16271,7 @@ function villageEnhanceV286897(){
       if(p.action==='war_map_v2840')return '<i class="war-scroll-flag-v2840">令</i>';
       const cell=regionBuildingCellV2835(p);
       if(cell)return `<i class="region-building-v2835" style="background-position:${cell.col*50}% ${cell.row/3*100}%"></i>`;
-      if(scrollPalacePoiV2831(p))return '<img src="./scroll-palace-v2831.webp" alt="">';
+      if(scrollPalacePoiV2831(p))return '<img src="./scroll-palace-v2831.webp" alt="" loading="lazy" decoding="async">';
       const n=scrollBuildingCellV2832(p);
       if(n>=0)return `<i class="scroll-building-v2832" style="background-position:${n%3*50}% ${Math.floor(n/3)*100}%"></i>`;
       if(p.action==='explore_v2828'&&exploreGlyphKeyV2868122(p))return `<i class="xt-scroll-glyph-v2868122">${exploreIconV2868122(p)}</i>`;
