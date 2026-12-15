@@ -114,6 +114,7 @@ replace(
     "  GP.onTap = function (ray, hit, mode) {\n"
     "    var _lv = level(), _gt = window.GardenTelemetry;\n"
     "    if (LC && _lv === 5) { LC.tap(ray); if (_gt) _gt.trackFirstInteraction(5, 'lotus_tap'); return true; }\n"
+    "    if (_lv === 7) { if (SP) SP.tap(ray); return true; }\n"
     "    if (SC && _lv === 6) { SC.tap(ray); if (_gt) _gt.trackFirstInteraction(6, 'snow_tap'); return true; }\n"
     "    if (CH && _lv === 4 && CH.tap(ray)) { if (_gt) _gt.trackFirstInteraction(4, 'chime_tap'); return true; }\n"
     "    if (tap(ray, mode)) { if (_gt) _gt.trackFirstInteraction(3, 'wisp_or_lamp'); return true; }\n"
