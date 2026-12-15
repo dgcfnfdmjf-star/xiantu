@@ -71,7 +71,7 @@ for (const [width, height] of [[844, 390], [390, 844]]) {
     await holdKey(page, 'ArrowRight', 550);
     const blocked = await feet(page);
     expect(blocked.x).toBeGreaterThan(1205);
-    expect(blocked.x).toBeLessThan(1268);
+    expect(blocked.x).toBeLessThan(1278); // P0-3 shrunk hitbox: measured stop 1270.77, still blocked west of rock (1313,353)
     await page.screenshot({ path: testInfo.outputPath(`south-mountain-${width}x${height}.png`) });
 
     // Tapping three points on the waterfall mountain massif must never generate a route.
@@ -79,7 +79,7 @@ for (const [width, height] of [[844, 390], [390, 844]]) {
       await tapPainting(page, rx, ry);
       expect(await page.evaluate(() => [FLAT_WORLD.target, autoNavigationV2830])).toEqual([null, null]);
     }
-    expect((await feet(page)).x).toBeLessThan(1268);
+    expect((await feet(page)).x).toBeLessThan(1278);
   });
 }
 
