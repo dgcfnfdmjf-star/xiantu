@@ -85,11 +85,13 @@ function showSectMasterCeremonyV2870(){
 function showSaveManagerV2768(){
  document.getElementById('saveManagerV2768')?.remove();
  const el=document.createElement('div');el.id='saveManagerV2768';el.className='mobile-inventory-overlay';el.style.zIndex='100000';
- el.innerHTML='<div class="mobile-inventory-card" style="padding:20px;max-height:85vh;overflow:auto"><h3>📁 存档管理</h3><p>修行记录保存在当前浏览器。导出文件可转移到其他设备；导入会替换当前主存档。</p><button class="choice-btn" onclick="exportSaveV2768()">导出当前存档</button><button class="choice-btn" onclick="copySaveTextV2870()">复制当前存档文本</button><button class="choice-btn" onclick="exportSaveV2768(true)">导出上一次有效备份</button><p>导入存档文件（JSON，最大8MB）</p><input type="file" accept=".json,application/json" onchange="importSaveV2768(this.files[0]);this.value=\'\'">'
+ el.innerHTML='<div class="mobile-inventory-card" style="padding:20px;max-height:85vh;overflow:auto"><h3>📁 存档管理</h3><p>修行记录保存在当前浏览器。导出存档码或文件可跨设备防丢档；导入会替换当前主存档。</p>'
+  + '<section class="save-code-box-v2868127" style="padding:12px;margin:10px 0;border:1px solid rgba(223,189,104,.45);border-radius:10px;background:rgba(16,32,26,.65)"><h4 style="margin-top:0">🔑 存档码导出 / 导入</h4><p style="font-size:13px;margin:4px 0 8px">带版本号与完整性校验的单段文本，支持一键复制或手动全选复制；损坏/截断/错版码会被拒绝且不覆盖现有存档。</p><button type="button" class="choice-btn" onclick="copySaveCodeV2868127()">🔑 一键复制存档码</button><button type="button" class="choice-btn" onclick="showCurrentSaveCodeV2868127()">👁️ 查看 / 手动复制存档码</button><form class="save-code-import-v2868127" autocomplete="off" style="margin-top:8px"><textarea name="saveCode" required aria-label="要导入的存档码" placeholder="粘贴以 XIANTU1: 开头的完整存档码" spellcheck="false" autocapitalize="off" rows="3" style="box-sizing:border-box;width:100%;font-size:15px"></textarea><button type="submit" class="choice-btn">📥 校验并导入存档码</button><p class="save-code-status-v2868127" role="status" style="min-height:1.2em;font-size:13px;color:#ffd76a;margin:6px 0 0"></p></form></section>'
+  + '<button class="choice-btn" onclick="exportSaveV2768()">导出当前存档</button><button class="choice-btn" onclick="copySaveTextV2870()">复制当前存档文本</button><button class="choice-btn" onclick="exportSaveV2768(true)">导出上一次有效备份</button><p>导入存档文件（JSON，最大8MB）</p><input type="file" accept=".json,application/json" onchange="importSaveV2768(this.files[0]);this.value=\'\'">'
   + `<details class="save-paste">
       <summary style="min-height:44px;line-height:44px;cursor:pointer">粘贴存档文本</summary>
       <form autocomplete="off">
-       <textarea name="saveText" required aria-label="要导入的存档文本" placeholder="粘贴从存档管理复制的完整文本"
+       <textarea name="saveText" required aria-label="要导入的存档文本" placeholder="粘贴从存档管理复制的完整文本或存档码"
          spellcheck="false" autocapitalize="off" rows="4" style="box-sizing:border-box;width:100%;font-size:16px"></textarea>
        <button type="submit" class="choice-btn">导入这段文本</button>
       </form>
@@ -97,9 +99,16 @@ function showSaveManagerV2768(){
   + '<button class="choice-btn" onclick="restoreBackupV2768()">恢复上一次有效备份</button><hr><h4>替换前记录</h4><p>导入或恢复前保留，仅存一份；空间不足时停止替换，请先导出。</p><button class="choice-btn" onclick="restoreBeforeReplaceV2870()">恢复替换前记录</button><button class="choice-btn" onclick="exportBeforeReplaceV2870()">导出替换前记录</button><hr><h4>上一位角色</h4><p>重新入世时保留，自动保存不会覆盖这里。</p><button class="choice-btn" onclick="restorePreviousV2838()">恢复上一位角色</button><button class="choice-btn" onclick="exportPreviousV2838()">导出上一位角色</button><p>导入和恢复前会要求确认。不要清除浏览器的网站数据。</p><button class="choice-btn" onclick="document.getElementById(\'saveManagerV2768\').remove()">关闭</button></div>';
  // Both transfer paths pass the same UTF-8 bytes through validation, confirmation and archiving.
  el.addEventListener('submit',e=>{
+  if(e.target.matches('.save-code-import-v2868127')){
+   e.preventDefault();
+   const field=e.target.elements?.saveCode||e.target.querySelector('textarea[name="saveCode"]');
+   importSaveCodeV2868127(field?.value||'');
+   return;
+  }
   if(!e.target.matches('.save-paste form'))return;
   e.preventDefault();
-  importSaveV2768(new Blob([e.target.elements.saveText.value],{type:'application/json'}));
+  const field=e.target.elements?.saveText||e.target.querySelector('textarea[name="saveText"]');
+  importSaveV2768(new Blob([field?.value||''],{type:'application/json'}));
  });
  el.addEventListener('pointerdown',e=>{if(e.target===el)el.remove()});document.body.appendChild(el);
  try{window.saveManagerExtraV2895?.(el)?.catch(()=>{});window.saveManagerStatsV2901?.(el);}catch(_){}
@@ -129,7 +138,127 @@ function sealExportV2906(raw){
  try{const data=JSON.parse(raw);if(!data||typeof data!=='object'||Array.isArray(data))return raw;delete data[EXPORT_DIGEST_KEY_V2906];return JSON.stringify({...data,[EXPORT_DIGEST_KEY_V2906]:saveDigestV2906(JSON.stringify(data))});}
  catch(_){return raw;}
 }
+const SAVE_CODE_PREFIX_V2868127='XIANTU1';
+const SAVE_CODE_B64_V2868127='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const SAVE_CODE_B64_MAP_V2868127=(()=>{const m=new Int16Array(128).fill(-1);for(let i=0;i<64;i++)m[SAVE_CODE_B64_V2868127.charCodeAt(i)]=i;return m;})();
+function utf8EncodeV2868127(str){
+ const out=[];
+ for(let i=0;i<str.length;i++){
+  let cp=str.charCodeAt(i);
+  if(cp>=0xd800&&cp<=0xdbff&&i+1<str.length){
+   const lo=str.charCodeAt(i+1);
+   if(lo>=0xdc00&&lo<=0xdfff){cp=((cp-0xd800)<<10)+(lo-0xdc00)+0x10000;i++;}
+  }
+  if(cp<0x80)out.push(cp);
+  else if(cp<0x800)out.push(0xc0|(cp>>6),0x80|(cp&0x3f));
+  else if(cp<0x10000)out.push(0xe0|(cp>>12),0x80|((cp>>6)&0x3f),0x80|(cp&0x3f));
+  else out.push(0xf0|(cp>>18),0x80|((cp>>12)&0x3f),0x80|((cp>>6)&0x3f),0x80|(cp&0x3f));
+ }
+ return new Uint8Array(out);
+}
+function utf8DecodeV2868127(bytes){
+ const chunks=[];let cur='';
+ const push=ch=>{cur+=ch;if(cur.length>=8192){chunks.push(cur);cur='';}};
+ for(let i=0;i<bytes.length;){
+  const b0=bytes[i++];
+  if(b0<0x80){push(String.fromCharCode(b0));continue;}
+  if(b0>=0xc2&&b0<=0xdf){
+   if(i>=bytes.length)throw Error('存档码内容已截断');
+   const b1=bytes[i++];if((b1&0xc0)!==0x80)throw Error('存档码内容已损坏');
+   push(String.fromCharCode(((b0&0x1f)<<6)|(b1&0x3f)));continue;
+  }
+  if(b0>=0xe0&&b0<=0xef){
+   if(i+1>=bytes.length)throw Error('存档码内容已截断');
+   const b1=bytes[i++],b2=bytes[i++];
+   if((b1&0xc0)!==0x80||(b2&0xc0)!==0x80)throw Error('存档码内容已损坏');
+   const cp=((b0&0x0f)<<12)|((b1&0x3f)<<6)|(b2&0x3f);
+   if(cp<0x800||(cp>=0xd800&&cp<=0xdfff))throw Error('存档码内容已损坏');
+   push(String.fromCharCode(cp));continue;
+  }
+  if(b0>=0xf0&&b0<=0xf4){
+   if(i+2>=bytes.length)throw Error('存档码内容已截断');
+   const b1=bytes[i++],b2=bytes[i++],b3=bytes[i++];
+   if((b1&0xc0)!==0x80||(b2&0xc0)!==0x80||(b3&0xc0)!==0x80)throw Error('存档码内容已损坏');
+   const cp=((b0&0x07)<<18)|((b1&0x3f)<<12)|((b2&0x3f)<<6)|(b3&0x3f);
+   if(cp<0x10000||cp>0x10ffff)throw Error('存档码内容已损坏');
+   const u=cp-0x10000;push(String.fromCharCode(0xd800|(u>>10),0xdc00|(u&0x3ff)));continue;
+  }
+  throw Error('存档码内容已损坏');
+ }
+ if(cur)chunks.push(cur);
+ return chunks.join('');
+}
+function bytesToBase64UrlV2868127(bytes){
+ const A=SAVE_CODE_B64_V2868127,chunks=[];let cur='';
+ for(let i=0;i<bytes.length;i+=3){
+  const b0=bytes[i],has1=i+1<bytes.length,has2=i+2<bytes.length;
+  const b1=has1?bytes[i+1]:0,b2=has2?bytes[i+2]:0;
+  cur+=A[b0>>2]+A[((b0&3)<<4)|(b1>>4)]+(has1?A[((b1&15)<<2)|(b2>>6)]:'')+(has2?A[b2&63]:'');
+  if(cur.length>=8192){chunks.push(cur);cur='';}
+ }
+ if(cur)chunks.push(cur);
+ return chunks.join('');
+}
+function base64UrlToBytesV2868127(str){
+ const len=str.length;
+ if(!len||len%4===1)throw Error('存档码编码长度无效，可能已截断');
+ const outLen=(len>>2)*3+(len%4===2?1:len%4===3?2:0),out=new Uint8Array(outLen);
+ const map=SAVE_CODE_B64_MAP_V2868127;
+ let o=0;
+ for(let i=0;i<len;i+=4){
+  const c0=str.charCodeAt(i),c1=str.charCodeAt(i+1);
+  const v0=c0<128?map[c0]:-1,v1=c1<128?map[c1]:-1;
+  if(v0<0||v1<0)throw Error('存档码包含无效字符');
+  const has2=i+2<len,has3=i+3<len;
+  const c2=has2?str.charCodeAt(i+2):0,c3=has3?str.charCodeAt(i+3):0;
+  const v2=has2?(c2<128?map[c2]:-1):0,v3=has3?(c3<128?map[c3]:-1):0;
+  if((has2&&v2<0)||(has3&&v3<0))throw Error('存档码包含无效字符');
+  if(!has2&&(v1&15)!==0)throw Error('存档码尾部校验异常，可能已损坏');
+  if(has2&&!has3&&(v2&3)!==0)throw Error('存档码尾部校验异常，可能已损坏');
+  out[o++]=(v0<<2)|(v1>>4);
+  if(has2)out[o++]=((v1&15)<<4)|(v2>>2);
+  if(has3)out[o++]=((v2&3)<<6)|v3;
+ }
+ return out;
+}
+function encodeSaveCodeV2868127(raw){
+ const src=raw==null?currentSaveRawV2870():raw;
+ if(!src)throw Error('暂无可导出的存档记录');
+ const data=parseSaveV2768(src);
+ const cleanObj={...data};delete cleanObj[EXPORT_DIGEST_KEY_V2906];
+ const canonical=JSON.stringify(cleanObj),ver=data.version;
+ const payload=bytesToBase64UrlV2868127(utf8EncodeV2868127(canonical));
+ const digest=saveDigestV2906(`${SAVE_CODE_PREFIX_V2868127}:${ver}:${payload}`);
+ return `${SAVE_CODE_PREFIX_V2868127}:${ver}:${digest}:${payload}`;
+}
+function decodeSaveCodeV2868127(code){
+ if(typeof code!=='string')throw Error('存档码格式无效');
+ const clean=code.replace(/\s+/g,'');
+ if(!clean)throw Error('请先粘贴完整的存档码');
+ if(clean.length>12*1024*1024)throw Error('存档码过长，未修改存档');
+ const parts=clean.split(':');
+ if(parts.length!==4||parts.some(p=>!p)){
+  const head=parts[0]||'';
+  if(/^XIANTU\d+$/i.test(head)&&head!==SAVE_CODE_PREFIX_V2868127)throw Error(`存档码格式版本不支持（收到 ${head}，当前支持 ${SAVE_CODE_PREFIX_V2868127}），未修改存档`);
+  throw Error('存档码格式无效或已截断，请确认粘贴了以 XIANTU1: 开头的完整存档码');
+ }
+ const [prefix,verStr,digest,payload]=parts;
+ if(prefix!==SAVE_CODE_PREFIX_V2868127){
+  if(/^XIANTU\d+$/i.test(prefix))throw Error(`存档码格式版本不支持（收到 ${prefix}，当前支持 ${SAVE_CODE_PREFIX_V2868127}），未修改存档`);
+  throw Error('存档码标识无效，请确认粘贴了以 XIANTU1: 开头的完整存档码');
+ }
+ if(!/^\d+$/.test(verStr))throw Error('存档码版本号格式无效，未修改存档');
+ const ver=Number(verStr);
+ if(!Number.isInteger(ver)||ver<1||ver>SAVE_VERSION)throw Error(`存档码版本不支持（v${verStr}），未修改存档`);
+ if(!/^[0-9a-f]{16}$/i.test(digest))throw Error('存档码校验码格式无效，内容可能已损坏或被截断');
+ if(digest.toLowerCase()!==saveDigestV2906(`${prefix}:${ver}:${payload}`))throw Error('存档码完整性校验失败，内容可能已损坏、被截断或被改动');
+ const raw=utf8DecodeV2868127(base64UrlToBytesV2868127(payload));
+ const parsed=parseSaveV2768(raw);
+ if(parsed.version!==ver)throw Error('存档码版本与内容不一致，未修改存档');
+ return raw;
+}
 function unsealImportV2906(raw){
+ if(typeof raw==='string'&&/^\s*XIANTU/i.test(raw))return decodeSaveCodeV2868127(raw);
  let data;try{data=JSON.parse(raw);}catch(_){throw Error('文件不是有效的存档');}
  if(!data||typeof data!=='object'||Array.isArray(data)||!Object.prototype.hasOwnProperty.call(data,EXPORT_DIGEST_KEY_V2906))return raw;
  const digest=data[EXPORT_DIGEST_KEY_V2906];delete data[EXPORT_DIGEST_KEY_V2906];const body=JSON.stringify(data);
@@ -177,6 +306,64 @@ async function exportRawSaveV2870(raw,name){
 }
 async function copySaveTextV2870(){
  try{const raw=currentSaveRawV2870();if(!raw)throw Error('暂无可导出的记录');if(await copyRawSaveV2870(sealExportV2906(raw)))window.saveExportedV2895?.('text',raw);}catch(e){gameAlertV2868114('导出失败：'+e.message);}
+}
+function showSaveCodeModalV2868127(code,tipText){
+ document.getElementById('saveCodeModalV2868127')?.remove();
+ const overlay=document.createElement('div');overlay.id='saveCodeModalV2868127';overlay.className='mobile-inventory-overlay';overlay.style.zIndex='100001';
+ const card=document.createElement('div');card.className='mobile-inventory-card';card.style.padding='20px';
+ const title=document.createElement('h3');title.textContent='🔑 存档码（手动全选复制）';
+ const tip=document.createElement('p');tip.textContent=tipText||'请全选并复制下方完整存档码，在另一设备的【存档管理 → 导入存档码】粘贴恢复。请勿公开分享个人存档码。';
+ const area=document.createElement('textarea');area.id='saveCodeTextAreaV2868127';area.value=code;area.readOnly=true;area.setAttribute('aria-label','存档码文本');area.style.cssText='width:100%;height:34vh;box-sizing:border-box;font-family:monospace;font-size:13px';
+ const selectAll=document.createElement('button');selectAll.type='button';selectAll.className='choice-btn';selectAll.textContent='📋 全选存档码';
+ selectAll.onclick=()=>{area.focus();area.select?.();area.setSelectionRange?.(0,area.value.length);};
+ const retryCopy=document.createElement('button');retryCopy.type='button';retryCopy.className='choice-btn';retryCopy.textContent='🔄 复制到剪贴板';
+ retryCopy.onclick=async()=>{
+  try{if(!navigator.clipboard?.writeText)throw Error('clipboard unavailable');await navigator.clipboard.writeText(code);gameAlertV2868114('🔑 存档码已复制到剪贴板！');}
+  catch(_){selectAll.click();gameAlertV2868114('剪贴板不可用，已为你全选存档码，请长按或按 Ctrl+C 手动复制。');}
+ };
+ const previous=document.activeElement,close=document.createElement('button');
+ close.type='button';close.className='choice-btn';close.textContent='关闭';
+ close.onclick=()=>{overlay.remove();if(previous?.isConnected)previous.focus();};
+ overlay.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close.click();}});
+ card.append(title,tip,area,selectAll,retryCopy,close);overlay.appendChild(card);document.body.appendChild(overlay);
+ area.focus();area.select?.();area.setSelectionRange?.(0,area.value.length);
+}
+async function copySaveCodeV2868127(){
+ try{
+  const raw=currentSaveRawV2870();if(!raw)throw Error('暂无可导出的存档记录');
+  const code=encodeSaveCodeV2868127(raw);
+  try{
+   if(!navigator.clipboard?.writeText)throw Error('clipboard unavailable');
+   await navigator.clipboard.writeText(code);
+   window.saveExportedV2895?.('text',raw);
+   const statusEl=document.getElementById('saveManagerV2768')?.querySelector('.save-code-status-v2868127');
+   if(statusEl)statusEl.textContent='✅ 已复制存档码（含版本号与完整性校验）';
+   gameAlertV2868114('🔑 存档码已复制到剪贴板！可在其他设备的【存档管理 → 校验并导入存档码】粘贴恢复。');
+   return true;
+  }catch(_){
+   showSaveCodeModalV2868127(code,'自动复制未能访问剪贴板，已为你选中完整存档码，请手动复制保存。');
+   return false;
+  }
+ }catch(e){gameAlertV2868114('导出存档码失败：'+e.message);return false;}
+}
+function showCurrentSaveCodeV2868127(){
+ try{const code=encodeSaveCodeV2868127();showSaveCodeModalV2868127(code);return code;}
+ catch(e){gameAlertV2868114('生成存档码失败：'+e.message);return null;}
+}
+function importSaveCodeV2868127(codeText){
+ const setStatus=msg=>{const s=document.getElementById('saveManagerV2768')?.querySelector('.save-code-status-v2868127');if(s)s.textContent=msg||'';};
+ if(saveImportBusyV2768||saveConfirmOpenV2868114())return false;
+ if(!saveChangeAllowedV2838()){const m='请先结束战斗或突破再导入存档码';setStatus(m);gameAlertV2868114(m);return false;}
+ let raw,data;
+ try{
+  raw=decodeSaveCodeV2868127(codeText);
+  data=dryRunLoadV2870(raw);
+ }catch(e){
+  const m=`导入存档码失败：${e.message}`;setStatus(m);gameAlertV2868114(m);return false;
+ }
+ const who=`${data.player.name||'无名'}（${typeof getCultivationName==='function'?getCultivationName(data.player.level,data.player.phase||0):'境界'+data.player.level}）`;
+ setStatus('');
+ return saveConfirmV2868114(`确认导入存档码【${who}】？这将覆盖当前修行记录（替换前的记录会单独保留一份）。`,null,()=>replaceSaveV2870(raw,data),'导入存档码未完成：');
 }
 // Fail closed when the old record cannot be archived. No quota override can silently lose it.
 function replaceSaveV2870(raw,prepared,archiveKey=BEFORE_REPLACE_SAVE_V2870){

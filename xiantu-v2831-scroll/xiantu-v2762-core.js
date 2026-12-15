@@ -282,6 +282,24 @@
       }
     }
     
+    const MILESTONE_AUTOSAVE_V2868127 = { lastReason: null, lastAt: 0, count: 0 };
+    function noteMilestoneAutoSaveV2868127(reason) {
+      MILESTONE_AUTOSAVE_V2868127.lastReason = String(reason || 'milestone');
+      MILESTONE_AUTOSAVE_V2868127.lastAt = Date.now();
+      MILESTONE_AUTOSAVE_V2868127.count++;
+    }
+    function autoSaveMilestoneV2868127(reason) {
+      if (gameState === 'start') return false;
+      if (miniSaveDeferredV286840) {
+        if (typeof syncSectTodoV2868 === 'function') syncSectTodoV2868();
+        return true;
+      }
+      const ok = saveGame();
+      if (ok) noteMilestoneAutoSaveV2868127(reason);
+      if (typeof syncSectTodoV2868 === 'function') syncSectTodoV2868();
+      return ok;
+    }
+
     function autoSave() {
       if (gameState !== 'start') {
         saveGame();
@@ -6241,10 +6259,10 @@
       if (!pending) return null;
       // Includes flee/capture-like exits that did not use the victory autosave.
       battleCheckpointV286812=null;
-      autoSave();
+      const kind = options.kind || pending.kind || 'victory';
+      autoSaveMilestoneV2868127('combat_' + kind);
       if (typeof options.afterReturn === 'function') pending.afterReturn = options.afterReturn;
       if (options.skipReturn != null) pending.skipReturn = !!options.skipReturn;
-      const kind = options.kind || pending.kind || 'victory';
       showCombatFinishChoiceV2764(options.label || (kind === 'flee' ? '🏃 已脱离战斗 · 返回地图' : kind === 'defeat' ? '疗伤并返回' : '🏆 战斗结束 · 返回地图'), false);
       clearTimeout(COMBAT_FINISH_V2764.timer);
       COMBAT_FINISH_V2764.timer = setTimeout(() => completeCombatFinishV2764(pending.token), Math.max(120, Number(options.delay) || 700));
@@ -6436,7 +6454,7 @@
       const task=getTaskData(id),inst=getTaskInstance(id);if(!task||!inst||inst.completed||inst.failed)return false;
       const step=task.steps[inst.currentStep];if(!step||step.action!==action)return false;
       inst.currentStep++;
-      if(inst.currentStep>=task.steps.length)completeTask(id);else{showFloatingText?.(`✓ ${step.text}`,'#9edcff');updateTaskTracker();autoSave?.();}
+      if(inst.currentStep>=task.steps.length)completeTask(id);else{showFloatingText?.(`✓ ${step.text}`,'#9edcff');updateTaskTracker();autoSaveMilestoneV2868127('task_step');}
       return true;
     }
     function taskRewardKindV286838(name){return EQUIPMENT_DB[name]?'equipment':MATERIALS[name]?'material':(ITEMS[name]||LONGEVITY_PILLS[name])?'item':null;}
@@ -6459,7 +6477,7 @@
       showFloatingText?.(`✅ 任务完成：${task.title}`,'#ffd76a');
       // 缘分事件由任务面板按已完成主线列出，玩家主动查看。
       if(task.nextTask){const owner=player;setTimeout(()=>{if(player!==owner)return;if(getTaskStatus(task.nextTask)===TASK_STATUS.AVAILABLE)acceptTask(task.nextTask,true);updateTaskTracker();},400);}
-      checkLevelUp?.();updateStats?.();updateTaskTracker();autoSave?.();
+      checkLevelUp?.();updateStats?.();updateTaskTracker();autoSaveMilestoneV2868127('task_complete');
     }
     function abandonTask(id){const task=getTaskData(id);if(!task||task.type==='main'){showFloatingText?.('主线任务不可放弃','#ff8a80');return;}delete player.tasks.active[id];updateTaskTracker();autoSave?.();renderTaskList(currentTaskTab);}
     function pendingTaskLoveV2824(){
@@ -8237,7 +8255,7 @@
           if (shouldBreakthroughV2764 && player.breakthrough) player.breakthrough.pendingBreakthrough = true;
           if(typeof recordBattleSummaryV2838==='function')recordBattleSummaryV2838(tournamentEnemyV2779,rewardBeforeV2838);
           updateStats();
-          autoSave();
+          autoSaveMilestoneV2868127('combat_victory');
         } catch (combatRewardErrorV2764) {
           console.error('[V27.65] 战斗奖励结算异常，已强制继续退场：', combatRewardErrorV2764);
           try { addCombatLog('⚠️ 部分战利品结算异常，已安全返回地图。', 'boss'); } catch (_) {}
@@ -8552,7 +8570,7 @@
         for(const {name,base,wrapped} of originals)if(window[name]===wrapped)window[name]=base;
       }
       if(player!==owner){for(const id of timers)clearTimeout(id);return false;}
-      if(saved){for(const effect of effects){if(player!==owner)break;try{effect();}catch(e){console.warn('突破结果显示失败',e);}}return result;}
+      if(saved){noteMilestoneAutoSaveV2868127('breakthrough');for(const effect of effects){if(player!==owner)break;try{effect();}catch(e){console.warn('突破结果显示失败',e);}}return result;}
       for(const id of timers)clearTimeout(id);
       const restore=()=>{for(const key of Object.keys(owner))delete owner[key];Object.assign(owner,JSON.parse(raw));if(owner.activePet?._petId)owner.activePet=owner.pets?.find(p=>p._petId===owner.activePet._petId)||null;if(artifactIndex>=0)owner.activeArtifact=owner.artifacts[artifactIndex];};
       restore();achievementProgress=JSON.parse(progress);completedAchievements=new Set(completed);gameState=state;currentChoices=choices;
@@ -8965,7 +8983,7 @@
       result.fromName=result.fromName||before.name;result.toName=getCultivationName();result.after=after;result.majorBreakthrough=majorBreakthrough;
       onRealmBreakthrough?.(player.level,player.phase||0);
       showBreakthroughSuccess(result);
-      updateStats();updateWorldHUD?.();autoSave();
+      updateStats();updateWorldHUD?.();autoSaveMilestoneV2868127('breakthrough_success');
       return true;
     }
 
@@ -9069,7 +9087,7 @@
       if(!result.forced&&!result.noAdvance&&!result.ascension&&typeof applyDaoBreakthroughV2905==='function')applyDaoBreakthroughV2905(result,false);
       bt.pendingBreakthrough=player.exp>=getCurrentExpNeed();player.maxLifespan=getTotalMaxLifespan();
       player.hp=Math.max(1,Math.floor(getMaxHp()*.60));player.mp=Math.max(1,Math.floor(getMaxMp()*.50));
-      playSound?.('defeat');showBreakthroughFailure(result,loss);updateStats();updateWorldHUD?.();autoSave();
+      playSound?.('defeat');showBreakthroughFailure(result,loss);updateStats();updateWorldHUD?.();autoSaveMilestoneV2868127('breakthrough_fail');
       return true;
     }
 
@@ -9941,6 +9959,7 @@
         player.storyProgress++;
       }
       updateStoryProgress();
+      autoSaveMilestoneV2868127('story_advance');
     }
     
     function getStoryEvent() {
@@ -12170,6 +12189,7 @@ function villageEnhanceV286897(){
             player.sectRank = getCurrentRankInfo().name;
             player.inventory.push('铁剑');
             player.inventory.push('布衣');
+            autoSaveMilestoneV2868127('story_advance');
           } else {
             showStory(`
               <p>长老摇头："你的修为还不够，先回去修炼吧。"</p>
@@ -13997,7 +14017,7 @@ function villageEnhanceV286897(){
       closeWorldOverlay();
       const r=getRegionInfo(regionId);
       showFloatingText(`${r.icon} 已抵达${r.shortName}`,r.color);
-      autoSave();
+      autoSaveMilestoneV2868127('region_switch');
     }
 
     function ensureRegionStyles(){

@@ -76,7 +76,7 @@ function viewWarMapV2840(){
  FLAT_WORLD.player.x=destination.x;FLAT_WORLD.player.y=destination.y;
  const canvas=document.getElementById('worldCanvas'),vw=(canvas?.width||390)/(canvas?._dpr||1),vh=(canvas?.height||700)/(canvas?._dpr||1);
  FLAT_WORLD.camera.x=Math.max(0,Math.min(Math.max(0,FLAT_WORLD.width-vw),destination.x-vw/2));FLAT_WORLD.camera.y=Math.max(0,Math.min(Math.max(0,FLAT_WORLD.height-vh),warCameraYV2840(destination,vh)));
- resetPaintedMotionV2838();revealExplorationV2828();updateWorldHUD();autoSave();return true;
+ resetPaintedMotionV2838();revealExplorationV2828();updateWorldHUD();if(typeof autoSaveMilestoneV2868127==='function')autoSaveMilestoneV2868127('region_switch');else autoSave();return true;
 }
 function warCameraYV2840(p,vh){
  const s=WAR_MAP_V2840.scene;if(!s?.local)return p.y-vh/2;
