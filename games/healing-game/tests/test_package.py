@@ -53,7 +53,7 @@ class Package(unittest.TestCase):
         chunk_files = sorted(chunks_dir.glob('*.js'))
         self.assertEqual(
             [p.stem for p in chunk_files],
-            ['cats-runtime', 'l1-cutscene', 'l2-cutscene', 'l3-chapter', 'l3-cutscene', 'l4-chapter', 'l4-cutscene', 'l5-chapter', 'l5-cutscene', 'l6-chapter', 'l6-cutscene', 'l7-chapter'],
+            ['cats-runtime', 'l1-cutscene', 'l2-cutscene', 'l3-chapter', 'l3-cutscene', 'l4-chapter', 'l4-cutscene', 'l5-chapter', 'l5-cutscene', 'l6-chapter', 'l6-cutscene', 'l7-chapter', 'l7-cutscene'],
         )
         with tempfile.TemporaryDirectory() as tmp:
             for i, script in enumerate(scripts):
@@ -156,6 +156,25 @@ class Package(unittest.TestCase):
         self.assertNotIn(b'SnowChapter', self.html)
         self.assertNotIn(b'SnowRules', self.html)
         self.assertNotIn(b'snowlantern', self.html)
+
+    def test_spring_bundle_boundaries(self):
+        site = ROOT / 'site/healing-game'
+        chapter = (site / 'chunks/l7-chapter.js').read_bytes()
+        film = (site / 'chunks/l7-cutscene.js').read_bytes()
+        for source in ('l7-rules.js', 'l7-audio.js'):
+            self.assertIn((ROOT / 'src' / source).read_bytes(), self.site)
+        for source in ('l7-island.js', 'l7-kite-rope.js', 'l7-spring-chapter.js'):
+            runtime = (ROOT / 'src' / source).read_bytes()
+            self.assertIn(runtime, chapter)
+            self.assertNotIn(runtime, self.site)
+        for source in ('l7-cutscene.js', 'l7-cutscene-music.js'):
+            runtime = (ROOT / 'src' / source).read_bytes()
+            self.assertIn(runtime, film)
+            self.assertNotIn(runtime, chapter)
+            self.assertNotIn(runtime, self.site)
+        self.assertEqual([p.name for p in (site / 'l7').iterdir()], ['l7-kite.png'])
+        self.assertNotIn(b'HGL7Rules', self.html)
+        self.assertNotIn(b'springkite', self.html)
 
     def test_reproducible_release(self):
         before = ZIP.read_bytes()

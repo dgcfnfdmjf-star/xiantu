@@ -1,7 +1,7 @@
 'use strict';
 // The single self-contained HTML (scripts/single-file.py) opened straight from disk (file://, like a phone file manager):
-// no request other than the page itself, the Blender cats come from the embedded models on level 2, level 7 boots with
-// ?level=7, and there are no page errors. Run after build.py + single-file.py:
+// no request other than the page itself, the Blender cats come from the embedded models on level 2, level 7 can be cleared
+// using the keyboard from ?level=7, and there are no page errors. Run after build.py + single-file.py:
 // PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome node games/healing-game/tests/single-file-browser.cjs [file] [shots dir]
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -39,8 +39,39 @@ const OUT = path.resolve(process.argv[3] || path.resolve(__dirname, '../../../ou
     await context.close();
     ({ context, page } = await open('?level=7'));
     assert.equal(await page.evaluate(() => window.__journey.state().level), 7, '?level=7 boots level 7');
-    await page.waitForSelector('.l7-layer');
+    await page.waitForSelector('#springDock');
+    await page.waitForFunction(() => SpringChapter.debug().blender === 2);
+    assert.equal(await page.evaluate(() => __gardenChunks.isLoaded('l7-cutscene')), false);
     await page.screenshot({ path: path.join(OUT, 'single-l7-390x844.png') });
+    // Reach the dock through normal tab order, then use its changing actions
+    // without a pointer or direct calls to game logic.
+    for (let i = 0; i < 32 && !await page.evaluate(() => document.activeElement.id === 'springPart0'); i++)
+      await page.keyboard.press('Tab');
+    const press = async id => {
+      await page.waitForFunction(id => document.activeElement.id === id, id);
+      await page.keyboard.press('Enter');
+    };
+    await page.waitForFunction(() => document.activeElement.id === 'springPart0');
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    assert.deepEqual(await page.evaluate(() => SpringChapter.debug().run.items), ['frame'], 'Enter repeat cannot collect another part');
+    for (const action of ['Part1','Part2','Snap','Tie','Launch']) await press('spring' + action);
+    for (let i = 0; i < 8; i++) {
+      await press('springGuide');
+      await page.waitForFunction(n => {
+        const s = SpringChapter.debug().run;
+        return s.rings.length + s.letters === n;
+      }, i + 1);
+    }
+    await press('l7csSkip');
+    assert.equal(await page.evaluate(() => __l7Cutscene.duration()), 52);
+    await page.waitForTimeout(700);
+    await press('l7csGo');
+    await press('holoTake');
+    await press('springStay');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('healingGarden.journey.v1')).holo.owned.includes(7));
+    assert.equal(await page.evaluate(() => SpringChapter.debug().run.clears), 1);
     await context.close();
     assert.deepEqual(requests, [], 'nothing loaded beside the page');
     assert.deepEqual(errors, [], 'no page errors');

@@ -1,14 +1,6 @@
 'use strict';
-// Level 7 「鸢鸢春信」 on the built V9.7 page, 390x844 phone viewport, real touch / mouse input, synthetic saves only.
-//  P. old V9.6 save with level 6 cleared: 选关 row 07 is open, 前往 boots level 7 under the start screen; the whole chapter is
-//     played by input (tap the three parts, drag the paper onto the frame, tap the ribbon, hold + swipe up three times,
-//     then the kite flies the rings and the stars; the chapter's own assist steers it after 8 s, so no aiming is needed);
-//     the clear is saved before the film, the film plays (seek), its end card -> 继续 -> holo card 7 「暮色春信」 (face painted
-//     from the chapter art) -> 收下 -> the album shows 7 / 7 slots with card 7 owned; L1-L6 progress is untouched.
-//  R. reload: level 7 still cleared, card 7 still owned, 选关 says 已完成, closing the album replays from 拾鸢.
-//  F. a fresh save: ?level=7 boots level 7 for that page load (direct entry), without it the game opens on level 1 and
-//     level 7 is locked; an old save with the level-6 kittens level reloads without the 猫咪存档 corrupt notice.
-//  B. levels 1 and 6 still boot; no page errors anywhere.
+// Exercise the actual journey, scene, controls and reward handoff in a clean touch context.
+// Every reload below uses the same tab. Only the first navigation injects the V9.6 save.
 // PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome node games/healing-game/tests/l7-spring-browser.cjs [shots dir]
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,11 +10,11 @@ const { chromium } = require('playwright');
 
 const SITE = path.resolve(__dirname, '../site/healing-game');
 const OUT = path.resolve(process.argv[2] || path.resolve(__dirname, '../../../output/playwright/l7-spring'));
-const MIME = { '.html': 'text/html; charset=utf-8', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary' };
+const MIME = { '.js': 'application/javascript', '.png': 'image/png', '.html': 'text/html; charset=utf-8', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary' };
 const KEY = 'healingGarden.journey.v1';
 const l6Done = () => ({
   'healingGarden.kittens.v1': { total: 20, ended: true, level: 6 },
-  [KEY]: { completed: [1, 2, 3, 4, 5], lamps: [true, true, true], chimes: { round: 3 }, lotus: { light: [3, 3, 3, 3, 3, 3] },
+  [KEY]: { completed: [1, 2, 3, 4, 5], lamps: [true, true, true], chimes: { round: 3, found: ['sprout', 'dewbell', 'feather', 'breeze', 'cloudsong', 'home'] }, lotus: { light: [3, 3, 3, 3, 3, 3] },
     snow: { lit: [0, 1, 2, 3, 4, 5], home: ['orange', 'calico', 'black', 'tabby'] }, holo: { owned: [1, 2, 3, 4, 5, 6] } }
 });
 
@@ -41,7 +33,7 @@ const l6Done = () => ({
   const errors = [];
   const fresh = async save => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-    const page = await context.newPage();
+    const page = await context.newPage(); page.setDefaultTimeout(45000);
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push('console: ' + m.text()); });
     await page.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
@@ -56,16 +48,29 @@ const l6Done = () => ({
   const start = async page => { await page.locator('#start').click(); await page.waitForTimeout(1500); };
   const lv = page => page.evaluate(() => window.__journey.state().level);
   const saved = page => page.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
-  const st = page => page.evaluate(() => window.HGL7Spring.getState());
+  const st = page => page.evaluate(() => SpringChapter.debug().run);
   const shot = (page, name) => page.screenshot({ path: path.join(OUT, name + '-390x844.png') });
   const notice = page => page.evaluate(() => { const t = document.getElementById('toast'); return t ? t.textContent : ''; });
-  const center = (page, sel) => page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
-  const waitStage = (page, s, ms) => page.waitForFunction(s => window.HGL7Spring.getState() && window.HGL7Spring.getState().stage === s, s, { timeout: ms || 15000 });
+  const dbg = page => page.evaluate(() => SpringChapter.debug());
+  const waitStage = (page, stage) => page.waitForFunction(stage => SpringChapter.debug().run.stage === stage, stage);
+  const tap = (page, p) => page.touchscreen.tap(p.x, p.y);
+  const enter = async (page, id) => { await page.locator('#spring' + id).focus(); await page.keyboard.press('Enter'); };
+  const reload = async (page, stage) => {
+    await page.reload(); await page.locator('#start').click(); await page.waitForSelector('#springDock');
+    await waitStage(page, stage);
+  };
+  const guide = async page => {
+    const n = await page.evaluate(() => { const s = SpringChapter.debug().run; return s.letters + s.rings.length; });
+    await enter(page, 'Guide');
+    await page.waitForFunction(n => {
+      const s = SpringChapter.debug().run; return s.letters + s.rings.length === n + 1;
+    }, n);
+  };
   const t0 = Date.now(), log = m => console.log('[' + ((Date.now() - t0) / 1000).toFixed(1) + 's] ' + m);
   try {
     /* ---- P: old save, level 6 cleared -> 选关 07 -> play level 7 by input ---- */
     let { context, page } = await fresh(l6Done());
-    await page.goto(base + '?level=6&l6cutscene=0');
+    await page.goto(base + '?l6cutscene=0');
     await start(page);
     assert.equal(await lv(page), 6, 'old save opens on level 6');
     assert.ok(!/猫咪存档/.test(await notice(page)), 'a level-6 kittens save is no longer reported as corrupt');
@@ -76,7 +81,7 @@ const l6Done = () => ({
     assert.ok(row && !row.dis && row.h === '07 · 鸢鸢春信', '选关 row 07 is open: ' + JSON.stringify(row));
     await shot(page, 'l7-journey-row');
     await page.locator('[data-jr-go="7"]').click();
-    await page.waitForSelector('.l7-layer', { timeout: 5000 });
+    await page.waitForSelector('#springDock');
     assert.equal(await lv(page), 7);
     assert.equal((await st(page)).stage, 'gather');
     assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('modes')).display), 'none', 'level 1-3 tools hide');
@@ -85,120 +90,127 @@ const l6Done = () => ({
     assert.ok(topOk, '选关 stays tappable over level 7');
     await page.waitForTimeout(600);
     await shot(page, 'l7-1-gather');
-    log('gather');
-    for (const id of ['frame', 'paper', 'ribbon']) {
-      const p = await center(page, '.l7-item[data-id="' + id + '"]');
-      await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(250);
-    }
-    assert.deepEqual((await saved(page)).spring.items.sort(), ['frame', 'paper', 'ribbon'], 'parts saved through the journey save');
-    await waitStage(page, 'mend');
-    await page.waitForTimeout(900);
-    await shot(page, 'l7-2-mend');
-    log('mend');
-    const paper = await center(page, '.l7-paper'), frame = await center(page, '.l7-frame');
-    await page.mouse.move(paper.x, paper.y); await page.mouse.down();
-    for (let i = 1; i <= 12; i++) { await page.mouse.move(paper.x + (frame.x - paper.x) * i / 12, paper.y + (frame.y - paper.y) * i / 12); await page.waitForTimeout(16); }
-    await page.mouse.up();
-    await page.waitForSelector('.l7-bow.ready', { timeout: 4000 });
-    await page.waitForTimeout(300);
-    const bow = await center(page, '.l7-bow');
-    await page.touchscreen.tap(bow.x, bow.y);
-    await waitStage(page, 'launch');
-    await page.waitForTimeout(800);
-    log('launch');
-    for (let k = 0; k < 4 && (await st(page)).stage === 'launch'; k++) {
-      await page.waitForTimeout(800);
-      await page.mouse.move(195, 600); await page.mouse.down(); await page.waitForTimeout(400);
-      if (k === 0) await shot(page, 'l7-3-launch-hold');
-      for (let i = 1; i <= 6; i++) { await page.mouse.move(195, 600 - i * 20); await page.waitForTimeout(16); }
-      await page.mouse.up();
-      await page.waitForTimeout(1500);
-    }
-    await waitStage(page, 'soar', 8000);
-    log('soar');
-    await page.waitForTimeout(2500);
-    await shot(page, 'l7-4-soar');
-    await page.waitForFunction(() => window.HGL7Spring.getState().rings >= 2, null, { timeout: 60000 });
-    await shot(page, 'l7-4b-soar-rings');
-    log('rings 2');
-    await waitStage(page, 'post', 120000);
-    log('post');
-    await page.waitForTimeout(1500);
-    await shot(page, 'l7-5-post');
-    await page.waitForFunction(() => window.HGL7Host.phase() === 'film', null, { timeout: 150000 });
-    log('film');
-    /* clear saved before the film (the film waits for the committed write, like levels 1-6) */
-    await page.waitForFunction(() => window.HGL7Cutscene.busy(), null, { timeout: 5000 });
-    const s1 = await saved(page);
-    assert.ok(s1.spring && s1.spring.cleared, 'clear saved before the film: ' + JSON.stringify(s1).slice(0, 600) + ' live: ' + JSON.stringify(await page.evaluate(() => window.__journey.state().progress.spring)));
-    assert.equal(s1.spring.cleared, true); assert.equal(s1.spring.done, true); assert.equal(s1.spring.clears, 1);
-    assert.ok(s1.spring.bestMs > 0);
-    assert.deepEqual(s1.snow.lit, [0, 1, 2, 3, 4, 5], 'level 6 progress untouched');
-    assert.ok(s1.completed.includes(7), 'journey completed gains 7');
-    assert.equal(await page.evaluate(() => window.GardenJourney.blocked()), true, 'the film counts as a dialog');
-    await page.waitForTimeout(3000);
-    await shot(page, 'l7-6-film-start');
-    await page.evaluate(() => window.HGL7Cutscene.seek(20)); await page.waitForTimeout(700);
-    await shot(page, 'l7-6b-film-kittens');
-    await page.evaluate(() => window.HGL7Cutscene.seek(40)); await page.waitForTimeout(700);
-    await shot(page, 'l7-6c-film-wide');
-    await page.evaluate(() => window.HGL7Cutscene.seek(47)); await page.waitForTimeout(900);
-    await shot(page, 'l7-6d-film-title');
-    await page.evaluate(() => window.HGL7Cutscene.seek(51.5)); await page.waitForTimeout(1200);
-    await shot(page, 'l7-7-film-card');
-    const btn = await center(page, '.l7f-card-btn');
-    await page.touchscreen.tap(btn.x, btn.y);
-    await page.waitForSelector('#holoOv:not([hidden])', { timeout: 5000 });
-    const hs = await page.evaluate(() => window.__holoCards.state());
-    assert.equal(hs.level, 7); assert.equal(hs.mode, 'reveal'); assert.equal(hs.face, 'film', 'card 7 face painted from the chapter art');
-    assert.equal(await page.evaluate(() => document.querySelector('#holoOv .hc-title').textContent), '暮色春信 · SAR');
-    await page.waitForTimeout(1800);
-    await shot(page, 'l7-8-holo-card');
-    await page.locator('#holoTake').click();
-    await page.waitForSelector('#journeyPanel:not([hidden])', { timeout: 5000 });
-    await page.waitForTimeout(500);
-    const album = await page.evaluate(() => ({ slots: document.querySelectorAll('#journeyContent [data-holo-card], #journeyContent .hc-slot').length, text: document.getElementById('journeyContent').textContent }));
-    log('album ' + JSON.stringify(album.slots));
-    assert.ok(/7\s*\/\s*7/.test(album.text), 'album says 7 / 7: ' + album.text.slice(0, 200));
-    await shot(page, 'l7-9-album');
-    const s2 = await saved(page);
-    assert.deepEqual(s2.holo.owned, [1, 2, 3, 4, 5, 6, 7], 'card 7 joins the album once');
-    assert.equal(await page.evaluate(() => window.HGL7Host.active()), false);
-    await context.close();
-
-    /* ---- R: reload keeps the clear; closing the album -> replay from 拾鸢 ---- */
-    ({ context, page } = await fresh(Object.assign(l6Done(), { [KEY]: s2, 'healingGarden.kittens.v1': { total: 20, ended: true, level: 7 } })));
-    await page.goto(base);
-    await start(page);
-    assert.equal(await lv(page), 7, 'remembered level 7 reopens without ?level=7');
-    await page.waitForSelector('.l7-layer', { timeout: 5000 });
-    assert.equal((await st(page)).stage, 'gather', 'a cleared chapter replays from 拾鸢');
-    assert.ok(!/猫咪存档/.test(await notice(page)), 'a level-7 kittens save is valid');
-    await page.evaluate(() => document.getElementById('kitLevelBtn').click());
+    await page.waitForFunction(() => SpringChapter.debug().blender === 2);
+    const xp0 = await page.evaluate(() => __journey.state().xp);
+    const before = await page.evaluate(() => __journey.state().progress);
+    assert.equal(await page.evaluate(() => GardenClip.world.island.getObjectByName('spring-meadow').parent === GardenClip.world.island), true);
+    await page.locator('#gpBookBtn').tap();
     await page.waitForSelector('#journeyPanel:not([hidden])');
-    const row2 = await page.evaluate(() => document.querySelector('[data-jr-go="7"]').closest('section').textContent);
-    assert.ok(/已完成/.test(row2) && /3 \/ 3 封春信/.test(row2), '选关 row 07 cleared: ' + row2);
-    await page.evaluate(() => document.querySelector('[data-jr-tab="collection"]').click());
-    const coll = await page.evaluate(() => document.getElementById('journeyContent').textContent);
-    assert.ok(/闪卡卡册 · 7 \/ 7/.test(coll) && /春信手记/.test(coll), '收藏: 7 / 7 and 春信手记: ' + coll.slice(0, 160));
-    await shot(page, 'l7-10-collection');
-    const s3 = await saved(page);
-    assert.equal(s3.spring.cleared, true); assert.deepEqual(s3.holo.owned, [1, 2, 3, 4, 5, 6, 7]);
-    // leave level 7 from 选关: the overlay goes away, level 6 comes back
-    await page.evaluate(() => document.querySelector('[data-jr-tab="journey"]').click());
+    assert.match(await page.locator('#journeyContent').innerText(), /春信手记/);
+    assert.equal(await page.locator('[data-jr-tab="collection"]').getAttribute('aria-selected'), 'true');
+    assert.equal(await page.evaluate(() => GardenFocus.isCurrent('journeyPanel') && springDock.inert), true);
+    await page.locator('#journeyClose').tap();
+    const zoom = () => page.evaluate(() => GardenClip.world.camera.position.length());
+    const radius = await zoom(); await page.mouse.move(190, 400); await page.mouse.wheel(0, -180);
+    await page.waitForFunction(r => GardenClip.world.camera.position.length() < r - .2, radius);
+    await page.mouse.wheel(0, 220);
+    log('real island and book');
+    for (const i of [2, 0, 1]) await tap(page, (await dbg(page)).parts[i]);
+    await waitStage(page, 'mend');
+    assert.equal(await page.evaluate(() => __journey.state().xp), xp0 + 15);
+    await reload(page, 'mend');
+    // Rotate in the middle of repair, then cancel a real touch drag on top of the frame.
+    await page.setViewportSize({width:844,height:390});
+    await page.waitForFunction(() => SpringChapter.debug().paper.y < 350);
+    const {paper,frame} = await dbg(page);
+    assert(paper.x > frame.x && frame.y > 50);
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints:p ? [p] : []});
+    for (const end of ['touchCancel', 'touchEnd']) {
+      await touch('touchStart', paper); await touch('touchMove', frame); await touch(end);
+      assert.equal((await st(page)).snapped, end === 'touchEnd');
+    }
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(() => SpringChapter.debug().frame.y > 350);
+    await tap(page, (await dbg(page)).bow);
+    await waitStage(page, 'launch'); await reload(page, 'launch');
+    await enter(page, 'Launch'); await waitStage(page, 'soar');
+    log('flight');
+    for (const [width,height] of [[844,390],[1280,720],[390,844]]) {
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(() => Math.abs(GardenClip.world.camera.aspect - innerWidth/innerHeight)<.01);
+      await page.waitForTimeout(300);
+      assert(await page.evaluate(() => SpringChapter.debug().rings.every(p => {
+        const el = document.elementFromPoint(p.x, p.y);
+        return el === __l3Render.domElement && p.y > 20 && p.x > 20 && p.x < innerWidth - 20;
+      })), 'all ring centres accept input at ' + width);
+    }
+    assert.deepEqual((await st(page)).rings, [], 'idle flight grants nothing');
+    await shot(page, 'l7-4-soar');
+    await tap(page, (await dbg(page)).rings[3]);
+    await page.waitForFunction(() => SpringChapter.debug().run.rings.includes(3));
+    await reload(page, 'soar');
+    assert.deepEqual((await st(page)).rings, [3]);
+    await page.keyboard.down('ArrowUp');
+    assert.equal((await dbg(page)).holding, true);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    assert.equal((await dbg(page)).holding, false);
+    await page.keyboard.up('ArrowUp');
+    while ((await st(page)).stage === 'soar') await guide(page);
+    await reload(page, 'post');
+    assert.equal((await st(page)).rings.length,5);
+    await guide(page); await guide(page);
+    // A real panel must suspend all active-time state, even with assistance pending.
+    await page.evaluate(() => { springGuide.click(); kitLevelBtn.click(); });
+    await page.waitForSelector('#journeyPanel:not([hidden])');
+    const paused = await dbg(page); assert.equal(paused.run.letters,2);
+    await page.waitForTimeout(2200);
+    assert.deepEqual((await dbg(page)).run, paused.run);
+    assert.equal(await page.evaluate(() => __l7Cutscene.busy()),false);
+    await page.locator('#journeyClose').click();
+    await page.waitForFunction(() => SpringChapter.debug().run.done);
+    await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).spring.cleared, KEY);
+    const won = await saved(page);
+    assert.equal(won.spring.clears,1); assert.equal(won.spring.seen.length,6);
+    assert.deepEqual(won.completed,[1,2,3,4,5,6,7]); assert.deepEqual(won.holo.owned,[1,2,3,4,5,6]);
+    for (const k of ['snow','lotus','chimes','lamps']) assert.deepEqual(won[k],before[k],k+' unchanged');
+    assert.equal(await page.evaluate(() => __journey.state().xp),xp0 + 50);
+    await page.waitForFunction(() => __l7Cutscene.staged() && GardenFocus.isCurrent('l7cs'));
+    log('saved clear and automatic film');
+    assert.equal(await page.locator('#springEnding').isVisible(),false);
+    await page.evaluate(() => { __l7Cutscene.pause(); __l7Cutscene.seek(44); });
+    await page.waitForFunction(() => __holoCards.faceSource(7) === 'film');
+    await shot(page, 'l7-film-wide');
+    await page.locator('#l7csSkip').click();
+    await page.waitForTimeout(700); await page.locator('#l7csGo').click();
+    await page.waitForFunction(() => GardenFocus.isCurrent('holoOv'));
+    assert.equal(await page.locator('#holoOv .hc-title').textContent(),'暮色春信 · SAR');
+    assert.equal(await page.locator('#springEnding').isVisible(),false);
+    await page.locator('#holoTake').click();
+    await page.waitForFunction(() => GardenFocus.isCurrent('springEnding'));
+    assert.match(await page.locator('#springEnding .jr-card').innerText(),/风记得每一封信/);
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id),'springAlbum');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-holo-card="7"]');
+    assert.match(await page.locator('#journeyContent').innerText(),/7 \/ 7/);
+    await page.locator('[data-holo-card="7"]').click();
+    assert.equal(await page.evaluate(() => __holoCards.mode()),'view');
+    await page.locator('#holoTake').click(); await page.locator('#journeyClose').click();
+    await page.waitForTimeout(650);
+    assert.equal((await st(page)).done,true);
+    await reload(page,'post');
+    await enter(page,'Finale'); await page.locator('#l7csSkip').click();
+    await page.waitForTimeout(700); await page.locator('#l7csGo').click();
+    await page.locator('#holoTake').click(); await page.locator('#springStay').click();
+    assert.deepEqual((await saved(page)).spring,won.spring,'rewatch keeps original result');
+    await enter(page,'Replay'); await waitStage(page,'gather');
+    assert.equal((await st(page)).clears,1);
+    assert.equal((await st(page)).seen.length,6);
+    assert.deepEqual((await saved(page)).holo.owned,[1,2,3,4,5,6,7]);
+    await page.locator('#kitLevelBtn').click();
     await page.locator('[data-jr-go="6"]').click();
-    await page.waitForTimeout(800);
-    assert.equal(await lv(page), 6);
-    assert.equal(await page.evaluate(() => !!document.querySelector('.l7-layer') || window.HGL7Host.active()), false, 'level 7 leaves cleanly');
-    assert.equal(await page.evaluate(() => window.GardenAudio.isMusicOn()), true);
+    await page.waitForFunction(() => SnowChapter.isActive());
+    assert.equal((await dbg(page)).visible,false);
+    assert.equal(await page.evaluate(() => GardenAudio.isMusicOn()),true);
     await context.close();
-
+    log('claim, album, rewatch, replay and return to 6');
     /* ---- F: fresh saves ---- */
     ({ context, page } = await fresh(null));
     await page.goto(base + '?level=7');
     await start(page);
     assert.equal(await lv(page), 7, '?level=7 boots level 7 on a fresh save');
-    await page.waitForSelector('.l7-layer', { timeout: 5000 });
+    await page.waitForSelector('#springDock');
     await page.waitForTimeout(500);
     await shot(page, 'l7-11-fresh-direct');
     await context.close();
@@ -207,7 +219,7 @@ const l6Done = () => ({
     await start(page);
     assert.equal(await lv(page), 1, 'a fresh save opens on level 1');
     assert.equal(await page.evaluate(() => window.GardenJourney.unlocked(7)), false, 'level 7 is locked on a fresh save');
-    assert.equal(await page.evaluate(() => !!document.querySelector('.l7-layer')), false);
+    assert.equal(await page.evaluate(() => !!window.SpringChapter?.isActive()), false);
     await page.evaluate(() => window.__kittens.setLevel(7)); await page.waitForTimeout(300);
     assert.equal(await lv(page), 1, 'setLevel(7) refuses while locked');
     await shot(page, 'l1-fresh');
@@ -219,7 +231,7 @@ const l6Done = () => ({
     await start(page);
     assert.equal(await lv(page), 6);
     assert.equal(await page.evaluate(() => window.SnowChapter.isActive()), true, 'level 6 chapter active');
-    assert.equal(await page.evaluate(() => !!document.querySelector('.l7-layer')), false);
+    assert.equal(await page.evaluate(() => !!window.SpringChapter?.isActive()), false);
     await shot(page, 'l6-boot');
     await context.close();
 

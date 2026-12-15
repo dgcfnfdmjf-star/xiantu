@@ -1,7 +1,7 @@
 'use strict';
 // End-to-end verification for:
 //  ② Splitting the 3.5 MB single file into per-chapter lazy chunks with first-screen <= 2.5 MB.
-//  ③ Appending ?v=<sha256-8> query hashes to cats/*.glb, audio (nightvoyage-bgm.mp3, l7-*.mp3),
+//  ③ Appending ?v=<sha256-8> query hashes to cats/*.glb, audio (nightvoyage-bgm.mp3),
 //     L7 images, and all lazy chunks.
 // Run: node games/healing-game/tests/lazy-bundle-hash-browser.cjs
 const assert = require('node:assert/strict');
@@ -137,12 +137,15 @@ function sha8(rel) {
     const d6 = await enterAndWait(6, () => window.SnowChapter && !window.SnowChapter._stub && window.SnowChapter.debug().built);
     assert.ok(d6.some(r => r.rel === 'chunks/l6-chapter.js'), 'L6 lazy-loads chunks/l6-chapter.js');
 
-    const d7 = await enterAndWait(7, () => window.HGL7Host && window.HGL7Host.active() && document.querySelector('.l7-layer'));
+    const d7 = await enterAndWait(7, () => window.SpringChapter && SpringChapter.isActive() && document.querySelector('#springDock'));
     await page.waitForTimeout(600);
-    const l7All = served.filter(r => r.rel.startsWith('l7/') || r.rel === 'chunks/l7-chapter.js');
+    assert.ok(!d7.some(r => r.rel === 'chunks/l7-cutscene.js'), 'gather does not load the film');
+    await page.evaluate(() => window.__gardenLazy.ensureCutscene(7).then(f => f.ready()));
+    const l7All = served.filter(r => r.rel.startsWith('l7/') || r.rel.startsWith('chunks/l7-'));
+    assert.ok(l7All.some(r => r.rel === 'chunks/l7-cutscene.js'), 'L7 film loads on demand');
     assert.ok(l7All.some(r => r.rel === 'chunks/l7-chapter.js'), 'L7 lazy-loads chunks/l7-chapter.js');
     assert.ok(l7All.some(r => r.rel === 'l7/l7-kite.png'), 'L7 lazy-loads l7/l7-kite.png with ?v=hash');
-    assert.ok(l7All.some(r => r.rel === 'l7/l7-bgm.mp3'), 'L7 lazy-loads l7/l7-bgm.mp3 with ?v=hash');
+    assert.ok(!l7All.some(r => r.rel.endsWith('.mp3')), 'spring synth needs no recording');
     for (const r of l7All) assert.equal(r.v, sha8(r.rel), `L7 asset hash mismatch for ${r.rel}`);
 
     assert.deepEqual(external, [], 'zero external requests');
