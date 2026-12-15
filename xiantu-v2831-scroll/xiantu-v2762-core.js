@@ -2556,8 +2556,37 @@
       const state=normalizeLongevity(p?.longevity);
       return Object.entries(LONGEVITY_PILLS).reduce((sum,[name,d])=>sum+state.uses[name]*d.years,0);
     }
+    const ORIGIN_TRAITS_V2868127 = Object.freeze({
+      sword_vow: Object.freeze({
+        id: 'sword_vow',
+        name: '断情剑心',
+        icon: '⚔️',
+        short: '攻击+12% · 暴击+5% · 首破必成',
+        desc: '情断青石桥，以断念砺剑心：攻击 +12%、暴击率 +5%，凡人首破必成。',
+        atkPct: 0.12,
+        crit: 0.05
+      }),
+      azure_heart: Object.freeze({
+        id: 'azure_heart',
+        name: '念旧青云',
+        icon: '🌿',
+        short: '修为+15% · 气血+10% · 寿元+8年 · 首破必成',
+        desc: '留存旧约木牌，守心问道：修为获取 +15%、气血上限 +10%、寿元上限 +8年，凡人首破必成。',
+        expPct: 0.15,
+        hpPct: 0.10,
+        life: 8
+      })
+    });
+    function getOriginTraitV2868127(p=player) {
+      const id = p?.originTraitV2868127;
+      return id && Object.hasOwn(ORIGIN_TRAITS_V2868127, id) ? ORIGIN_TRAITS_V2868127[id] : null;
+    }
+    function getMortalPhaseLifespanV2868127(p=player) {
+      if (!p || (Number(p.level) || 0) !== 0) return 0;
+      return Math.max(0, Math.min(3, Math.floor(Number(p.phase) || 0))) * 5;
+    }
     function getTotalMaxLifespan(p=player) {
-      return Math.max(1,calculateMaxLifespan(p?.level||0)+getLongevityBonus(p)+Math.max(0,Number(p?.realmLifeCreditV2793)||0)+daoBonusesV286883(p).life);
+      return Math.max(1,calculateMaxLifespan(p?.level||0)+getMortalPhaseLifespanV2868127(p)+(getOriginTraitV2868127(p)?.life||0)+getLongevityBonus(p)+Math.max(0,Number(p?.realmLifeCreditV2793)||0)+daoBonusesV286883(p).life);
     }
     function useLongevityPill(name) {
       const d=LONGEVITY_PILLS[name];
@@ -2756,7 +2785,7 @@
       const romanceHeartPenalty=getHeartDemonBreakthroughPenalty();
       statusPenalty+=romanceHeartPenalty;
       const heartDemonRisk=level>=3?Math.min(.75,.10+(level-3)*.03+(player.heartDemon?.broken?0:.08)):0;
-      const {failures}=breakthroughProtectionV28683(),guaranteed=failures>=5&&!isFinalTribulationGate(),pityBonus=isFinalTribulationGate()?0:failures*.15;
+      const {failures}=breakthroughProtectionV28683(),firstMortalGuaranteed=level===0&&phase===0&&!!getOriginTraitV2868127(),guaranteed=firstMortalGuaranteed||(failures>=5&&!isFinalTribulationGate()),pityBonus=isFinalTribulationGate()?0:failures*.15;
       const rate=guaranteed?1:Math.min(.95,Math.max(.05,Math.min(.95,base+pillBonus+sectBonus-statusPenalty))+pityBonus);
       const details={rate,base,failures,guaranteed,pityBonus,pillName,heartDemonRisk,hasHeartDemon:hasStatusEffect('xinmo'),pillBonus,sectBonus,statusPenalty};
       if(daoActiveV286883(level,phase)){
@@ -2948,7 +2977,7 @@
       const hdEl=set('panelHeartDemon',getHeartDemonDescription()); if(hdEl) hdEl.style.color=player.heartDemon?.broken?'#69f0ae':'#d9b5ec';
       set('panelRivalState',getRivalV2Status());
       const statuses=document.getElementById('panelStatuses');
-      if(statuses){let arr=(player.statusEffects||[]).map(e=>({...e,_region:false}));if(activeRegionDebuff)arr.push({name:activeRegionDebuff.desc,icon:'🗺️',type:'debuff',_region:true});if(activeRegionBuff)arr.push({name:activeRegionBuff.desc,icon:'🗺️',type:'buff',_region:true});statuses.innerHTML=arr.length?arr.map(e=>`<span class="status-tag ${e._region?'region':e.type==='buff'?'buff':'debuff'}" title="${e.desc||e.name||''}">${e.icon||'•'} ${e.name||e.desc}${Number(e.remainingDays)>0?` (${Math.ceil(e.remainingDays)}天)`:''}</span>`).join(''):'<span style="color:#888;font-size:12px">无特殊状态</span>';}
+      if(statuses){let arr=(player.statusEffects||[]).map(e=>({...e,_region:false}));const originTrait=getOriginTraitV2868127();if(originTrait)arr.unshift({name:`命格·${originTrait.name}（${originTrait.short}）`,icon:originTrait.icon,type:'buff',desc:originTrait.desc,_origin:true});if(activeRegionDebuff)arr.push({name:activeRegionDebuff.desc,icon:'🗺️',type:'debuff',_region:true});if(activeRegionBuff)arr.push({name:activeRegionBuff.desc,icon:'🗺️',type:'buff',_region:true});statuses.innerHTML=arr.length?arr.map(e=>`<span class="status-tag ${e._origin?'origin-trait-tag-v2868127 buff':e._region?'region':e.type==='buff'?'buff':'debuff'}" title="${escapeGameText(e.desc||e.name||'')}">${e.icon||'•'} ${escapeGameText(e.name||e.desc)}${Number(e.remainingDays)>0?` (${Math.ceil(e.remainingDays)}天)`:''}</span>`).join(''):'<span style="color:#888;font-size:12px">无特殊状态</span>';}
       const eq=document.getElementById('panelEquipmentFull');if(eq){const filled=Object.entries(player.equipment||{}).filter(([,v])=>v);let h=filled.slice(0,7).map(([slot,name])=>{const s=EQUIPMENT_SLOTS[slot],d=getEquipData(name),q=d?getQualityInfo(d.quality):null;return `<span class="equip-slot" style="color:${q?.color||'#ffd96f'}"><span class="xt-inline-glyph-v2868122">${equipSlotIconV2868122(slot)}</span> ${name}</span>`}).join('');h+=`<span class="equip-slot" style="cursor:pointer;border-color:#ffd76a" onclick="showEquipmentPanel()">🎒 查看全部 ${filled.length}/${Object.keys(EQUIPMENT_SLOTS).length}</span>`;if(player.activeArtifact){const t=ARTIFACT_TYPES[player.activeArtifact.type];h+=`<span class="equip-slot" style="color:#ff8cff">旧法宝：${t?.icon||'🔮'} ${player.activeArtifact.name}+${player.activeArtifact.level}</span>`;}if(player.activePet){const t=PET_TYPES[player.activePet.type];h+=`<span class="equip-slot" style="color:#79e8ff">🐾 ${t?.icon||'🐾'} ${player.activePet.name} Lv.${player.activePet.level}</span>`;}eq.innerHTML=h||'<span style="color:#888;font-size:12px">未装备</span>';}
     }
 
@@ -3136,7 +3165,13 @@
       const realm = CULTIVATION_REALMS[player.level] || CULTIVATION_REALMS[0];
       const base = Number(realm[type]) || 0;
       const phase = Math.max(0, Math.min(3, Number(player.phase) || 0));
-      return Math.floor(base * getRealmStageMultiplierV2794(player.level,phase));
+      const scaled = Math.floor(base * getRealmStageMultiplierV2794(player.level,phase));
+      if (player.level === 0 && phase > 0) {
+        if (type === 'atkBonus') return scaled + phase * 3;
+        if (type === 'defBonus') return scaled + phase * 2;
+        if (type === 'hpBonus') return scaled + phase * 18;
+      }
+      return scaled;
     }
 
     function syncUnlockedSkills() {
@@ -5923,6 +5958,8 @@
         master: '',
         disciples: [],
         statusEffects: [],
+        originTraitV2868127: null,
+        firstDuelDropDoneV2868127: false,
         // 男主心魔执念：证明自己“配得上被选择”的旧结
         heartDemon: { attachment:60, type:'worth', broken:false, triggerCount:0 },
         // 苏晚晴隐藏状态：不直接展示数值，仅用于剧情判定
@@ -5953,6 +5990,8 @@
         ...saved,
         equipment: normalizeEquipmentSlots(saved.equipment || {}),
         equipmentInventory: Array.isArray(saved.equipmentInventory) ? saved.equipmentInventory.filter(n=>typeof n==='string') : [],
+        originTraitV2868127: saved?.originTraitV2868127 && Object.hasOwn(ORIGIN_TRAITS_V2868127, saved.originTraitV2868127) ? saved.originTraitV2868127 : null,
+        firstDuelDropDoneV2868127: !!saved?.firstDuelDropDoneV2868127,
         activeSetBonuses: Array.isArray(saved.activeSetBonuses) ? saved.activeSetBonuses.filter(n=>EQUIPMENT_SET_BONUSES[n]) : [],
         breakthrough: {
           ...base.breakthrough,
@@ -6960,7 +6999,8 @@
     function getAtk(equipment){
       let atk=player.baseAtk+getPhaseScaledBonus('atkBonus')+getEquipAtk(equipment)+calculateFurnitureBonus().atk;
       if(player.activePet){const t=PET_TYPES[player.activePet.type];if(t?.bonus?.type==='atk')atk+=t.bonus.value+player.activePet.level*2;}
-      return Math.floor(atk*(1+(gearModsV2790(equipment).atkPct||0))*(1+miniBoonV286840('atk'))*(1+daoBonusesV286883().stat));
+      const traitAtk=1+(getOriginTraitV2868127()?.atkPct||0);
+      return Math.floor(atk*(1+(gearModsV2790(equipment).atkPct||0))*(1+miniBoonV286840('atk'))*(1+daoBonusesV286883().stat)*traitAtk);
     }
     
     function getDef(){
@@ -6974,7 +7014,7 @@
     
     function getDamageBonusWithSet(){return getSetBonusStats().damage||0;}
     
-    function getMaxHp(){let max=player.maxHp+getPhaseScaledBonus('hpBonus')+getEquipHp();if(activeRegionDebuff?.type==='corruption')max=Math.floor(max*.90);return Math.max(1,Math.floor(max*(1+(gearModsV2790().hpPct||0))*(1+ownerPetTraitBonusV286849('hp'))*(1+daoBonusesV286883().stat)));}
+    function getMaxHp(){let max=player.maxHp+getPhaseScaledBonus('hpBonus')+getEquipHp();if(activeRegionDebuff?.type==='corruption')max=Math.floor(max*.90);const traitHp=1+(getOriginTraitV2868127()?.hpPct||0);return Math.max(1,Math.floor(max*(1+(gearModsV2790().hpPct||0))*(1+ownerPetTraitBonusV286849('hp'))*(1+daoBonusesV286883().stat)*traitHp));}
     
     function getMaxMp(){const base=Math.max(0,Number(player.maxMp)||0)+Math.floor(player.level*12+(player.phase||0)*4);let max=base*2+getEquipMp();return Math.max(1,Math.floor(max*(1+(gearModsV2790().mpPct||0))));}
 
@@ -7003,7 +7043,7 @@
       return mult;
     }
     
-    function getCritRate(){let crit=.10+getEquipCrit()/100+(gearModsV2790().crit||0);if(player.activePet){const t=PET_TYPES[player.activePet.type];if(t?.bonus?.type==='crit')crit+=t.bonus.value+player.activePet.level*.01;}return Math.min(crit,.60);}
+    function getCritRate(){let crit=.10+getEquipCrit()/100+(gearModsV2790().crit||0)+(getOriginTraitV2868127()?.crit||0);if(player.activePet){const t=PET_TYPES[player.activePet.type];if(t?.bonus?.type==='crit')crit+=t.bonus.value+player.activePet.level*.01;}return Math.min(crit,.60);}
     
 
     function getCritDamage(){return 1.5+getEquipCritDmg()/100+(gearModsV2790().critDmg||0)+miniBoonV286840('crit');}
@@ -7026,7 +7066,7 @@
       return (player?.statusEffects||[]).reduce((days,e)=>e?.id==='daoshangV286883'&&Number.isFinite(Number(e.remainingDays))?Math.max(days,Math.max(0,Number(e.remainingDays))):days,0);
     }
     function getExpBonus(elapsedDays=0) {
-      let bonus = 1;
+      let bonus = 1 + (getOriginTraitV2868127()?.expPct || 0);
       if (player.activeArtifact) {
         const artType = ARTIFACT_TYPES[player.activeArtifact.type];
         if (artType.effect.type === 'exp') {
@@ -7158,7 +7198,7 @@
       return {name:src.name,hp:src.hp,maxHp:src.hp,atk:src.atk,def:src.def,gold:src.gold,exp:src.exp,phases:src.phases,skills:src.skills,phaseMessages:src.phaseMessages};
     }
     function balanceEnemyV2802(enemy,isBoss=false,isTrib=false){
-      if(!enemy||enemy._isTutorial||enemy.tournamentFight||enemy._nightRivalV2810||[4,9].includes(enemy._rainChapterV286822)||authoredStoryCombatV286835(enemy))return enemy;
+      if(!enemy||enemy._isTutorial||enemy._firstDuelV2868127||enemy.tournamentFight||enemy._nightRivalV2810||[4,9].includes(enemy._rainChapterV286822)||authoredStoryCombatV286835(enemy))return enemy;
       ensureEnemyRealm(enemy);
       const lv=Math.max(0,Math.min(CULTIVATION_REALMS.length-1,Number(enemy._realmLevel)||0));
       const ph=Math.max(0,Math.min(3,Number(enemy._realmPhase)||0));
@@ -7966,6 +8006,46 @@
       return name;
     }
 
+    function guaranteeFirstDuelEquipmentDropV2868127(enemy) {
+      if (!player || player.firstDuelDropDoneV2868127 || typeof EQUIPMENT_DB === 'undefined' || !EQUIPMENT_DB) return null;
+      const owned = new Set([...(player.equipmentInventory || []), ...Object.values(player.equipment || {}).filter(Boolean)]);
+      const priority = ['木剑', '布衣', '素云冠', '麻布护腕', '草鞋', '铁戒'];
+      const picked = priority.find(n => EQUIPMENT_DB[n] && !owned.has(n)) || priority.find(n => EQUIPMENT_DB[n]) || null;
+      if (!picked) return null;
+      if (!Array.isArray(player.equipmentInventory)) player.equipmentInventory = [];
+      player.equipmentInventory.push(picked);
+      player.firstDuelDropDoneV2868127 = true;
+      const data = EQUIPMENT_DB[picked];
+      const q = EQUIPMENT_QUALITIES[data?.quality] || { name: '凡品', icon: '', color: '#ffd98a' };
+      addCombatLog(`🎁 首战必掉装备：${q.icon || ''} ${q.name}【${picked}】！`, 'gold');
+      playSound?.('item');
+      return picked;
+    }
+
+    function startFirstDuelQuickV2868127() {
+      if (!player) return;
+      closeWorldOverlay();
+      if (typeof closeTutorialBubble === 'function') closeTutorialBubble();
+      if (typeof tutorialState !== 'undefined') tutorialState.active = false;
+      player.location = 'world';
+      player.hp = getMaxHp();
+      player.mp = getMaxMp();
+      const wolf = {
+        name: '青云村外妖狼',
+        hp: 135,
+        maxHp: 135,
+        atk: 14,
+        def: 4,
+        gold: 45,
+        exp: 35,
+        _realmLevel: 0,
+        _realmPhase: 0,
+        _regionId: 'south',
+        _firstDuelV2868127: true
+      };
+      startCombat(wolf, false, false, null);
+    }
+
     function rollWorldMonsterBonusGold(enemy) {
       if (!enemy) return 0;
       const region = (typeof getRegionInfo === 'function') ? getRegionInfo(enemy._regionId || currentRegion || 'south') : null;
@@ -8001,7 +8081,7 @@
         const tournamentFightV2764 = !!currentEnemy?.tournamentFight;
         const tournamentEnemyV2779=currentEnemy;
         let shouldBreakthroughV2764 = false;
-        const rewardOwnerV2838=player,rewardBeforeV2838={gold:player.gold,exp:player.exp,lootV2868118:typeof lootSnapshotV2868118==='function'?lootSnapshotV2868118():null};
+        const rewardOwnerV2838=player,rewardBeforeV2838={gold:player.gold,exp:player.exp,firstDuelV2868127:!!currentEnemy?._firstDuelV2868127,lootV2868118:typeof lootSnapshotV2868118==='function'?lootSnapshotV2868118():null};
         beginCombatFinishV2764('victory', {disabled:true, watchdogDelay:3200});
         (() => {
           try {
@@ -8094,11 +8174,16 @@
           if (!isBossFight && !isTribulation && !currentEnemy?._isTutorial && !currentEnemy?._isTaskBattle) {
             playSound('victory');
 
-            // 地图上可见的游荡怪：额外灵石 + 概率装备。
+            // 地图上可见的游荡怪、采药追狼或首战妖狼：额外灵石 + 装备掉落（凡人首场实战争胜必掉装备）。
             // 其它普通战斗仍保留原材料、丹药、宠物和法宝掉落。
-            if (currentMonsterRef || currentEnemy._herbalistPursuit) {
+            let droppedEquipV2868127 = null;
+            if (currentMonsterRef || currentEnemy._herbalistPursuit || currentEnemy._firstDuelV2868127) {
               rollWorldMonsterBonusGold(currentEnemy);
-              rollWorldMonsterEquipmentDrop(currentEnemy);
+              droppedEquipV2868127 = rollWorldMonsterEquipmentDrop(currentEnemy);
+            }
+            if (!player.firstDuelDropDoneV2868127 && !currentEnemy?.tournamentFight && (currentEnemy._firstDuelV2868127 || (player.level || 0) === 0)) {
+              if (droppedEquipV2868127) player.firstDuelDropDoneV2868127 = true;
+              else droppedEquipV2868127 = guaranteeFirstDuelEquipmentDropV2868127(currentEnemy);
             }
             
             // 更新击杀数成就
@@ -8891,12 +8976,14 @@
       const newSkills=(after.skills||[]).filter(n=>!(before.skills||[]).includes(n));
       const newRegions=(after.unlockedRegions||[]).filter(id=>!(before.unlockedRegions||[]).includes(id));
       const regionText=newRegions.map(id=>getRegionInfo?.(id)?.shortName||id).join('、');
+      const lifeGain=d(after.lifespan,before.lifespan);
       const html=`<div class="breakthrough-success show" id="breakthroughSuccess">
         <div class="title">✦ ${result.ascension?'飞升成功':'突破成功'}！ ✦</div>
         <div class="subtitle">${result.fromName||before.name||''} → <span>${result.toName||after.name||getCultivationName()}</span></div>
+        ${lifeGain?`<div class="breakthrough-lifespan-banner-v2868127" role="status">⏳ 破境延寿 · 寿元上限 <strong>+${lifeGain} 年</strong>（${num(before.lifespan)}年 → ${num(after.lifespan||getTotalMaxLifespan())}年）</div>`:''}
         ${result.daoTextV286883?`<p class="breakthrough-outcome-v286883">${escapeGameText(result.daoTextV286883)}</p>`:''}
         <hr class="divider"><div class="reward-list">
-          <div class="item"><span class="icon">⏳</span><span class="label">寿元上限</span><span class="value" data-to="${num(after.lifespan||getTotalMaxLifespan())}" data-from="${fromOf(before.lifespan,after.lifespan||getTotalMaxLifespan())}"><b class="num-v2868116">${after.lifespan||getTotalMaxLifespan()}</b>${d(after.lifespan,before.lifespan)?`<small class="delta-v2868116">（+${d(after.lifespan,before.lifespan)}）</small>`:''}</span></div>
+          <div class="item${lifeGain?' item-lifespan-v2868127':''}"><span class="icon">⏳</span><span class="label">寿元上限</span><span class="value" data-to="${num(after.lifespan||getTotalMaxLifespan())}" data-from="${fromOf(before.lifespan,after.lifespan||getTotalMaxLifespan())}"><b class="num-v2868116">${after.lifespan||getTotalMaxLifespan()}</b>${lifeGain?`<small class="delta-v2868116">（+${lifeGain}）</small>`:''}</span></div>
           <div class="item"><span class="icon">⚔️</span><span class="label">攻击</span><span class="value" data-to="${num(after.atk)}" data-from="${fromOf(before.atk,after.atk)}"><b class="num-v2868116">${after.atk}</b>${d(after.atk,before.atk)?`<small class="delta-v2868116">（+${d(after.atk,before.atk)}）</small>`:''}</span></div>
           <div class="item"><span class="icon">🛡️</span><span class="label">防御</span><span class="value" data-to="${num(after.def)}" data-from="${fromOf(before.def,after.def)}"><b class="num-v2868116">${after.def}</b>${d(after.def,before.def)?`<small class="delta-v2868116">（+${d(after.def,before.def)}）</small>`:''}</span></div>
           <div class="item"><span class="icon">❤️</span><span class="label">气血上限</span><span class="value" data-to="${num(after.hp)}" data-from="${fromOf(before.hp,after.hp)}"><b class="num-v2868116">${after.hp}</b>${d(after.hp,before.hp)?`<small class="delta-v2868116">（+${d(after.hp,before.hp)}）</small>`:''}</span></div>
@@ -8906,6 +8993,11 @@
       document.getElementById('breakthroughSuccess')?.remove();
       const wrap=document.createElement('div'),panelId=Symbol('breakthroughSuccess');
       wrap.innerHTML=html;const panel=wrap.firstElementChild,owner=player;panel._v2764PanelId=panelId;panel._ownerV2905=owner;document.body.appendChild(panel);
+      if(lifeGain){
+        const lifeHud=document.getElementById('worldLifespan');
+        if(lifeHud){lifeHud.classList.remove('world-lifespan-surge-v2868127');if(!breakthroughFxStillV2868116()){lifeHud.classList.add('world-lifespan-surge-v2868127');setTimeout(()=>lifeHud.classList.remove('world-lifespan-surge-v2868127'),2200);}}
+        showFloatingText?.(`⏳ 破境延寿！寿元上限 +${lifeGain} 年`,'#ffe28a');
+      }
       animateBreakthroughSuccessV2868116(panel);
       setTimeout(()=>{if(player===owner&&panel.isConnected&&panel._v2764PanelId===panelId)closeBreakthroughSuccess(true)},5200);
     }
@@ -11509,7 +11601,8 @@ function villageEnhanceV286897(){
         <p>老者看向你掌心那枚旧木牌：“情断未必是路断。小友根骨不凡，可愿从今日开始，只走你自己的道？”</p>
         <p>他递来一枚玉简，上面记载着入门功法。</p>
       `, [
-        { text: '🙏 接过玉简，从头修炼', action: 'prologue_accept', story: true }
+        { text: '⚔️ 握紧木牌，以情磨剑【词条：断情剑心 · 攻击+12% / 暴击+5%】', action: 'prologue_accept', trait: 'sword_vow', story: true },
+        { text: '🌿 收好木牌，守心问道【词条：念旧青云 · 修为+15% / 气血+10% / 寿元+8年】', action: 'prologue_accept', trait: 'azure_heart', story: true }
       ]);
     }
     
@@ -12032,7 +12125,13 @@ function villageEnhanceV286897(){
           startCombat(choice.enemy);
           break;
           
-        case 'prologue_accept':
+        case 'prologue_accept': {
+          if (!player.originTraitV2868127) {
+            player.originTraitV2868127 = choice.trait === 'azure_heart' ? 'azure_heart' : 'sword_vow';
+          }
+          const originTrait = getOriginTraitV2868127();
+          player.maxLifespan = getTotalMaxLifespan();
+          player.hp = getMaxHp();
           player.exp += 50;
           player.inventory.push('小还丹');
           player.materials['灵草'] = 3;
@@ -12041,9 +12140,18 @@ function villageEnhanceV286897(){
             <p>老者微微一笑："好，此玉简赠予你，内有入门功法。"</p>
             <p>"修仙之路漫漫，切记心正道直。"</p>
             <p>说完，老者化作一道金光消失不见。</p>
-            <p style="color: #69f0ae;">修为 +50，获得 小还丹、灵草x3</p>
-            <p>玉简末页刻着凌霄宗的山门。待你踏入练气期，便可凭自己的本事参加入门考核。</p>
-          `, [{ text: '踏上仙途', action: 'tutorial_begin_world', story: true }]);
+            ${originTrait ? `<p style="color:#f5dc93;font-weight:bold;">✦ 道心词条已铭刻：${originTrait.icon}【${originTrait.name}】${originTrait.short}</p>` : ''}
+            <p style="color: #69f0ae;">修为 +50（已达凡人中期突破条件），获得 小还丹、灵草x3</p>
+            <p>村外荒原已有低阶妖狼出没——可先出剑迎战（首战必掉装备），或先踏入青云原熟悉行路。</p>
+          `, [
+            { text: '踏上仙途', action: 'tutorial_begin_world', story: true },
+            { text: '⚔️ 立即迎战村外妖狼（首战必掉装备）', action: 'first_duel_quick_v2868127', story: true }
+          ]);
+          break;
+        }
+
+        case 'first_duel_quick_v2868127':
+          startFirstDuelQuickV2868127();
           break;
           
         case 'sect_exam':
@@ -16857,6 +16965,8 @@ function villageEnhanceV286897(){
       document.getElementById('worldExpBar').style.width=`${Math.max(0,Math.min(100,player.exp/need*100))}%`;
       document.getElementById('worldGold').textContent=player.gold;
       document.getElementById('worldAtk').textContent=getAtk();document.getElementById('worldDef').textContent=getDef();
+      const lifeHud=document.getElementById('worldLifespan');
+      if(lifeHud){const maxLife=getTotalMaxLifespan();const rem=Math.max(0,Math.floor(maxLife-(player.age||18)));lifeHud.textContent=`${maxLife}年`;lifeHud.title=`当前年龄 ${Math.floor(player.age||18)} 岁 · 剩余约 ${rem} 年`;}
       const timeHud=document.getElementById('worldTime');
       if(timeHud) timeHud.textContent=getGameDateLabel()+(isLingxiaoNight()?' · 夜':'');
       updateRegionStatusHUD?.();
@@ -17051,7 +17161,8 @@ function villageEnhanceV286897(){
         <p>村口，一位白发老者忽然拦住了你。他看了你一眼，又看向苏晚晴离开的方向。</p>
         <p>“少年，情之一字能断人心，也能磨人道心。你可愿看看，你自己的路究竟能走多远？”</p>
       `, [
-        { text: '握紧木牌，抬头看向老者', action: 'prologue_accept', story: true }
+        { text: '⚔️ 握紧木牌，以情磨剑【词条：断情剑心 · 攻击+12% / 暴击+5%】', action: 'prologue_accept', trait: 'sword_vow', story: true },
+        { text: '🌿 收好木牌，守心问道【词条：念旧青云 · 修为+15% / 气血+10% / 寿元+8年】', action: 'prologue_accept', trait: 'azure_heart', story: true }
       ]);
       
       // 首次保存

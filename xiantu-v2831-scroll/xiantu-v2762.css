@@ -5368,6 +5368,11 @@ html .after-battle-loot-v2868118 .loot-tile-v2868118.rare{border-color:rgba(240,
 .breakthrough-success .subtitle span{color:var(--xt-gold-100,#fbf1d3);display:inline-block;animation:xtRealmFlashV2868116 1s ease-out .15s 1 both}
 @keyframes xtRealmFlashV2868116{0%{transform:scale(.92);text-shadow:0 0 0 rgba(240,220,160,0)}35%{transform:scale(1.08);text-shadow:0 0 18px rgba(255,236,170,.95),0 0 32px rgba(212,176,106,.7)}100%{transform:scale(1);text-shadow:0 0 8px rgba(212,176,106,.35)}}
 .breakthrough-success .divider{border-top-color:var(--xt-line-gold-soft,rgba(212,176,106,.24))}
+.breakthrough-lifespan-banner-v2868127{margin:6px 0 4px;padding:7px 12px;border-radius:10px;border:1px solid rgba(240,220,160,.62);background:linear-gradient(135deg,rgba(62,92,69,.78),rgba(34,54,40,.9));color:#fff2c6;font-size:13px;line-height:1.45;text-align:center;box-shadow:0 0 18px rgba(240,220,160,.22)}
+.breakthrough-lifespan-banner-v2868127 strong{color:#ffe28a;font-size:15px}
+.breakthrough-success .reward-list .item-lifespan-v2868127{background:rgba(212,176,106,.11);border-radius:8px;padding-left:6px;padding-right:6px}
+.world-lifespan-surge-v2868127{color:#ffe48f!important;text-shadow:0 0 10px rgba(255,226,138,.85)}
+.origin-trait-tag-v2868127{border-color:rgba(240,220,160,.68)!important;color:#fff0bf!important;background:linear-gradient(135deg,rgba(64,86,58,.86),rgba(28,44,34,.92))!important}
 .breakthrough-success .reward-list{color:var(--xt-text-1,#f1e9d6)}
 .breakthrough-success .reward-list .item{border-bottom-color:rgba(140,199,176,.12)}
 .breakthrough-success .reward-list .label{color:var(--xt-text-2,#bcc6b9)}
@@ -5383,8 +5388,10 @@ html .after-battle-loot-v2868118 .loot-tile-v2868118.rare{border-color:rgba(240,
 @media (max-height:500px) and (orientation:landscape){
   .breakthrough-success{width:min(92vw,620px);max-height:92vh;padding:14px 20px 12px;top:50%}
   .breakthrough-success .title{font-size:20px;margin-bottom:2px}
-  .breakthrough-success .subtitle{font-size:14px;margin-bottom:6px}
-  .breakthrough-success .divider{margin:6px 0}
+  .breakthrough-success .subtitle{font-size:14px;margin-bottom:4px}
+  .breakthrough-lifespan-banner-v2868127{margin:2px 0;padding:4px 10px;font-size:12px}
+  .breakthrough-lifespan-banner-v2868127 strong{font-size:13px}
+  .breakthrough-success .divider{margin:5px 0}
   .breakthrough-success .reward-list{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;font-size:12px}
   .breakthrough-success .reward-list .item{padding:3px 0}
   .breakthrough-success .btn-continue{margin-top:8px;min-height:44px;width:auto;padding:8px 40px}

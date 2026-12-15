@@ -97,12 +97,12 @@
       if(!el.hasAttribute('aria-label'))el.setAttribute('aria-label',original.textContent.trim()||label);
     });
   }
-  function contextAllowed(themed=true){
+  function contextAllowed(themed=true,allowOnPath=false){
     if((themed&&!enabled())||document.hidden||typeof player==='undefined'||!player||typeof gameState==='undefined'||gameState!=='exploring'||player.breakthrough?.isAnimating)return false;
     const game=document.getElementById('gameScreen');if(!game||game.classList.contains('hidden')||!document.body.classList.contains('flat-world-active'))return false;
     if(typeof interiorV286886!=='undefined'&&interiorV286886)return false;
     if(typeof tutorialState!=='undefined'&&tutorialState.active)return false;
-    if(typeof pathOwnsMapV2901==='function'&&pathOwnsMapV2901())return false;
+    if(!allowOnPath&&typeof pathOwnsMapV2901==='function'&&pathOwnsMapV2901())return false;
     if(typeof isWorldOverlayOpen!=='function'||isWorldOverlayOpen())return false;
     if(document.getElementById('mobileQuickMenu')?.classList.contains('show'))return false;
     return !Array.from(document.querySelectorAll('.load-dialog,.tutorial-popup,.tutorial-card,#afterBattleV2838,[role="dialog"]')).some(el=>!el.hidden&&!el.classList.contains('hidden')&&el.getClientRects().length>0);
@@ -145,7 +145,7 @@
   function fxStill(){let off=false;try{off=localStorage.getItem('xiantu_map_fx_v2868104')==='off';}catch(_){}return off||root.classList.contains('xt-reduce-motion')||!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}
   function openBreak(){
     const chip=document.getElementById('xtBreakChipV2868116');
-    if(!chip||chip.hidden||Date.now()<breakBusy||!contextAllowed(false))return false;
+    if(!chip||chip.hidden||Date.now()<breakBusy||!contextAllowed(false,true))return false;
     const s=breakState();if(s.state!==chip.dataset.state||!['ready','cooling','tribulation'].includes(s.state)){schedule();return false;}
     breakBusy=Date.now()+450;
     if(typeof showRetreatBreakthroughV2798==='function')showRetreatBreakthroughV2798();
@@ -153,7 +153,7 @@
   }
   function renderBreak(){
     const realm=document.getElementById('worldRealm'),row=document.getElementById('worldExpBar')?.closest('.world-bar-row');if(!realm)return;
-    const s=started&&contextAllowed(false)?breakState():{state:'hidden'},show=['ready','cooling','tribulation'].includes(s.state);
+    const s=started&&contextAllowed(false,true)?breakState():{state:'hidden'},show=['ready','cooling','tribulation'].includes(s.state);
     let chip=document.getElementById('xtBreakChipV2868116');
     if(show&&!chip){chip=document.createElement('button');chip.type='button';chip.id='xtBreakChipV2868116';chip.className='xt-break-chip-v2868116';chip.addEventListener('click',e=>{e.stopPropagation();openBreak();});}
     if(chip&&chip.previousElementSibling!==realm)realm.insertAdjacentElement('afterend',chip);

@@ -229,7 +229,7 @@ function launchJourneyBattleV2838(id){
 let lastBattleV2838=null;
 function recordBattleSummaryV2838(enemy,before){
  if(enemy.tournamentFight){lastBattleV2838=null;return;}
- lastBattleV2838={owner:player,name:enemy.name,gold:Math.max(0,player.gold-before.gold),exp:Math.max(0,player.exp-before.exp),taskType:getTaskData(enemy._taskId)?.type||'main',drops:lootDiffV2868118(before.lootV2868118,lootSnapshotV2868118(),before.underdogV2868118)};
+ lastBattleV2838={owner:player,name:enemy.name,gold:Math.max(0,player.gold-before.gold),exp:Math.max(0,player.exp-before.exp),taskType:getTaskData(enemy._taskId)?.type||'main',firstDuelV2868127:!!before?.firstDuelV2868127,drops:lootDiffV2868118(before.lootV2868118,lootSnapshotV2868118(),before.underdogV2868118)};
 }
 // V28.68.118 loot reveal (audit A3). The core has already settled every reward; this only compares bag
 // counts from just before settlement with just after it. The list lives in lastBattleV2838 (memory only).
@@ -277,7 +277,7 @@ function countUpLootV2868118(el){
 function showAfterBattleV2838(owner){
  const r=lastBattleV2838;lastBattleV2838=null;if(!r||r.owner!==owner||player!==owner||gameState!=='exploring'||typeof tutorialState!=='undefined'&&tutorialState.active)return;
  // V28.68.114: the guided tutorial owns the screen until its last step id is done (its bubble flag drops between steps).
- if(typeof guidedTutorialUnfinishedV2868114==='function'&&guidedTutorialUnfinishedV2868114()||typeof tutorialCardOpenV2868114==='function'&&tutorialCardOpenV2868114())return;
+ if(!r.firstDuelV2868127&&(typeof guidedTutorialUnfinishedV2868114==='function'&&guidedTutorialUnfinishedV2868114()||typeof tutorialCardOpenV2868114==='function'&&tutorialCardOpenV2868114()))return;
  if(afterBattlePanelOpenV2868114())return;
  document.getElementById('afterBattleV2838')?.remove();const el=document.createElement('aside');el.id='afterBattleV2838';el.className='after-battle-v2838';el.setAttribute('aria-label','战后简报');const esc=discipleEscV2815;
  const drops=Array.isArray(r.drops)?r.drops:[];if(lootStillV2868118())el.classList.add('still-v2868118');if(drops.some(d=>d.rare))el.classList.add('has-rare-v2868118');
