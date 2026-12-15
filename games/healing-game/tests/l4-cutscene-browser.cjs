@@ -29,8 +29,10 @@ const SAVES = {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const html = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
-  for (const id of ['l1', 'l3', 'l4']) assert.equal(html.split("if (query('cutscene') !== '" + id + "') return;").length, 2, 'exactly one ' + id + ' preview gate in the build');
+  for (const id of ['l1', 'l3', 'l4']) {
+    const chunk = fs.readFileSync(path.join(SITE, 'chunks/' + id + '-cutscene.js'), 'utf8');
+    assert.equal(chunk.split("if (query('cutscene') !== '" + id + "') return;").length, 2, 'exactly one ' + id + ' preview gate in the build');
+  }
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const file = path.resolve(SITE, '.' + (name === '/' ? '/index.html' : name));
@@ -66,7 +68,7 @@ const SAVES = {
     if (page.__beforeClear) await page.__beforeClear();
     await page.locator('#chimeKey5').click();
   };
-  const cardShown = page => page.evaluate(() => !document.getElementById('chimeEnding').hidden);
+  const cardShown = page => page.evaluate(() => { const el = document.getElementById('chimeEnding'); return !!el && !el.hidden; });
   // Item 9: the level's holo keepsake card comes between the film (or the old finale) and the original card.
   const takeHolo = async page => {
     await page.waitForSelector('#holoOv:not([hidden])', { timeout: 9000 });

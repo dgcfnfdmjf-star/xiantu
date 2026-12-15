@@ -2,7 +2,7 @@
 async root=>{
  const b=root.context().browser();for(const c of b.contexts())if(c!==root.context())await c.close();await root.goto('about:blank');
  const assert=(v,m)=>{if(!v)throw Error(m)},c=await b.newContext({viewport:{width:1280,height:800},deviceScaleFactor:1}),p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
- await p.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1')throw Error('External request');if(r.request().resourceType()!=='document')return r.continue();const response=await r.fetch();let body=await response.text();
+ await p.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1')throw Error('External request');if(r.request().resourceType()!=='document'&&!/\/chunks\/l5-chapter\.js(?:\?|$)/.test(r.request().url()))return r.continue();const response=await r.fetch();let body=await response.text();
   body=body.replace('render();pose(0,0);',`window.__bay={H,group,water,moon,flowers,ripples,stations,beacons,mote,boat,lanterns,vessels,mirrorArm,mirrorTarget,leafBoats,melodyBells,pose,render,select,progress,clearPondFlowers,
    sample:function(stage,index,t,angle,ending){var s=progress();s.light=[stage,stage,stage,stage,stage,stage];s.found=stage===3?LotusRules.blooms.map(x=>x.id):[];s.leaves=[stage>0?0:1,stage>1?0:3,stage>2?0:2];s.mirror=angle;selected=index;bloomPause=0;finale=ending?7-t:0;elapsed=ending?t:0;flowers.forEach(f=>f.pulse=1);ripples.forEach(r=>r.time=.01);render();pose(0,t);},
    blendFrame:function(u){selected=3;bloomPause=.9*(1-u);progress().light[3]=3;render();pose(0,0);},

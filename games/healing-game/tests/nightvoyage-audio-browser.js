@@ -4,7 +4,7 @@ async root => {
  for(const mode of ['success','http','decode','timeout','late']) {
   const c=await browser.newContext(); const p=await c.newPage(), errors=[];p.on('pageerror',e=>errors.push(e.message));
   let release; const gate=new Promise(r=>release=r);
-  if(mode!=='success')await p.route('**/nightvoyage-bgm.mp3',async r=>{
+  if(mode!=='success')await p.route('**/nightvoyage-bgm.mp3*',async r=>{
    if(mode==='http')return r.fulfill({status:404,body:'missing'});
    if(mode==='decode')return r.fulfill({status:200,body:'broken mp3'});
    await gate; return r.continue();

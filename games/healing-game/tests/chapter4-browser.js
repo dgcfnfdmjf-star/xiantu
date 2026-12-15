@@ -5,7 +5,7 @@ async root => {
  p.on('pageerror',e=>errors.push(e.message));
  await p.route('**/*',async r=>{
   if(new URL(r.request().url()).hostname!=='127.0.0.1'){external.push(r.request().url());return r.abort()}
-  if(r.request().resourceType()!=='document')return r.continue();
+  if(r.request().resourceType()!=='document'&&!/\/chunks\/l4-chapter\.js(?:\?|$)/.test(r.request().url()))return r.continue();
   const res=await r.fetch();let html=await res.text();
   // Inspection only in this intercepted test response, absent from the release.
   html=html.replace('  renderer.setPixelRatio(DPR);','  window.__chRenderer=renderer; window.__chDraws=0; var renderOld=renderer.render; renderer.render=function(){__chDraws++;return renderOld.apply(this,arguments);};\n  renderer.setPixelRatio(DPR);');
@@ -22,7 +22,7 @@ async root => {
  await p.addInitScript(()=>{if(sessionStorage.getItem('fixture-ch4'))return;sessionStorage.setItem('fixture-ch4','yes');localStorage.setItem('hg_level2_unlocked','1');localStorage.setItem('healingGarden.kittens.v1',JSON.stringify({total:20,ended:true,level:3}));localStorage.setItem('healingGarden.journey.v1',JSON.stringify({caught:{dew:2,peach:2,amber:2,moon:2,violet:2,tide:2},lamps:[true,true,true],completed:[1,2,3],decor:[false,true,false]}));localStorage.setItem('xiantu_save','KEEP');});
  // ?l4cutscene=0: this file covers the original short 演出 (#chimeSkip, reduced motion, save first); the film that replaces it by default is covered in l4-cutscene-browser.cjs.
  await p.goto(url+'?l4cutscene=0');await start();const before=await st();assert(before.xp===90,'V7 save keeps original XP');
- await p.locator('#kitLevelBtn').click();assert(await p.locator('[data-jr-go="4"]').isEnabled(),'V7 third-clear unlocks fourth');await p.locator('[data-jr-go="4"]').click();
+ await p.locator('#kitLevelBtn').click();assert(await p.locator('[data-jr-go="4"]').isEnabled(),'V7 third-clear unlocks fourth');await p.locator('[data-jr-go="4"]').click();await p.locator('#chimeHud').waitFor({state:'visible'});
  assert((await st()).level===4,'enter fourth');assert(await p.locator('#starHud').isHidden()&&await p.locator('#chimeHud').isVisible(),'correct HUD');assert(await p.evaluate(()=>GardenAudio.currentTrackName())==='晨风来信','fourth soundtrack');
  await p.locator('#gpBookBtn').click();assert(await p.locator('.jr-item').count()===51,'51 collectible species (incl. 4 level-6 kittens)');await p.locator('#journeyClose').click();
  const previews=(await st()).progress.chimes;

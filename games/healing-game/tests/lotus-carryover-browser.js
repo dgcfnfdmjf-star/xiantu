@@ -1,13 +1,13 @@
 // Original lanterns and singing birds stay clear of the new pond actors and moon.
 async root=>{
  const c=await root.context().browser().newContext({viewport:{width:1280,height:800}}),p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
- await p.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1')throw Error('External request');if(r.request().resourceType()!=='document')return r.continue();const response=await r.fetch();let body=await response.text();
+ await p.route('**/*',async r=>{if(new URL(r.request().url()).hostname!=='127.0.0.1')throw Error('External request');if(r.request().resourceType()!=='document'&&!/\/chunks\/l5-chapter\.js(?:\?|$)/.test(r.request().url()))return r.continue();const response=await r.fetch();let body=await response.text();
   body=body.replace('render();pose(0,0);','window.__carry={H,group,moon,pose,lanterns,stations,sample:i=>{selected=Math.min(i,5);progress().light=Array(6).fill(i===6?3:0);finale=i===6?7:0;elapsed=0;render();pose(0,0);}};render();pose(0,0);');
   body=body.replace('  function updateCat(dt, t) {', '  function updateCat(dt, t) { window.__oldCat=cat.root;');
   body=body.replace('  function updateBirds(dt, t) {','  function updateBirds(dt, t) { window.__oldBirds={birds:birds,play:singBirds};');
   body=body.replace('  var lanternCol = new THREE.Color','  window.__oldLantern={release:releaseLantern,list:lanterns,step:update};\n  var lanternCol = new THREE.Color');await r.fulfill({response,body});});
  await p.addInitScript(()=>{localStorage.setItem('hg_level2_unlocked','1');localStorage.setItem('healingGarden.kittens.v1',JSON.stringify({level:1,total:20,ended:true}));localStorage.setItem('healingGarden.journey.v1',JSON.stringify({completed:[1,2,3,4],lamps:[true,true,true],chimes:{round:3}}));});
- await p.goto('http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/');await p.locator('#start').click();await p.evaluate(()=>{requestAnimationFrame=()=>0;});await p.waitForTimeout(100);
+ await p.goto('http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/');await p.locator('#start').click();await p.evaluate(()=>window.GardenJourney&&window.GardenJourney._ensureLevel&&window.GardenJourney._ensureLevel(5));await p.evaluate(()=>{requestAnimationFrame=()=>0;});await p.waitForTimeout(100);
  const result=await p.evaluate(()=>{
   const check=(v,m)=>{if(!v)throw Error(m)},W=GardenClip.world,shared=W.island.children.slice(0,15),moving=W.scene.children.filter(o=>typeof o.userData?.r==='number');let frames=0;
   for(let station=0;station<7;station++){

@@ -24,15 +24,15 @@
       if(s===10&&bar%2===1)K.musicBox(t,n[2]+24,.016,out);
     }
   });
-  var H,T,J,group=null,snow=null,snowU=null,dome=null,lanterns=[],cabin=null,windowGlow=null,cloudSprites=[];
+  var H,T,J,group=null,snow=null,snowU=null,dome=null,lanterns=[],cabin=null,windowGlow=null,cabinPool=null,cloudSprites=[];
   var active=false,staging=false,saved=null,hiddenFlowers=[],hemi=null,sun=null,temp=null,fogColor=null;
   var patch=null,patchU=[],pathStones=[],STONE_H=.024,litU=0,cats=[],homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7;
   var TOP=.25,PATH=[[.55,4.35],[.15,3.15],[-.25,1.9],[.55,.7],[.1,-.6],[-.45,-1.75],[-.5,-2.3]];
   var CABIN={x:-.5,z:-3.05},PINES=[[-2.05,-3.85,1],[1.85,-4.0,.9],[4.1,-.55,.95],[-4.2,-.55,.9],[-3.0,3.25,.85],[3.25,2.95,.8]];
-  // Island colours in snow (original V5 hex -> winter hex). Anything not listed keeps its colour.
-  var WINTER={0xa9dcb2:0xd9e3f2,0xe6b8a2:0xb7b9da,0xc6a0c0:0x9aa3cc,0xc4e8ff:0xa9c8ea,0xd8cde6:0xe7edf7,0x86c993:0xc2d0e8,0xd6c6e2:0xe3e9f5,
-    0xffc4d8:0xf3f6fc,0xffd3e2:0xeaf0fa,0xf7b6cf:0xe2eaf7,0xa9846f:0x7f6b68,0xffeaf2:0xe9effc};
-  var EMISSIVE={0x4a2034:0x26304e,0x403048:0x2a3358};
+  // Island colours in snow (original V5 hex -> deep moonlit winter night hex for crisp cat & lantern contrast). Anything not listed keeps its colour.
+  var WINTER={0xa9dcb2:0x637aa8,0xe6b8a2:0x586694,0xc6a0c0:0x4b5885,0xc4e8ff:0x5c80b4,0xd8cde6:0x8294bc,0x86c993:0x586d98,0xd6c6e2:0x7c8fb8,
+    0xffc4d8:0xa4b8dc,0xffd3e2:0x98aed4,0xf7b6cf:0x8ca3cc,0xa9846f:0x524548,0xffeaf2:0x9cb4da};
+  var EMISSIVE={0x4a2034:0x161f38,0x403048:0x18213d};
   function $(id){return document.getElementById(id);}
   function progress(){return practice||J.progress.snow;}
   function hint(){var s=progress();return R.finished(s)?'❄ 雪灯都亮了 · 小猫们都在小屋里':R.next(s)>=0?'❄ 轻点发光的那盏雪灯，把小路点亮':'❄ 点一点等在灯旁的小猫，带它回家';}
@@ -64,7 +64,7 @@
   function buildWorld(){
     if(group)return;
     group=new T.Group();group.name='snow-lantern-night';group.visible=false;H.island.add(group);
-    var snowWhite=lambert(0xf4f7fd,{emissive:0x1c2440}),dark=lambert(0x2f5a55,{emissive:0x0c1a22}),wood=lambert(0x8a5a3c,{emissive:0x2a160c}),woodDark=lambert(0x5b3a28);
+    var snowWhite=lambert(0xd4e2f7,{emissive:0x121b34}),dark=lambert(0x274d4c,{emissive:0x09141d}),wood=lambert(0x885738,{emissive:0x2c160a}),woodDark=lambert(0x523424);
     var dummy=new T.Object3D(),i;
     // Snowy pines: one instanced mesh for the green tiers, one for their snow caps (2 draw calls).
     var tier=new T.ConeGeometry(1,1,7),cap=new T.ConeGeometry(1,1,7);tier.translate(0,.5,0);cap.translate(0,.5,0);
@@ -75,11 +75,6 @@
     var trunks=new T.InstancedMesh(new T.CylinderGeometry(.07,.1,.3,5),woodDark,PINES.length);
     PINES.forEach(function(p,j){dummy.position.set(p[0],TOP+.15*p[2],p[1]);dummy.rotation.set(0,0,0);dummy.scale.set(p[2],p[2],p[2]);dummy.updateMatrix();trunks.setMatrixAt(j,dummy.matrix);});
     tiers.name='snow-pines';group.add(tiers);group.add(caps);group.add(trunks);
-    // The winding snowy path: pressed-snow stepping patches from the island's front edge to the cabin door.
-    var steps=22;patch=new T.InstancedMesh(new T.CylinderGeometry(.3,.32,STONE_H,10),lambert(0xfbfcff,{emissive:0x3a4466}),steps);patch.name='snow-path';
-    for(i=0;i<steps;i++){var q=pathAt(i/(steps-1)),sx=1+(i%3)*.08;pathStones.push([q[0],q[1],.32*sx]);dummy.position.set(q[0],TOP+STONE_H*.5,q[1]);dummy.rotation.set(0,i*.9,0);dummy.scale.set(sx,1,.82);dummy.updateMatrix();patch.setMatrixAt(i,dummy.matrix);}
-    group.add(patch);
-    for(i=0;i<steps;i++){patchU.push(i/(steps-1));patch.setColorAt(i,cool);}patch.instanceColor.needsUpdate=true;
     // The cabin: warm wood, a snow-laden roof and a glowing window that faces the default camera (+z).
     cabin=new T.Group();cabin.name='snow-cabin';cabin.position.set(CABIN.x,TOP,CABIN.z);group.add(cabin);
     mesh(new T.BoxGeometry(1.3,.8,1),wood,cabin,0,.4,0);
@@ -89,22 +84,26 @@
     var gg=new T.ShapeGeometry(gable);[.5,-.5].forEach(function(z){var m=mesh(gg,wood,cabin,0,.8,z);if(z<0)m.rotation.y=Math.PI;});
     mesh(new T.BoxGeometry(.16,.36,.16),woodDark,cabin,.35,1.25,-.15);mesh(new T.BoxGeometry(.2,.06,.2),snowWhite,cabin,.35,1.45,-.15);
     mesh(new T.PlaneGeometry(.3,.52),lambert(0x4a2c1e),cabin,-.33,.27,.505);
-    var win=new T.MeshBasicMaterial({color:0xffc566});mesh(new T.PlaneGeometry(.34,.28),win,cabin,.28,.48,.506);
+    var win=new T.MeshBasicMaterial({color:0xffcf6e});mesh(new T.PlaneGeometry(.34,.28),win,cabin,.28,.48,.506);
     mesh(new T.BoxGeometry(.4,.04,.04),woodDark,cabin,.28,.48,.52);mesh(new T.BoxGeometry(.04,.34,.04),woodDark,cabin,.28,.48,.52);
-    windowGlow=glow(cabin,0xffb252,1.5,.55,.28,.48,.62);
+    windowGlow=glow(cabin,0xffaa3c,1.75,.68,.28,.48,.62);
+    cabinPool=new T.Mesh(new T.PlaneGeometry(2.3,1.9),new T.MeshBasicMaterial({map:H.glowTex,color:0xffb24c,transparent:true,opacity:.26,depthWrite:false,blending:T.AdditiveBlending}));
+    cabinPool.rotation.x=-Math.PI/2;cabinPool.position.set(-.05,STONE_H+.01,1.0);cabin.add(cabinPool);
     mesh(new T.BoxGeometry(1.42,.05,.16),snowWhite,cabin,0,.03,.55);
     // Six unlit snow lanterns along the path, alternating sides; a side that would clip a prop flips over.
-    var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=new T.CylinderGeometry(.24,.27,.12,12),hole=new T.CircleGeometry(.075,10);
-    var holeMat=new T.MeshBasicMaterial({color:0x3a2a30});
+    var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=new T.CylinderGeometry(.24,.27,.12,12),hole=new T.CircleGeometry(.082,10),poolGeo=new T.PlaneGeometry(1.25,1.25);
+    var holeMat=new T.MeshBasicMaterial({color:0x1f1928});
     for(i=0;i<R.LANTERNS;i++){
       var u=.06+i*.15,a=pathAt(u),b=pathAt(u+.02),dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1,side=i%2?1:-1,x,z,tries;
       for(tries=0;tries<16;tries++){var off=tries<8?.62:.85;x=a[0]-dz/len*off*side;z=a[1]+dx/len*off*side;if(clear(x,z,.28))break;side=-side;if(tries%2){u+=(tries%4===1?.03:-.06);a=pathAt(u);b=pathAt(u+.02);dx=b[0]-a[0];dz=b[1]-a[1];len=Math.hypot(dx,dz)||1;}}
       var L=new T.Group();L.name='snow-lantern-'+i;L.position.set(x,TOP,z);L.scale.setScalar(1.25);group.add(L);
       mesh(base,snowWhite,L,0,.06,0);mesh(domeGeo,snowWhite,L,0,.12,0);
       var h=mesh(hole,holeMat.clone(),L,0,.2,.17);h.rotation.x=-.25;
-      var e=glow(L,0xffb860,.5,.14,0,.2,.2);
-      var ring=glow(L,0xffe2a8,.9,0,0,.16,0);
-      lanterns.push({g:L,hole:h,ember:e,ring:ring,lit:false,u:u,flash:0});
+      var e=glow(L,0xffae44,.6,.16,0,.2,.2);
+      var ring=glow(L,0xffe2a8,.95,0,0,.16,0);
+      var pool=new T.Mesh(poolGeo,new T.MeshBasicMaterial({map:H.glowTex,color:0xffa83c,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending}));
+      pool.rotation.x=-Math.PI/2;pool.position.set(0,(STONE_H+.008)/1.25,0);L.add(pool);
+      lanterns.push({g:L,hole:h,ember:e,ring:ring,pool:pool,lit:false,u:u,flash:0});
     }
     // Falling snow: one Points draw call, animated entirely in the vertex shader (no per-frame CPU writes).
     var count=H.IS_MOBILE?360:620,pos=new Float32Array(count*3),size=new Float32Array(count),phase=new Float32Array(count);
@@ -119,13 +118,62 @@
       fragmentShader:'varying float vA;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,.15,d);gl_FragColor=vec4(.93,.96,1.0,a*.9*vA);}'}));
     snow.name='snow-fall';snow.frustumCulled=false;group.add(snow);
     buildCats();
-    // A cool night wash over the existing sky (inside its 120 radius) and a few big painterly clouds.
-    dome=new T.Mesh(new T.SphereGeometry(100,24,12),new T.MeshBasicMaterial({color:0x1b2858,transparent:true,opacity:.58,side:T.BackSide,depthWrite:false,fog:false}));
+    // Build the continuous pressed-snow stepping path (main path + cat spurs + cabin porch apron) in ONE InstancedMesh draw call.
+    buildPathStones();
+    cats.forEach(function(c){c.root.position.y=groundY(c.root.position.x,c.root.position.z);});
+    // A deep moonlit night wash over the existing sky (inside its 120 radius) and a few soft painterly clouds.
+    dome=new T.Mesh(new T.SphereGeometry(100,24,12),new T.MeshBasicMaterial({color:0x10193c,transparent:true,opacity:.68,side:T.BackSide,depthWrite:false,fog:false}));
     dome.name='snow-sky-wash';dome.visible=false;H.scene.add(dome);
     var tex=paintCloud();
     [[-.9,9,1],[.5,11,1.25],[2.2,7,1.1],[3.6,10,.95],[5.0,8,1.15]].forEach(function(c){
-      var s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,opacity:.7,depthWrite:false,fog:false,color:0xd6e0fb}));
+      var s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,opacity:.56,depthWrite:false,fog:false,color:0xaec0e8}));
       s.position.set(Math.cos(c[0])*48,c[1],Math.sin(c[0])*48-6);s.scale.set(34*c[2],17*c[2],1);s.visible=false;s.name='snow-cloud';H.scene.add(s);cloudSprites.push(s);});
+  }
+  function spurPoints(from,to,lantern){
+    var pts=[from],lx=lantern?lantern.g.position.x:99,lz=lantern?lantern.g.position.z:99;
+    var mx=(from[0]+to[0])*.5,mz=(from[1]+to[1])*.5,dx=to[0]-from[0],dz=to[1]-from[1],dl=Math.hypot(dx,dz)||1;
+    var ld=Math.hypot(mx-lx,mz-lz);
+    if(ld<.46){
+      var side=((mx-lx)*(-dz/dl)+(mz-lz)*(dx/dl))>=0?1:-1;
+      mx+=(-dz/dl)*side*(.48-ld);mz+=(dx/dl)*side*(.48-ld);
+    }
+    var segs=Math.max(2,Math.ceil(dl/.24));
+    for(var s=1;s<segs;s++){var u=s/segs,v=1-u;pts.push([v*v*from[0]+2*v*u*mx+u*u*to[0],v*v*from[1]+2*v*u*mz+u*u*to[1]]);}
+    pts.push(to);
+    return pts;
+  }
+  function buildPathStones(){
+    var defs=[],i,j,dummy=new T.Object3D();
+    function addStone(x,z,u,sx,sz,rot){
+      for(var k=0;k<defs.length;k++)if(Math.hypot(defs[k].x-x,defs[k].z-z)<.16)return;
+      defs.push({x:x,z:z,u:u,sx:sx,sz:sz,rot:rot});
+    }
+    // 1. Dense main winding path (30 stones -> continuous stepping contact with zero gaps)
+    var steps=30;
+    for(i=0;i<steps;i++){var u=i/(steps-1),q=pathAt(u),sx=1.04+(i%3)*.06;addStone(q[0],q[1],u,sx,.92,i*.9);}
+    // 2. Gentle branch stepping stones from each kitten's waiting spot onto the path (warm with its lantern)
+    cats.forEach(function(c,ci){
+      var L=lanterns[c.k.lantern],pts=spurPoints(c.spot,pathAt(L.u),L);
+      for(j=0;j<pts.length;j++)addStone(pts[j][0],pts[j][1],L.u,.94,.88,ci*1.1+j*.7);
+    });
+    // 3. Cabin porch stepping apron from path end to each kitten's home spot
+    var end=pathAt(1);
+    cats.forEach(function(c,ci){
+      var pts=spurPoints(end,c.home,null);
+      for(j=0;j<pts.length;j++)addStone(pts[j][0],pts[j][1],.96,.96,.90,ci*.8+j*.6);
+    });
+    pathStones=[];patchU=[];
+    patch=new T.InstancedMesh(new T.CylinderGeometry(.31,.33,STONE_H,10),lambert(0xffffff,{emissive:0x141e38}),defs.length);
+    patch.name='snow-path';
+    for(i=0;i<defs.length;i++){
+      var d=defs[i];
+      pathStones.push([d.x,d.z,.33*Math.max(d.sx,d.sz)]);
+      patchU.push(d.u);
+      dummy.position.set(d.x,TOP+STONE_H*.5,d.z);dummy.rotation.set(0,d.rot,0);dummy.scale.set(d.sx,1,d.sz);dummy.updateMatrix();
+      patch.setMatrixAt(i,dummy.matrix);patch.setColorAt(i,cool);
+    }
+    patch.instanceColor.needsUpdate=true;
+    group.add(patch);
   }
   // ---- Kittens: the four local Blender cats (src/cat-models.js) with their own Walk clip; a simple fallback cat if a
   // model cannot load. Each waits beside its lantern, a little away from the path, under a small paw marker.
@@ -160,6 +208,8 @@
       for(i=0;i<24;i++){var ang=base+(i%2?1:-1)*Math.ceil(i/2)*.3,r=.62+(i>12?.25:0);x=lx+Math.sin(ang)*r;z=lz+Math.cos(ang)*r;if(freeSpot(x,z,taken,.18))break;}
       taken.push([x,z]);
       var root=new T.Group();root.name='snow-kitten-'+k.id;root.position.set(x,groundY(x,z),z);group.add(root);
+      var sh=new T.Mesh(new T.PlaneGeometry(.46,.46),new T.MeshBasicMaterial({map:H.glowTex,color:0x101836,transparent:true,opacity:.42,depthWrite:false}));
+      sh.rotation.x=-Math.PI/2;sh.position.y=.006;root.add(sh);
       var marker=new T.Sprite(new T.SpriteMaterial({map:tex[0],transparent:true,depthWrite:false,depthTest:false}));marker.position.set(0,1.12,0);marker.scale.set(.5,.5,1);marker.renderOrder=3;root.add(marker);
       var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,turnTo:null,owner:null,yaw:0,bob:Math.random()*6};
       root.rotation.y=Math.atan2(pa[0]-x,pa[1]-z);cats.push(c);
@@ -170,9 +220,12 @@
   // Arc-length walk (equal-distance sampling of the curve, as in zz85/threejs-path-flow; arrive-style easing as in
   // yuka's FollowPath/Arrive): spot -> path beside its lantern -> along the lit path -> the cabin door -> home spot.
   function route(c){
-    var pts=[[c.root.position.x,c.root.position.z]],u=c.k.lantern>=0?lanterns[c.k.lantern].u:0,j;
-    for(j=0;j<=24;j++){var q=pathAt(u+(1-u)*j/24);pts.push(q);}
-    pts.push(c.home);var cum=[0];for(j=1;j<pts.length;j++)cum.push(cum[j-1]+Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]));
+    var L=c.k.lantern>=0?lanterns[c.k.lantern]:null,u=L?L.u:0,j;
+    var pts=spurPoints([c.root.position.x,c.root.position.z],pathAt(u),L);
+    for(j=1;j<=24;j++){var q=pathAt(u+(1-u)*j/24);pts.push(q);}
+    var tail=spurPoints(pathAt(1),c.home,null);
+    for(j=1;j<tail.length;j++)pts.push(tail[j]);
+    var cum=[0];for(j=1;j<pts.length;j++)cum.push(cum[j-1]+Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]));
     return {pts:pts,cum:cum,len:cum[cum.length-1],d:0};
   }
   function along(w,d){var j=1;while(j<w.cum.length-1&&w.cum[j]<d)j++;var a=w.pts[j-1],b=w.pts[j],f=(d-w.cum[j-1])/Math.max(1e-6,w.cum[j]-w.cum[j-1]);f=Math.max(0,Math.min(1,f));return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,Math.atan2(b[0]-a[0],b[1]-a[1])];}
@@ -191,9 +244,9 @@
       if(c.owner&&window.GardenCatMotion)window.GardenCatMotion.reset(c.owner);
     });
   }
-  function setLit(l,on){l.lit=on;l.hole.material.color.setHex(on?0xffc566:0x3a2a30);}
+  function setLit(l,on){l.lit=on;l.hole.material.color.setHex(on?0xffd67a:0x1f1928);}
   function targetU(){var s=progress(),u=0;for(var i=0;i<R.LANTERNS&&s.lit.indexOf(i)>=0;i++)u=lanterns[i].u+.05;return i===R.LANTERNS?1.01:u;}
-  function paintPath(){if(!patch)return;for(var i=0;i<patchU.length;i++){var f=Math.max(0,Math.min(1,(litU-patchU[i])/.05+1));temp.set(1,1,1);patch.setColorAt(i,cool.clone().lerp(warm,f));}patch.instanceColor.needsUpdate=true;}
+  function paintPath(){if(!patch)return;for(var i=0;i<patchU.length;i++){var f=litU<=0?0:Math.max(0,Math.min(1,(litU-patchU[i])/.06+.5));temp.set(1,1,1);patch.setColorAt(i,cool.clone().lerp(warm,f));}patch.instanceColor.needsUpdate=true;}
   function burst(pos,color){
     if(H.emitSpark){var c=new T.Color(color);for(var i=0;i<16;i++){var a=i*.39,sp=.5+Math.random()*.7;H.emitSpark(pos.x,pos.y,pos.z,Math.cos(a)*sp*.6,.8+Math.random()*.8,Math.sin(a)*sp*.6,.9+Math.random()*.5,.12+Math.random()*.1,c);}}
   }
@@ -240,7 +293,7 @@
       H.scene.children.forEach(function(o){if(o.isGroup&&o.userData&&o.userData.sp!==undefined)o.traverse(function(c){if(c.isMesh)take(c.material);});});
       H.scene.children.forEach(function(o){if(o.isHemisphereLight)hemi=o;if(o.isDirectionalLight&&!sun)sun=o;});
       saved.lights={hc:hemi&&hemi.color.getHex(),hg:hemi&&hemi.groundColor.getHex(),sc:sun&&sun.color.getHex()};
-      if(hemi){hemi.color.setHex(0xc9dcff);hemi.groundColor.setHex(0x5a6aa6);}if(sun)sun.color.setHex(0xc4d4ff);
+      if(hemi){hemi.color.setHex(0x98b6ee);hemi.groundColor.setHex(0x344374);}if(sun)sun.color.setHex(0xb4caf8);
     }else if(saved){
       saved.forEach(function(s){s.m.color.setHex(s.color);if(s.emissive!==null)s.m.emissive.setHex(s.emissive);});
       if(hemi){hemi.color.setHex(saved.lights.hc);hemi.groundColor.setHex(saved.lights.hg);}if(sun)sun.color.setHex(saved.lights.sc);
@@ -284,7 +337,7 @@
   }
   function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.turnTo=null;if(c.owner&&window.GardenCatMotion)window.GardenCatMotion.reset(c.owner);});tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
   window.SnowChapter={
-    init:function(hooks,bridge){H=hooks;T=hooks.THREE;J=bridge;temp=new T.Vector3();fogColor=new T.Color(0x56679a);warm=new T.Color(0xffd08a);cool=new T.Color(0xaebbe0);
+    init:function(hooks,bridge){H=hooks;T=hooks.THREE;J=bridge;temp=new T.Vector3();fogColor=new T.Color(0x2d3a68);warm=new T.Color(0xffc76a);cool=new T.Color(0x5d729c);
       reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);buildUI();return this;},
     beforeLevel:function(n){if(active&&n!==6)leave();},
     onLevel:function(n){
@@ -301,13 +354,16 @@
       snowU.uTime.value=t;
       var pr=Math.min(1.5,window.devicePixelRatio||1);snowU.uScale.value=innerHeight*pr/(2*Math.tan(H.camera.fov*Math.PI/360))*H.camera.zoom;
       var s=progress(),nx=R.next(s),hc=homeCount(),fin=finale?Math.min(1,elapsed/1.5):0;
-      if(windowGlow){var w=.42+hc*.13+fin*.25;windowGlow.material.opacity=Math.min(1,w+Math.sin(t*1.3)*.05);windowGlow.scale.setScalar(1.25+hc*.3+fin*.5);}
+      if(windowGlow){var w=.52+hc*.12+fin*.22;windowGlow.material.opacity=Math.min(1,w+Math.sin(t*1.3)*.05);windowGlow.scale.setScalar(1.45+hc*.3+fin*.5);}
+      if(cabinPool){cabinPool.material.opacity=Math.min(.78,.26+hc*.11+fin*.15+Math.sin(t*1.3)*.03);}
       lanterns.forEach(function(l,i){l.flash=Math.max(0,l.flash-dt*1.2);
         var wave=finale?Math.max(0,Math.sin(elapsed*2.2-i*.7)):0;
-        if(l.lit){l.ember.material.opacity=.62+Math.sin(t*1.9+i)*.06+l.flash*.3+wave*.25;l.ember.scale.setScalar(1.05+l.flash*.6+wave*.3);}
-        else if(i===nx&&!finale){var p=.5+.5*Math.sin(t*3.2);l.ember.material.opacity=.22+p*.3;l.ember.scale.setScalar(.6+p*.35);}
-        else{l.ember.material.opacity=.12+Math.sin(t*1.7+i)*.03;l.ember.scale.setScalar(.5);}
-        l.ring.material.opacity=l.flash*.8;l.ring.scale.setScalar(.9+(1-l.flash)*1.6);});
+        if(l.lit){l.ember.material.opacity=Math.min(1,.78+Math.sin(t*1.9+i)*.07+l.flash*.22+wave*.2);l.ember.scale.setScalar(1.32+l.flash*.6+wave*.3);
+          if(l.pool){l.pool.material.opacity=Math.min(.75,.42+Math.sin(t*1.9+i)*.05+l.flash*.2+wave*.15);l.pool.scale.setScalar(1.05+l.flash*.2+wave*.12);}}
+        else if(i===nx&&!finale){var p=.5+.5*Math.sin(t*3.2);l.ember.material.opacity=.32+p*.42;l.ember.scale.setScalar(.72+p*.42);
+          if(l.pool){l.pool.material.opacity=.14+p*.18;l.pool.scale.setScalar(.82+p*.14);}}
+        else{l.ember.material.opacity=.10+Math.sin(t*1.7+i)*.03;l.ember.scale.setScalar(.48);if(l.pool)l.pool.material.opacity=0;}
+        l.ring.material.opacity=l.flash*.85;l.ring.scale.setScalar(.95+(1-l.flash)*1.65);});
       var tu=targetU();if(Math.abs(litU-tu)>.002){litU+=(tu-litU)*Math.min(1,dt*(reduced?60:1.6));paintPath();}
       var CM=window.GardenCatModels,finDone=finale>0||R.finished(s);
       cats.forEach(function(c){
@@ -347,8 +403,8 @@
     stage:function(on){
       if(!H)return null;
       if(on){buildWorld();if(!active){tint(true);hideFlowers(true);}staging=true;group.visible=true;
-        return {group:group,snow:snow,cabin:cabin,patch:patch,lanterns:lanterns.map(function(l){return l.g;}),cats:cats.map(function(c){return c.root;}),
-          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,path:pathAt,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
+        return {group:group,snow:snow,cabin:cabin,patch:patch,patchU:patchU,lanterns:lanterns.map(function(l){return l.g;}),cats:cats.map(function(c){return c.root;}),
+          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,cabinPool:cabinPool,path:pathAt,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
           pines:PINES.map(function(p){return p.slice();})};}
       if(!staging)return null;staging=false;if(!active){tint(false);hideFlowers(false);group.visible=false;}return null;},
     isModalOpen:modal,
@@ -358,6 +414,7 @@
     debug:function(){return {active:active,built:!!group,visible:!!group&&group.visible,lanterns:lanterns.map(function(l){return {x:l.g.position.x,z:l.g.position.z};}),
       cabin:CABIN,pines:PINES.map(function(p){return {x:p[0],z:p[1],r:.62*p[2]};}),path:PATH.map(function(p,i){return pathAt(i/(PATH.length-1));}),tinted:saved?saved.length:0,finale:finale,practice:!!practice,
       kittens:cats.map(function(c){return {id:c.k.id,x:c.root.position.x,z:c.root.position.z,spot:c.spot,home:c.home,walking:!!c.walk,model:!!c.owner,marker:c.marker.visible};}),
+      stones:pathStones.map(function(s){return [s[0],s[1],s[2]];}),
       lit:lanterns.map(function(l){return l.lit;}),hiddenFlowers:hiddenFlowers.length,snow:snow?snow.geometry.attributes.position.count:0};}
   };
 })(window,document);

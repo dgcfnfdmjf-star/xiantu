@@ -51,7 +51,20 @@
     if (loading[key]) { loading[key].push(cb); return; }
     loading[key] = [cb];
     var done = function (b) { bufs[key] = b; var q = loading[key]; loading[key] = null; for (var i = 0; i < q.length; i++) q[i](b); };
-    try { ctx.decodeAudioData(b64ToBuf(d[key]), done, function () { loading[key] = null; }); } catch (e) { loading[key] = null; }
+    var fail = function () { loading[key] = null; };
+    var srcVal = d[key];
+    try {
+      if (typeof srcVal === 'string' && srcVal.indexOf('data:') === 0) {
+        ctx.decodeAudioData(b64ToBuf(srcVal), done, fail);
+      } else if (typeof srcVal === 'string' && global.fetch) {
+        global.fetch(srcVal).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.arrayBuffer();
+        }).then(function (ab) {
+          ctx.decodeAudioData(ab, done, fail);
+        }).catch(fail);
+      } else { fail(); }
+    } catch (e) { fail(); }
   }
   function running() { return ctx && ctx.state === 'running'; }
   function resume(cb) {
@@ -191,7 +204,7 @@
       g.fillStyle = st; g.beginPath(); g.arc(262, 78, 60, 0, 6.283); g.fill();
       g.strokeStyle = 'rgba(255,246,227,.85)'; g.lineWidth = 1.6; g.beginPath();   // the string, from the meadow to the kite
       g.moveTo(178, 470); g.quadraticCurveTo(110, 360, 150, 262); g.stroke();
-      var img = null; try { img = global.HGL7Art && global.HGL7Art.image ? global.HGL7Art.image('kite') : null; } catch (e) { img = null; }
+      var img = null; try { img = global.HGL7Art && global.HGL7Art._cache && global.HGL7Art._cache.kite ? global.HGL7Art._cache.kite : (global.HGL7Art && global.HGL7Art.image ? global.HGL7Art.image('kite') : null); } catch (e) { img = null; }
       if (img && img.complete && img.naturalWidth) g.drawImage(img, 92, 120, 120, 147);
       else { g.fillStyle = '#f6a58f'; g.beginPath(); g.moveTo(152, 130); g.lineTo(196, 190); g.lineTo(152, 262); g.lineTo(108, 190); g.closePath(); g.fill(); }
       g.fillStyle = 'rgba(70,90,60,.85)';                                         // long grass
@@ -205,6 +218,7 @@
   var phase = 'idle';                                    // idle | play | film | card
   function enter(a) {
     a = a || {}; apiRef = a; phase = 'play';
+    if (global.HGL7Art && global.HGL7Art.image) { try { global.HGL7Art.image('kite'); } catch (e) { } }
     quietHost(true);
     if (a.muteHostMusic) { try { a.muteHostMusic(true); } catch (e) { } }
     var stage = (/[?&]l7stage=(\w+)/.exec(location.search) || [])[1];

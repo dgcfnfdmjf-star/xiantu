@@ -115,12 +115,17 @@ const hook = fs.readFileSync(path.join(ROOT, 'scripts/l6-cutscene-v96.py'), 'utf
 for (const line of hook.split('\n').filter(l => /^\s+"/.test(l) && !/showEnding\(\)\{finale=0|__l5Cutscene/.test(l))) assert(/__l6Cutscene/.test(line), 'every added line names __l6Cutscene: ' + line);
 const site = path.join(ROOT, 'site/healing-game/index.html');
 if (fs.existsSync(site)) {
+  const chunk = (name) => {
+    const p = path.join(ROOT, 'site/healing-game/chunks', name + '.js');
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+  };
   const html = fs.readFileSync(site, 'utf8');
-  assert.equal(html.split("if (query('cutscene') !== 'l6') return;").length, 2, 'exactly one l6 preview gate in the build');
-  for (const id of ['l1', 'l3', 'l4', 'l5']) assert.equal(html.split("if (query('cutscene') !== '" + id + "') return;").length, 2, id + ' gate once');
-  assert.equal(html.split('var l6Finale=startFinale;').length, 2, 'startFinale rebound once');
-  assert.equal(html.split('window.__l6Cutscene.busy()').length, 2); assert.equal(html.split('window.__l6Cutscene.staged()) return;').length, 2);
-  assert(html.indexOf('root.__l6Cutscene = api') > html.indexOf('root.__l5Cutscene = api'), 'loads after the level-5 film');
+  const all = html + '\n' + ['l1-cutscene', 'l3-cutscene', 'l4-cutscene', 'l5-cutscene', 'l6-cutscene', 'l6-chapter'].map(chunk).join('\n');
+  assert.equal(all.split("if (query('cutscene') !== 'l6') return;").length, 2, 'exactly one l6 preview gate in the build');
+  for (const id of ['l1', 'l3', 'l4', 'l5']) assert.equal(all.split("if (query('cutscene') !== '" + id + "') return;").length, 2, id + ' gate once');
+  assert.equal(all.split('var l6Finale=startFinale;').length, 2, 'startFinale rebound once');
+  assert.equal(all.split('window.__l6Cutscene.busy()').length, 2); assert.equal(all.split('window.__l6Cutscene.staged()) return;').length, 2);
+  assert(all.indexOf('root.__l6Cutscene = api') > all.indexOf('root.__l5Cutscene = api'), 'loads after the level-5 film');
   const base = path.join(ROOT, 'site/healing-game-v9.5-baseline/index.html');
   if (fs.existsSync(base)) assert(!/__l6Cutscene|SnowChapter/.test(fs.readFileSync(base, 'utf8')), 'the frozen V9.5 release has no level-6 code');
 }

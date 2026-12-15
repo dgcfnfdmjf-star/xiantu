@@ -59,6 +59,7 @@ async function check(browser, level) {
       film.seek(3);
       film.close();
     }, selected);
+    await page.waitForFunction(n => !window['__l' + n + 'Cutscene']._lazyStub && window.paperEncodes >= 1, selected, { timeout: 20000 });
     assert.deepEqual(await papers(), [selected]);
     assert.equal(await page.evaluate(() => window.paperEncodes), 1);
     assert.deepEqual(errors, []);

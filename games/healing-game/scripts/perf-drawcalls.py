@@ -281,7 +281,7 @@ replace(
     '    var n = Math.round(PN * W.petal), i;\n'
     '    petals.count = n;\n',
     '    var n = Math.round(PN * W.petal), i;\n'
-    '    petals.count = n; petals.visible = n > 0;\n',
+    '    petals.count = n; petals.visible = n > 0 && !(window.__l6Cutscene && window.__l6Cutscene.staged());\n',
 )
 
 # 3. Butterfly InstancedMesh batching:

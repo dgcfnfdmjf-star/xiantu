@@ -39,15 +39,17 @@ assert.ok(build.indexOf("scripts/l7-chapter-v97.py") > build.indexOf("scripts/ho
 const site = path.join(ROOT, 'site/healing-game/index.html'), base = path.join(ROOT, 'site/healing-game-v9.5-baseline/index.html');
 if (fs.existsSync(site)) {
   const html = fs.readFileSync(site, 'utf8');
+  const l7Chunk = fs.readFileSync(path.join(ROOT, 'site/healing-game/chunks/l7-chapter.js'), 'utf8');
   assert.ok(html.includes('<title>暮色浮岛 · 鸢鸢春信 V9.7</title>') && html.includes('content="9.7.0"'), 'V9.7 title + meta');
   assert.ok(html.includes('V9.7 · 鸢鸢春信</p>'), '选关 footer');
-  for (const g of ['root.HGL7Rules = api', 'window.HGL7Art=', 'window.HGL7AudioData=', 'global.HGL7Kite =', 'global.HGL7Spring =', 'global.HGL7Cutscene =', 'global.HGL7Host ='])
-    assert.equal(html.split(g).length, 2, g + ' once');
+  assert.equal(html.split('root.HGL7Rules = api').length, 2, 'root.HGL7Rules = api once in index.html');
+  for (const g of ['w.HGL7Art = art', 'w.HGL7AudioData = audio', 'global.HGL7Kite =', 'global.HGL7Spring =', 'global.HGL7Cutscene =', 'global.HGL7Host ='])
+    assert.equal(l7Chunk.split(g).length, 2, g + ' once in chunks/l7-chapter.js');
   assert.ok(html.includes('n !== 6 && n !== 7)) return;'), 'setLevel whitelist');
   assert.ok(html.includes('    if (n === 7) return done(6) || L7_DIRECT;\n'), 'unlocks after level 6');
   assert.ok(html.includes("spring: window.HGL7Rules.normalize(null) };") && html.includes('if (window.HGL7Rules.finished(S.spring)) S.completed.push(7);'), 'save field + completion on load');
   assert.ok(html.includes("' / ' + window.HoloRules.count + '</button>'"), 'album count follows the cards');
-  assert.ok(!/(?:src|href)=["']https?:/i.test(html.slice(html.indexOf('/* level 7 「鸢鸢春信」'), html.indexOf('<script>/* kittens.js'))), 'no external references in level 7');
+  assert.ok(!/(?:src|href)=["']https?:/i.test(l7Chunk), 'no external references in level 7 chunk');
 }
 if (fs.existsSync(base)) assert.ok(!fs.readFileSync(base, 'utf8').includes('HGL7'), 'frozen V9.5 untouched');
 console.log('l7-rules: PASS');
