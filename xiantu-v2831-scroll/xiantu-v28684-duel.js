@@ -2041,7 +2041,7 @@ installSaveUiV2895();
 
 // BEGIN MAP_MOVEMENT_V2896
 // Movement stays in the existing update loop; this device preference never changes actor base speed.
-const MAP_MOVEMENT_V2896=Object.freeze({key:'xiantu_sword_flight_v2870',multiplier:1.6,skin:.05,contacts:4});
+const MAP_MOVEMENT_V2896=Object.freeze({key:'xiantu_sword_flight_v2870',multiplier:1.6,skin:.05,contacts:6});
 let swordFlightV2896=false;
 try{swordFlightV2896=localStorage.getItem(MAP_MOVEMENT_V2896.key)==='1';}catch(_){}
 function mapMoveSpeedV2896(){return FLAT_WORLD.player.speed*(swordFlightV2896?MAP_MOVEMENT_V2896.multiplier:1);}
@@ -2067,11 +2067,13 @@ function ensureSwordFlightV2896(){
 window.addEventListener('storage',e=>{if(e.key!==MAP_MOVEMENT_V2896.key&&e.key!==null)return;swordFlightV2896=e.newValue==='1';syncSwordFlightV2896();});
 
 // Sweep the player's circle through the complete displacement, then project the remaining motion
-// onto the contact tangent. Monster physics keeps its existing collision routine and RNG.
+// onto the contact tangent with multi-contact concave-corner escape so mountain notches never snag.
 function resolvePlayerMotionV2896(fromX,fromY,toX,toY,actorRadius=17){
  if(![fromX,fromY,toX,toY,actorRadius].every(Number.isFinite)||actorRadius<0)return {x:fromX,y:fromY};
  const skin=MAP_MOVEMENT_V2896.skin,colliders=FLAT_WORLD.colliders||[];
+ const minB=30,maxX=FLAT_WORLD.width-30,maxY=FLAT_WORLD.height-30;
  let x=fromX,y=fromY,vx=toX-fromX,vy=toY-fromY;
+ const origVx=vx,origVy=vy;
  const valid=c=>Number.isFinite(c.x)&&Number.isFinite(c.y)&&Number.isFinite(c.radius)&&c.radius>=0;
  function overlaps(px,py){
   for(const c of colliders){
@@ -2082,6 +2084,40 @@ function resolvePlayerMotionV2896(fromX,fromY,toX,toY,actorRadius=17){
   }
   return false;
  }
+ function sweepFirst(sx,sy,dvx,dvy){
+  const a=dvx*dvx+dvy*dvy;if(a<1e-12)return {hit:null,first:1,nx:0,ny:0};
+  const speed=Math.sqrt(a);
+  const sMinX=Math.min(sx,sx+dvx),sMaxX=Math.max(sx,sx+dvx),sMinY=Math.min(sy,sy+dvy),sMaxY=Math.max(sy,sy+dvy);
+  let hit=null,first=1,bestInward=0,hnx=0,hny=0;
+  const checkBorder=(id,t,nx,ny,inward)=>{
+   if(t<0||t>first+1e-7)return;
+   if(t<first-1e-7||!hit||inward<bestInward){first=t;hit=id;bestInward=inward;hnx=nx;hny=ny;}
+  };
+  // Map boundaries act as sliding planes when approached from inside the map.
+  if(dvx<-1e-9&&sx>=minB-1e-6&&sx+dvx<minB)checkBorder('border_l',Math.max(0,(minB-sx)/dvx),1,0,dvx);
+  if(dvx>1e-9&&sx<=maxX+1e-6&&sx+dvx>maxX)checkBorder('border_r',Math.max(0,(maxX-sx)/dvx),-1,0,-dvx);
+  if(dvy<-1e-9&&sy>=minB-1e-6&&sy+dvy<minB)checkBorder('border_t',Math.max(0,(minB-sy)/dvy),0,1,dvy);
+  if(dvy>1e-9&&sy<=maxY+1e-6&&sy+dvy>maxY)checkBorder('border_b',Math.max(0,(maxY-sy)/dvy),0,-1,-dvy);
+  for(const c of colliders){
+   if(!valid(c))continue;
+   const r=c.radius+actorRadius+skin,fx=sx-c.x,fy=sy-c.y;
+   // Cheap segment bounding box rejection before the quadratic intersection.
+   if(c.x<sMinX-r||c.x>sMaxX+r||c.y<sMinY-r||c.y>sMaxY+r)continue;
+   const b=fx*dvx+fy*dvy;
+   // Ignore purely tangential float noise inside the skin cushion so sliding never self-traps at t=0.
+   if(b>=-1e-7*r*speed)continue;
+   const outside=fx*fx+fy*fy-r*r,disc=b*b-a*outside;if(disc<0)continue;
+   const t=outside<=0?0:(-b-Math.sqrt(disc))/a;
+   if(t<0||t>first+1e-7)continue;
+   const score=b/(r||1);
+   if(t<first-1e-7||!hit||score<bestInward){
+    first=t;hit=c;bestInward=score;
+    const cx=sx+dvx*t,cy=sy+dvy*t,norm=Math.sqrt((cx-c.x)*(cx-c.x)+(cy-c.y)*(cy-c.y))||1;
+    hnx=(cx-c.x)/norm;hny=(cy-c.y)/norm;
+   }
+  }
+  return {hit,first,nx:hnx,ny:hny};
+ }
  // Recover an old/teleported overlap without carrying momentum across a map transition.
  if(overlaps(x,y)){
   const sceneSafe=(typeof wildSceneSafePointV286898==='function'&&wildSceneSafePointV286898(x,y,actorRadius))||(typeof sectSceneSafePointV286896==='function'&&sectSceneSafePointV286896(x,y,actorRadius));
@@ -2090,30 +2126,68 @@ function resolvePlayerMotionV2896(fromX,fromY,toX,toY,actorRadius=17){
   if(overlaps(x,y))return {x,y};
  }
  const safeX=x,safeY=y;
+ const origLen=Math.sqrt(origVx*origVx+origVy*origVy);
+ const ox=origLen>1e-8?origVx/origLen:0,oy=origLen>1e-8?origVy/origLen:0;
+ // Concave V-notch anti-stuck glide: when two overlapping rock circles form an impassable dimple
+ // in configuration space and standard sliding would funnel the player into the dead-end pocket
+ // while the input aligns with the outer common tangent, glide around the outer flank instead
+ // (never fires on single isolated circles or exact symmetric head-on wedges).
+ function dimpleEscapeTangent(cA,nx,ny,pvx,pvy){
+  if(!cA||typeof cA==='string'||cA.radius<12||origLen<=1e-8)return null;
+  const rA=cA.radius+actorRadius;
+  let best=null,bestAlign=0.015;
+  for(const cB of colliders){
+   if(cB===cA||!valid(cB)||cB.radius<12)continue;
+   const rB=cB.radius+actorRadius,sumR=rA+rB+2*skin;
+   const dx=cB.x-cA.x,dy=cB.y-cA.y;
+   if(Math.abs(dx)>=sumR||Math.abs(dy)>=sumR)continue;
+   const d=Math.sqrt(dx*dx+dy*dy);
+   if(d>=sumR||d<=Math.abs(rA-rB)+1e-4)continue;
+   const bdx=x-cB.x,bdy=y-cB.y,nearLim=rB+Math.max(24,rA*0.75);
+   if(bdx*bdx+bdy*bdy>nearLim*nearLim)continue;
+   const ex=dx/d,ey=dy/d;
+   if(pvx*ex+pvy*ey<=1e-6)continue;
+   const sinA=(rA-rB)/d;
+   if(nx*ex+ny*ey<=sinA-0.01)continue;
+   let px=-ey,py=ex;
+   if((x-cA.x)*px+(y-cA.y)*py<0){px=-px;py=-py;}
+   const cosA=Math.sqrt(Math.max(0,1-sinA*sinA));
+   const tx=-ex*cosA+px*sinA,ty=-ey*cosA+py*sinA;
+   const align=ox*tx+oy*ty;
+   if(align>bestAlign){
+    let atx=-ny,aty=nx;
+    if(atx*tx+aty*ty<0){atx=-atx;aty=-aty;}
+    const probe=sweepFirst(x,y,atx*1.5,aty*1.5);
+    if(probe.hit&&probe.first<0.05)continue;
+    bestAlign=align;
+    best={tx:atx,ty:aty,align};
+   }
+  }
+  return best;
+ }
  for(let pass=0;pass<MAP_MOVEMENT_V2896.contacts;pass++){
   const a=vx*vx+vy*vy;if(a<1e-12)break;
-  let hit=null,first=1;
-  for(const c of colliders){
-   if(!valid(c))continue;
-   const r=c.radius+actorRadius+skin,fx=x-c.x,fy=y-c.y;
-   // Cheap segment bounding box rejection before the quadratic intersection.
-   if(c.x<Math.min(x,x+vx)-r||c.x>Math.max(x,x+vx)+r||c.y<Math.min(y,y+vy)-r||c.y>Math.max(y,y+vy)+r)continue;
-   const b=fx*vx+fy*vy;if(b>=0)continue;
-   const outside=fx*fx+fy*fy-r*r,disc=b*b-a*outside;if(disc<0)continue;
-   const t=outside<=0?0:(-b-Math.sqrt(disc))/a;
-   if(t<0||t>first)continue;
-   first=t;hit=c;
-  }
-  if(!hit){x+=vx;y+=vy;break;}
-  const cx=x+vx*first,cy=y+vy*first,norm=Math.hypot(cx-hit.x,cy-hit.y)||1;
-  const nx=(cx-hit.x)/norm,ny=(cy-hit.y)/norm;
+  const {hit,first,nx,ny}=sweepFirst(x,y,vx,vy);
+  if(!hit){x+=vx;y+=vy;vx=0;vy=0;break;}
   const advance=Math.max(0,first-1e-6);x+=vx*advance;y+=vy*advance;
   vx*=1-first;vy*=1-first;
-  const inward=Math.min(0,vx*nx+vy*ny);vx-=nx*inward;vy-=ny*inward;
+  const rem=Math.sqrt(vx*vx+vy*vy);
+  const inward=Math.min(0,vx*nx+vy*ny);
+  const pvx=vx-nx*inward,pvy=vy-ny*inward;
+  const esc=dimpleEscapeTangent(hit,nx,ny,pvx,pvy);
+  if(esc&&pvx*esc.tx+pvy*esc.ty<rem*0.25){
+   const speedScale=Math.max(0.45,Math.min(0.95,esc.align+0.35));
+   vx=esc.tx*rem*speedScale;vy=esc.ty*rem*speedScale;
+   continue;
+  }
+  vx=pvx;vy=pvy;
  }
- x=Math.max(30,Math.min(FLAT_WORLD.width-30,x));y=Math.max(30,Math.min(FLAT_WORLD.height-30,y));
- // Crowded corners may exhaust the contact budget; never resolve them by crossing an obstacle.
- return overlaps(x,y)?{x:safeX,y:safeY}:{x,y};
+ const clampedX=Math.max(minB,Math.min(maxX,x)),clampedY=Math.max(minB,Math.min(maxY,y));
+ if(!overlaps(clampedX,clampedY))return {x:clampedX,y:clampedY};
+ // Border-slide fallback so perimeter mountains never freeze lateral walking along map edges.
+ if(clampedX!==x&&!overlaps(clampedX,safeY))return {x:clampedX,y:safeY};
+ if(clampedY!==y&&!overlaps(safeX,clampedY))return {x:safeX,y:clampedY};
+ return {x:safeX,y:safeY};
 }
 // END MAP_MOVEMENT_V2896
 
