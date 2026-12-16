@@ -411,7 +411,7 @@
   }
   /* Walk cycle: which stretches are real travel (gather, the seed chase, circling into the pile) and how far the
    * cat has walked by then. The distance table is built once from placeAt, so the gait is a pure function of t. */
-  var DIST = null, DIST_STEP = 0.05;
+  var DIST = null, DIST_STEP = 1 / 60;
   function bump(t, a, b) { return t <= a || t >= b ? 0 : Math.pow(Math.sin(Math.PI * (t - a) / (b - a)), 2); }
   function walkGate(c, t) {
     var g = t >= c.enter && t <= c.enter + c.walk ? 1 : 0;
@@ -459,8 +459,8 @@
         var c = CAST[j], row = [0], n = Math.round(DURATION / DIST_STEP), a = placeAt(c, 0), d = 0;
         for (var s = 1; s <= n; s++) {
           var ts = s * DIST_STEP, b = placeAt(c, ts), dx = b.x - a.x, dz = b.z - a.z;
-          // The chase is a quicker, shorter-stepped trot: the same ground covered in more cycles.
-          d += Math.sqrt(dx * dx + dz * dz) * walkGate(c, ts - DIST_STEP / 2) * (1 + (j === CHASER ? 0.6 * chaseEnv(ts) : 0));
+          // The full planted stride covers the same distance in the chase.
+          d += Math.sqrt(dx * dx + dz * dz);
           row.push(d); a = b;
         }
         DIST.push(row);
@@ -468,6 +468,20 @@
     }
     var u = clamp(t, 0, DURATION) / DIST_STEP, k = Math.min(Math.floor(u), DIST[i].length - 2);
     return lerp(DIST[i][k], DIST[i][k + 1], u - k);
+  }
+  // Invert the distance table within this walk only. The next stroll
+  // must not supply a footprint at the very end of the previous one.
+  function printAt(i, t, d) {
+    var row = DIST[i], lo = (t < 22 ? 0 : t < 38 ? 22 : 38) / DIST_STEP;
+    var hi = (t < 22 ? 22 : t < 38 ? 38 : 46) / DIST_STEP;
+    d = clamp(d, row[lo] + 1e-7, row[hi] - 1e-7);
+    while (hi-lo > 1) {
+      var mid = (lo+hi) >> 1;
+      if (row[mid] < d) lo = mid; else hi = mid;
+    }
+    var a = placeAt(CAST[i], lo*DIST_STEP), b = placeAt(CAST[i], hi*DIST_STEP);
+    var u = (d-row[lo])/Math.max(1e-8, row[hi]-row[lo]);
+    return { x: lerp(a.x,b.x,u), z: lerp(a.z,b.z,u), yaw: Math.atan2(b.x-a.x,b.z-a.z) };
   }
   function catAt(i, t) {
     var c = CAST[i], p = placeAt(c, t), p0 = placeAt(c, t - 0.06), p1 = placeAt(c, t + 0.06);
@@ -502,7 +516,9 @@
       var hd = (Math.atan2(hx, hz) - yaw) % TAU; if (hd > TAU / 2) hd -= TAU; if (hd < -TAU / 2) hd += TAU; if (hd < -0.75 * TAU / 2) hd += TAU;
       yaw += hd * turn;
     }
-    var env = playEnv(t), hop = Math.max(0, Math.sin(t * 2.1 + i * 1.7));
+    var env = playEnv(t), beat = (t - 21 + .65*i) % (3.1 + .13*i);
+    var bounce = env * (1 - stand) * (i === CHASER ? 1 - ease(ramp(t, 23.6, 24.3)) : 1);
+    var hop = bounce * bump(beat, .72, 1.13), coil = bounce * (bump(beat, .08, .89) + .48*bump(beat, .96, 1.42));
     // A playful wriggle (lean one way, then the other) instead of a full barrel roll: the body stays above the grass.
     var roll = soft < 1 ? 0 : i === 1 ? ramp(t, 27, 28.5) : i === 4 ? ramp(t, 31, 32.5) : 0;
     // Sit first, then curl: the loaf only starts to fold as the stroll's sit-down completes (one settle, not two).
@@ -511,10 +527,11 @@
     return {
       kind: c.kind, x: p.x, z: p.z, yaw: yaw, roll: 0.22 * Math.sin(TAU * roll) * Math.sin(Math.PI * roll),
       // Hops are for seated pounces only; a walking cat keeps its paws on the grass (the Walk clip carries the bounce).
-      y: env * 0.1 * soft * hop * hop * hop * (1 - ramp(chase, 0, 0.1)),
+      y: .074 * soft * hop, hop: hop, coil: coil,
+      wiggle: coil * Math.sin(28*beat + i),
       motion: motion, ear: motion.earPulse * (1 - 0.8 * curl), tail: Math.sin(t * (1.1 + 0.8 * env) + c.phase) * (1 - 0.7 * curl), chase: chase,
       fade: ease(ramp(t, c.enter - 1.4, c.enter - 0.4)), crouch: 1 - ease(ramp(t, c.enter - 0.2, c.enter + 0.7)),
-      curl: curl, moving: speed > 0.12, bat: Math.max(env * (1 - chase) * Math.max(0, Math.sin(t * 1.9 + i * 2.6)), chase * Math.abs(Math.sin(t * 4))),
+      curl: curl, moving: speed > 0.12, bat: Math.max(hop, env * (1 - chase) * Math.max(0, Math.sin(t * 1.9 + i * 2.6)), chase * Math.abs(Math.sin(t * 4))),
       state: t < c.enter ? 'hide' : t < c.enter + c.walk ? 'gather' : t < 22 ? 'idle' : t < 38 ? 'play' : curl > 0.5 ? 'sleep' : t < 45.5 ? 'gather' : 'idle',
       // Rig layer: Walk blend + distance walked, then seated beats (stretch on arrival, a paw lick, eyes on the toy).
       walk: walkGate(c, t) * ease(ramp(speed, 0.04, 0.11)), dist: distAt(i, t), stand: stand,
@@ -882,7 +899,7 @@
     st.cats = []; st.kinds = key;
     for (i = 0; i < CAST.length; i++) {
       var k = kit.build(kit.kind(CAST[i].kind));
-      k.kind = kit.kind(CAST[i].kind); k.cutscene = true; k.dead = false; k.size = CAST[i].size; k.phase = CAST[i].phase;
+      k.kind = kit.kind(CAST[i].kind); k.cutscene = true; k.castIndex = i; k.dead = false; k.size = CAST[i].size; k.phase = CAST[i].phase;
       k.state = 'hide'; k.crouch = 0; k.curl = 0; k.moving = false; k.root.l2cat = true;
       k.ears = k.ears || k.head.children.filter(function (o) { return o.geometry && o.geometry.type === 'ConeGeometry'; });
       if (k.halo) { k.halo.material = k.halo.material.clone(); k.halo.material.opacity = 0.2; }
@@ -1213,7 +1230,15 @@
       if (a === 0 && rig.walking) { act.stop(); rig.walking = false; } // stop() restores the seated bind pose
       rigRest(rig);
       rigLayers(k, rig, m, t, 0, 1);
-      catPose.seat(rig.pose, m.motion, (1 - m.look) * (1 - m.curl) * (1 - m.groom) * soft, 0.4 + 0.6 * soft);
+      // The seat is a separate bind. Drive its visible foreleg patch as well
+      // as the keyed bones, keeping the supporting paw under the shoulder.
+      var bat = m.bat * (1 - m.chase), groom = m.groom * (1 - bat);
+      var swipe = .97*bat + groom*(.97 + .08*Math.sin(7*t + ph)), support = .39*m.hop;
+      var right = ph % 2.74 > 1.37;
+      catPose.seat(rig.pose, m.motion, (1 - m.look) * (1 - m.curl) * (1 - m.groom) * soft, 0.4 + 0.6 * soft, {
+        left: right ? support : swipe, right: right ? swipe : support, stretch: m.stretch,
+        play: m.look, coil: m.coil, lift: m.hop, wiggle: m.wiggle, reach: .02*m.hop
+      });
     }
     if (a > 0) {
       // Walk clip at full weight (never a half-blended skeleton); cadence follows the ground covered, so the
@@ -1227,6 +1252,8 @@
       rigKeep(rig);
       catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft);
       rigLayers(k, rig, m, t, 1, a);
+      root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist},
+        function (d) { return printAt(k.castIndex, t, d); });
     }
     catPose.blend(rig.pose, a);
     rig.surface = a >= 0.5; rig.weight = a;
@@ -1270,7 +1297,7 @@
     if (surface) {
       // Walking surface (skinned): tail up on the rump midline, a slow sway from the root, lower and streaming in the chase.
       var slow = Math.sin(t * 1.9 + ph) * (0.4 + 0.6 * soft);
-      rigTail(rig, TAIL_LEAN + 0.5 * m.chase + 1.1 * st2 + 0.05 * Math.sin(t * 1.3 + ph * 2), 0.2 * slow + 0.06 * m.tail, 0.1 * Math.sin(t * 1.9 + ph - 0.9));
+      rigTail(rig, TAIL_LEAN + 0.5 * m.chase + 0.35 * st2 + 0.05 * Math.sin(t * 1.3 + ph * 2), 0.2 * slow + 0.06 * m.tail, 0.1 * Math.sin(t * 1.9 + ph - 0.9));
     } else {
       // Seated sculpt: the tail already lies along the flank and round the paws, rooted in the haunch; only turn it there.
       rigTurn(rig, 'TailRoot', (-0.22 * str - 0.07 * play * Math.abs(sway)) * hs, (0.3 * sway + 0.1 * m.tail - 0.22 * c) * hs, 0.06 * sway * hs);
@@ -1314,24 +1341,24 @@
   // Same derived pose as kittens.js updateOne, driven by the model instead of a state machine.
   function poseCat(k, m, t) {
     // stride eases with the stand ramp (no instant leg cut-off); settle = the dip in the middle of a sit-down / stand-up.
-    var c = m.curl, wob = t * 9 + k.phase, stride = clamp(m.stand || 0, 0, 1), settle = Math.sin(Math.PI * stride), idle = (1 - stride) * (1 - c), breathe = m.motion.breath * (0.4 + 0.6 * soft), i;
+    var c = m.curl, wob = TAU*m.dist/(.32*k.size*PROC) + k.phase, stride = clamp(m.stand || 0, 0, 1), settle = Math.sin(Math.PI * stride), idle = (1 - stride) * (1 - c), breathe = m.motion.breath * (0.4 + 0.6 * soft), i;
     // Procedural actors (white, glow, or any coat whose GLB failed) are a standing shape: PROC brings their length
     // into the same family as a walking Blender cat.
     var sc = k.size * (k.catVisual ? 1 : PROC) * Math.max(0.01, m.fade);
     k.state = m.state; k.crouch = m.crouch; k.curl = c; k.moving = m.moving;
     k.root.visible = m.fade > 0.01;
     // Curling tilts and squashes the mesh about its feet; `lift` (stage only, not in the model) keeps the low side on the grass.
-    k.root.position.set(m.x, H.TOP_Y + m.y + c * (k.catVisual ? 0.028 : 0.037 * k.size) + 0.13 * Math.abs(m.roll), m.z);
+    k.root.position.set(m.x, H.TOP_Y + m.y + c * (k.catVisual ? 0.028 : 0.037 * k.size) + .19 * Math.abs(Math.sin(m.roll)), m.z);
     k.root.rotation.set(0, m.yaw, m.roll);
     k.root.scale.set(sc, sc, sc);
     var lid = poseEyes(k, m);
     if (k.catVisual) {
       // Blender coat: settle into a low loaf and lean on a neighbour; the rig layer below moves the cat itself.
       var seated = 1 - stride;
-      k.root.scale.set(sc * (1 + c * 0.05), sc * (1 - c * 0.2 - m.crouch * 0.18 * seated - 0.04 * settle), sc * (1 + c * 0.05));
+      k.root.scale.set(sc * (1 + c * 0.05), sc * (1 - c * 0.04 - m.crouch * 0.08 * seated - 0.025 * settle), sc * (1 + c * 0.05));
       k.catVisual.scale.y = 1; k.catVisual.position.y = 0;
-      k.catVisual.rotation.z = c * 0.07 * (k.phase % 2 > 1 ? 1 : -1) + m.bat * 0.04 * Math.sin(t * 5 + k.phase) * seated;
-      k.catVisual.rotation.x = -m.bat * 0.08 * seated;
+      k.catVisual.rotation.z = c * 0.07 * (k.phase % 2 > 1 ? 1 : -1);
+      k.catVisual.rotation.x = 0;
       k.catVisual.rotation.y = 0;
       poseRig(k, m, t);
     } else {
@@ -1341,27 +1368,28 @@
       k.body.scale.set(1 + 0.012 * breathe * (1 - stride), 1 + 0.016 * breathe * (1 - stride), 1);
       k.inner.rotation.z = c * 0.22;
       var gait = m.rare && t >= 38 && t < 39 ? stride * ease(ramp(t, GLOW_STEP_AT, 38.75)) : stride;
-      k.body.position.y = 0.24 - c * 0.11 + gait * Math.abs(Math.sin(wob)) * 0.022 - 0.012 * (1 - stride) * (1 - c);
+      k.body.position.y = 0.24 - c * 0.11 - .028*m.coil*soft + gait * Math.abs(Math.sin(wob)) * 0.012 - 0.012 * (1 - stride) * (1 - c);
       k.body.rotation.x = (-0.1 + 0.018 * breathe) * idle + 0.025 * Math.sin(2 * wob) * gait * soft;
       for (i = 0; i < 4; i++) {
         var leg = k.legs[i];
         leg.rotation.x = gait * Math.sin(wob + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.65;
+        if (i === 0) leg.rotation.x -= m.bat * (1.04 + .16*Math.sin(t*5 + k.phase)) * (1 - stride) * soft;
         leg.scale.y = 1 - c * 0.8;
+        leg.position.y = Math.max(.16, .16*Math.cos(leg.rotation.x) + .05*Math.abs(Math.sin(leg.rotation.x)));
         if (i < 2) leg.position.z = 0.15 + Math.max(0, (i ? 1 : -1) * m.motion.paw) * idle;
         if (m.rare) {
           // Reset all placement owned by the pivot, even when seeking out of it.
-          leg.rotation.z = 0; leg.position.x = i % 2 ? 0.1 : -0.1; leg.position.y = 0.16;
+          leg.rotation.z = 0; leg.position.x = i % 2 ? 0.1 : -0.1;
           if (i >= 2) leg.position.z = -0.15;
           if (t >= GLOW_STEP_AT && t < 40.2) glowStep(leg, i, m, t, sc);
         }
       }
-      if (m.bat > 0) k.legs[0].rotation.x = -m.bat * (1.1 + 0.3 * Math.sin(t * 5 + k.phase));
       k.head.position.set(c * 0.17, 0.226 - c * 0.2 - m.crouch * 0.09, 0.142 - c * 0.03);
       k.head.rotation.set(c * 0.45 - m.bat * 0.35, c + (1 - c) * m.motion.yaw * soft + (m.headTurn || 0), c * 0.3 + idle * m.motion.tilt * soft);
       if (k.l2tail) poseTail(k, m, t);
       else { k.tail.rotation.x = -0.75 - c * 0.85; k.tail.rotation.z = c * 0.9 + (1 - c) * Math.sin(t * (m.state === 'play' ? 4 : 2.4) + k.phase) * 0.4 + m.tail * 0.25; }
       for (i = 0; i < k.ears.length; i++) k.ears[i].rotation.z = (i ? m.motion.earR : m.motion.earL) * (1 - 0.8 * c) * soft;
-      var ey = lid > 0.6 ? (c > 0.5 ? 0.14 : 0.2) : 1;
+      var ey = 1 - (.8 + .06*c)*lid;
       k.eyes[0].scale.set(1, ey, 0.6); k.eyes[1].scale.set(1, ey, 0.6);
     }
     if (k.halo) { var hs = 1.3 + Math.sin(t * 2 + k.phase) * 0.12; k.halo.scale.set(hs, hs, hs); }
@@ -1751,6 +1779,8 @@
         if (o.blender) {
           o.stand = +r.weight.toFixed(4);
           o.surface = +r.pose.stand.value.toFixed(4);
+          var action = r.pose.uPaws.value;
+          o.pawAction = action.x + action.y + action.z;
           o.fur = r.pose.parts.filter(function (p) { return p.visible && p.geometry.index.count > 3000; }).length;
           o.triangles = r.pose.parts.concat(r.pose.face).reduce(function (n, p) { return n + (p.visible ? p.geometry.index.count / 3 : 0); }, 0);
           o.face = r.pose.face.filter(function (f) { return f.visible; }).length;
