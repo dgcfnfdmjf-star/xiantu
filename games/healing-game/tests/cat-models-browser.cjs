@@ -392,12 +392,36 @@ async function rulesAndFallback() {
 }
 
 async function rareValues() {
-  console.log('Checking unchanged white/glow visuals and values');
+  console.log('Checking the procedural coats and their original values');
   const server = await f.server({ spawnSequence: ['glow', 'white', 'orange', 'calico', 'black', 'tabby'] });
   const test = await f.fresh(browser, { save: { level: 2, total: 0, ended: false, caught: { glow: 70, white: 50 }, companions: {} } });
   try {
     await f.start(test, server.url); await ready(test.page); await test.page.waitForTimeout(1000);
-    assert(await test.page.evaluate(() => __kittens.list.filter(k => ['white', 'glow'].includes(k.kind.id)).every(k => !k.catModel && k.inner.visible)), 'white and rare glow retain original visuals');
+    const coats = await test.page.evaluate(() => ['white', 'glow'].map(id => {
+      const k = __kittens.list.find(cat => cat.kind.id === id);
+      const other = __l2Stage.build(k.kind), eye = k.eyes[0];
+      const tex = eye.material.map.image.getContext('2d');
+      const color = (x, y) => Array.from(tex.getImageData(x, y, 1, 1).data);
+      const soles = k.legs.map(leg => {
+        leg.geometry.computeBoundingBox();
+        return leg.position.y + leg.geometry.boundingBox.min.y;
+      });
+      return {
+        procedural: !k.catModel && k.inner.visible,
+        shared: eye.geometry === other.eyes[0].geometry && eye.material === other.eyes[0].material &&
+          k.legs[0].geometry === other.legs[0].geometry,
+        independent: eye !== other.eyes[0] && k.ears.length === 2 && k.ears[0] !== other.ears[0],
+        glint: color(22, 22), pupil: color(32, 32), ring: color(32, 57), soles,
+        halo: k.halo && k.halo.position.z < 0 && k.halo.material.depthTest && !k.halo.material.depthWrite
+      };
+    }));
+    for (const c of coats) {
+      assert(c.procedural && c.shared && c.independent, 'visible procedural actors share resources and keep separate blink and ear pivots');
+      assert(c.glint[0] > 235 && c.pupil[0] < 65 && c.ring[2] > c.pupil[2] + 60, 'catchlight and cool iris surround a dark pupil');
+      assert(c.soles.length === 4 && c.soles.every(y => Math.abs(y) < 1e-6), 'all four rest soles reach the ground');
+    }
+    assert(coats[0].ring[1] > coats[1].ring[1] && coats[1].ring[0] > coats[0].ring[0], 'blue and purple rings remain distinct');
+    assert(!coats[0].halo && coats[1].halo, 'only Starlight has a depth-tested halo behind its face');
     const glow = await twoTap(test, 'glow');
     await repeatTapNoScore(test, glow);
     assert.equal(glow.second.total, 3, 'rare glow still gives three points');

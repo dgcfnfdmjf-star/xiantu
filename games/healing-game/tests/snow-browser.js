@@ -49,6 +49,16 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
   const dbg = page => page.evaluate(() => window.SnowChapter.debug());
   const saved = page => page.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
   const toast = page => page.evaluate(() => document.getElementById('toast').textContent);
+  // On software WebGL the main loop can advance by much less than one second
+  // of play per second of wall time (dt is capped at .05). Keep the original
+  // 20 s walk and 9 s ending limits on the chapter clock, with a stall guard.
+  const awaitAnimation = async (page, walk) => {
+    const start = await page.evaluate(() => window.__snowTime);
+    await page.waitForFunction(({ start, walk }) => {
+      if (window.__snowTime - start > (walk ? 20 : 9)) throw Error(walk ? 'kitten walk never ended' : 'snow finale never ended');
+      return walk ? !SnowChapter.debug().kittens.some(k => k.walking) : !!document.querySelector('#holoOv:not([hidden])');
+    }, { start, walk }, { timeout: 90000 });
+  };
   // Screen point of a lantern (kind 'lantern', i) or a waiting kitten (kind 'kitten', id); asserts it is tappable canvas.
   const point = (page, kind, i) => page.evaluate(([kind, i]) => {
     const W = GardenClip.world, v = new THREE.Vector3();
@@ -59,6 +69,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
   }, [kind, i]);
   // Since the holo keepsake cards (holo-card-v96.py) the 雪灯归林 card comes first; 收下 then opens #snowEnding.
   const holoTake = async (page, timeout) => {
+    if (!timeout) await awaitAnimation(page, false);
     await page.waitForSelector('#holoOv:not([hidden])', { timeout: timeout || 9000 });
     assert.equal(await page.isVisible('#snowEnding'), false, 'holo card before #snowEnding');
     await page.click('#holoTake');
@@ -69,10 +80,18 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     assert.ok(p.x > 8 && p.x < 382 && p.y > 60 && p.y < 800, kind + ' ' + i + ' on screen');
     await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(350);
   };
-  const walkDone = async page => { for (let i = 0; i < 80; i++) { if (!(await dbg(page)).kittens.some(k => k.walking)) return; await page.waitForTimeout(250); } throw new Error('kitten walk never ended'); };
+  const walkDone = page => awaitAnimation(page, true);
   try {
     // ---- 1. Full first play by touch.
     let { context, page } = await open(base(null));
+    await page.evaluate(() => {
+      const update = SnowChapter.update;
+      window.__snowTime = 0;
+      SnowChapter.update = function (dt, t) {
+        window.__snowTime += dt;
+        return update.call(this, dt, t);
+      };
+    });
     const xp0 = await page.evaluate(() => window.__journey.state().xp);
     let d = await dbg(page);
     assert.equal(d.kittens.length, 4); assert.deepEqual(d.lit, [false, false, false, false, false, false]);
@@ -99,6 +118,8 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     await walkDone(page);
     await page.screenshot({ path: path.join(OUT, 'snow-play-lit-390x844.png') });
     await tap(page, 'kitten', 'tabby');
+    assert.ok(await page.evaluate(() => __journey.state().progress.completed.includes(6)), 'last tap completes level 6 immediately');
+    await page.evaluate(() => new Promise(resolve => GardenSaves.afterWrite(resolve)));
     s = await saved(page); assert.ok(s.completed.includes(6), 'J.complete(6) saved at once'); assert.equal(s.snow.home.length, 4);
     await walkDone(page);
     assert.match(await toast(page), /虎斑回到小木屋了/);

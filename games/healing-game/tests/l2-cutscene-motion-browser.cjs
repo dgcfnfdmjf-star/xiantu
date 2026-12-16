@@ -34,6 +34,21 @@ function inspectCoat(pose) {
   };
 }
 
+// A single Blender primitive spans both eyes. Check each aperture and the lens
+// thickness along its own axes, independent of the actor's turn towards the toy.
+function inspectIris(mesh) {
+  const u = mesh.material.uniforms, g = mesh.geometry;
+  if (!u?.uWidth) return null;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const scale = new THREE.Vector3().setFromMatrixScale(mesh.matrixWorld);
+  return {
+    width: u.uWidth.value, iris: u.uIris.value.getHexString(), light: u.uLight.value,
+    radii: [u.uH0.value.toArray(), u.uH1.value.toArray()],
+    spacing: u.uC1.value.x - u.uC0.value.x,
+    depth: (g.boundingBox.max.z - g.boundingBox.min.z) * scale.z
+  };
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   let failGlb = false;
@@ -46,7 +61,10 @@ function inspectCoat(pose) {
       const marker = 'o.fur = r.pose.parts.filter';
       const source = fs.readFileSync(file, 'utf8');
       assert(source.includes(marker), 'missing L2 pose inspection point');
-      res.end(source.replace(marker, 'Object.assign(o, (' + inspectCoat.toString() + ')(r.pose)); ' + marker));
+      const eyes = 'o.meshes.push({ name: m.name';
+      assert(source.includes(eyes), 'missing L2 eye inspection point');
+      res.end(source.replace(marker, 'Object.assign(o, (' + inspectCoat.toString() + ')(r.pose)); ' + marker)
+        .replace(eyes, 'o.meshes.push({ lens: (' + inspectIris.toString() + ')(m), name: m.name'));
       return;
     }
     fs.createReadStream(file).pipe(res);
@@ -134,9 +152,8 @@ function inspectCoat(pose) {
       assert(angle(sleepA.rig[i].head, [0, 0, 0, 1]) > 0.2, 'head tucked in sleep');
     }
     /* Personal space (穿模). Radii come from the posed meshes themselves: bounds() measures every actor's skinned
-     * vertices around its root (tail excluded). Measured at stage scale: Blender coat 0.30 m seated, <= 0.45 with a
-     * paw/stretch out, 0.36 curled, 0.46-0.50 mid-Walk; procedural white 0.47, glow 0.53. Threshold: centre distance
-     * >= 1.05 * (r_i + r_j) with the live radii, and >= 1.05 * the design radii the layout was solved for. */
+     * vertices around its root (tail excluded, whiskers included). The centre distance must be at least
+     * 1.05 * (r_i + r_j) with both the live radii and the design radii the layout was solved for. */
     const space = await page.evaluate(() => window.__l2Cutscene.space());
     assert(space.comfort >= 1.05 && space.body >= 0.49 && space.glow >= 0.53 && space.proc < 1, 'documented radii');
     const gaps = {};
@@ -212,6 +229,7 @@ function inspectCoat(pose) {
      * "Cat_eyes" and "Soft_eye_catchlight" (and on the nose and whiskers): 0.02 m of dark outline round 0.04 m eyes,
      * i.e. goggles; and a firefly drifting over a face read as a glowing eye. Now: one unlit stage iris material per
      * actor (no emissive, not additive, opaque), no hull, no sprite on the eye, no spark or firefly on a face. */
+    const palette = { orange: 'bb713d', calico: '9a7948', black: 'f5c262', tabby: '769953', white: '50719b', glow: '7951ac' };
     const checkEyes = (list, t, label) => list.forEach((o, i) => {
       const id = label + ' cat ' + i + ' (' + o.kind + ') @' + t + ': ' + JSON.stringify(o);
       assert(o.visible && o.meshes.length >= 1, 'eyes drawn, ' + id);
@@ -221,8 +239,21 @@ function inspectCoat(pose) {
         assert(!m.hull, 'no outline hull on an eye part, ' + id);
         assert(m.role !== 'catchlight', 'the sculpted catchlight blob is not drawn on stage, ' + id);
       }
-      assert(o.meshes.some(m => m.role === 'iris' && m.type === 'ShaderMaterial' && !m.lit), 'stage iris (slit pupil) material in place, ' + id);
-      assert(o.w < 0.3 && o.meshes.every(m => Math.min(...m.size) < 0.1), 'eyes stay small, ' + id);
+      assert.equal(o.meshes.length, o.blender ? 1 : 2, 'one pair of eyes, ' + id);
+      // A .300-wide pair at the largest cast size (1.32), .708/.879 asset scale
+      // and 1.05 curl stretch fits within .336 m. No actor may grow a thick lens.
+      assert(o.w < (o.blender ? .336 : .30), 'eye pair fits the face, ' + id);
+      for (const m of o.meshes) {
+        const lens = m.lens;
+        assert(m.role === 'iris' && m.type === 'ShaderMaterial' && !m.lit && lens, 'unlit stage iris, ' + id);
+        assert(lens.depth > 0 && lens.depth < .1 && lens.width >= .72 && lens.width <= .78, 'thin lenses and round pupils, ' + id);
+        assert(lens.iris === palette[o.kind] && lens.light >= .65 && lens.light <= 1, 'coat iris and night dimming, ' + id);
+        assert(Math.abs(lens.spacing - (o.blender ? .190 : 0)) < .002, 'paired eye shader centres, ' + id);
+        for (const [x, y] of lens.radii) {
+          assert(Math.abs(x - (o.blender ? .055 : .046)) < .001 && Math.abs(y - (o.blender ? .049 : .044)) < .001,
+            'round aperture follows the new eye geometry, ' + id);
+        }
+      }
       assert(o.near.every(n => n.what !== 'spark' || n.opacity < 0.25), 'no bright spark by the face, ' + id);
       assert.equal(o.motes, 0, 'no firefly lit on the face, ' + id);
     });
@@ -273,10 +304,11 @@ function inspectCoat(pose) {
             assert(s.opaque && s.coats === 1 && s.coatTriangles === 5254, 'one opaque fur surface throughout the transition, ' + at);
             assert(s.shellOK, 'shell draw range follows the active tier independently of the coat, ' + at);
             assert.equal(s.face, 3, 'one set of eyes, nose and whiskers, ' + at);
-            assert.equal(s.detailTriangles, 2046, 'one batched set of paw pads and facial details, ' + at);
-            // Charge the original 200-triangle detail to the GLB budget, and
-            // separately verify its replacement above (cat-walk-assets.cjs).
-            assert(s.triangles - s.detailTriangles + 200 <= 7430, 'transition does not draw duplicate anatomy, ' + at);
+            assert.equal(s.detailTriangles, 2072, 'one batched set of paw pads and facial details, ' + at);
+            // The stage hides the 120 glint triangles and replaces the 216 baked
+            // details with the batch above. Only the walking anatomy adds 650+216.
+            assert.equal(s.triangles, 7362 - 120 - 216 + 2072 - (s.surface ? 0 : 866),
+              'transition draws each surface exactly once, ' + at);
           } else assert(s.legs <= 0.65 * c.stand + 0.3 * c.bat + 1e-3 || c.bat > 0.5, 'procedural stride follows the stand ramp, ' + at);
           if (!n) continue;
           const p = rows[n - 1].f[i], q = rows[n - 1].s[i], a = rows[n - 1].b[i];

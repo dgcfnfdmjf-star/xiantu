@@ -73,9 +73,9 @@
         n.set((p.x - side*.137)/(.096*.096), (p.y-.157)/(.143*.143), (p.z+.027)/(.127*.127));
       } else if (/^RearPaw/.test(name)) {
         n.set((p.x - side*.162)/(.065*.065), (p.y-.045)/(.043*.043), (p.z-.054)/(.090*.090));
-      } else if (/^FrontPaw/.test(name) && p.z > .16) {
-        var toe = T.MathUtils.smoothstep(p.z, .16, .21);
-        p.set((p.x - side*.077)/(.057*.057), (p.y-.044)/(.044*.044), (p.z-.165)/(.077*.077)).normalize();
+      } else if (/^FrontPaw/.test(name) && p.z > .17) {
+        var toe = T.MathUtils.smoothstep(p.z, .17, .23);
+        p.set((p.x - side*.094)/(.065*.065), (p.y-.049)/(.049*.049), (p.z-.178)/(.078*.078)).normalize();
         n.lerp(p, toe);
       } else if (name === 'Body' && p.y < .34) {
         p.set(p.x/(.184*.184), (p.y-.235)/(.221*.221), (p.z+.047)/(.145*.145)).normalize();
@@ -130,10 +130,10 @@
       // Use the inverse bind rather than the current pose of this instance.
       p.setFromMatrixPosition(part.skeleton.boneInverses[joint].clone().invert());
       var x = p.x, z = p.z;
-      var width = front ? 1 : 1.10;
+      var width = front ? 1.08 : 1.10;
       var tint = coat.clone().lerp(new T.Color(1, .87, .76), (front ? .27 : .10) * coat.r);
       function vertex(dx, y, dz, color, shade) {
-        positions.push(x + width*dx, y, z + width*dz);
+        positions.push(x + width*dx, y, z + (front ? .93 : width)*dz);
         normals.push(n.x, n.y, n.z);
         colors.push(color.r*shade, color.g*shade, color.b*shade);
         joints.push(joint, 0, 0, 0);
@@ -199,7 +199,7 @@
     if (/^(Watercolor fur|Anatomical closures)/.test(part.material.name)) walkingNormals(g, part.skeleton.bones, shin && /^Tabby/.test(shin.name));
     if (/^Watercolor fur/.test(part.material.name)) recessSoles(g, part.skeleton.bones);
     if (part.material.name === 'Sepia facial detail' && shin) shapePaws(g, part, shin.material.color);
-    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition);
+    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition, g.attributes.skinIndex, part.skeleton.bones);
     if (part.material.name === 'Sepia facial detail' && g.attributes.color) {
       // The curled tail grazes the seated right foot. Keep all pads and
       // digits rigidly together even when the tip swishes past them.

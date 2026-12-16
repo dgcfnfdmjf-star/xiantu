@@ -27,13 +27,13 @@ function nearest(x, y, z) {
   return iBest;
 }
 
-const head = new T.Bone(); head.position.set(0, .681, .064); head.updateMatrix();
+const head = new T.Bone(); head.position.set(0, .619, .080); head.updateMatrix();
 const pawBones = Object.fromEntries(['FrontPawL', 'FrontPawR', 'FrontLowerL', 'FrontLowerR'].map(n => [n, new T.Bone()]));
 const pose = { head, body: new T.Bone(), bones: pawBones, capturedHead: new T.Object3D(), inverseBindHead: head.matrix.clone().invert(),
   uMotion: { value: new T.Vector4() }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() } };
-const markers = { left: nearest(-.077, .011, .177), right: nearest(.077, .011, .177),
-  ribs: nearest(.14, .42, .02), back: nearest(0, .41, -.165), eye: nearest(-.071, .699, .17),
-  tailRoot: nearest(.155, .137, -.113), tailTip: nearest(.111, .056, .239) };
+const markers = { left: nearest(-.094, .011, .178), right: nearest(.094, .011, .178),
+  ribs: nearest(.17, .312, .02), back: nearest(0, .30, -.165), eye: nearest(-.095, .624, .24),
+  tailRoot: nearest(.162, .142, -.115), tailTip: nearest(.111, .065, .242) };
 const trail = Object.fromEntries(Object.keys(markers).map(name => [name, []]));
 const holdLengths = [], phases = [.3, 1.2, 2.4, 3.1, 4, 5.1, 5.9];
 const resting = phases.map(phase => P.sample(0, phase));

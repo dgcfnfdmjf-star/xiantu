@@ -11,7 +11,7 @@ const kinds = process.env.CAT_GAIT_KIND ? [process.env.CAT_GAIT_KIND] : f.kinds;
 const evidenceOnly = process.env.CAT_GAIT_BASELINE === '1';
 const captureFrames = process.env.CAT_GAIT_FRAMES === '1';
 // Maximum allowed joint separation / socket protrusion / edge tear in glTF
-// model units (cat seated height = 0.885). Pre-#110 models exceed 0.064 at the
+// model units (cat seated height = 0.879). Pre-#110 models exceed 0.064 at the
 // front shoulder, 0.036 at the hip, 0.022 at the wrist, and 0.081 at the tail
 // root; #110 models still exceed 0.024 at the front shoulder, 0.023 at the
 // wrist, and 0.058 at the tail root.
@@ -123,12 +123,13 @@ function measure(kind) {
       }
       return best;
     };
+    // Sample the same shoulder and elbow bands after the Hermite chest compression.
     const shoulder = {}, hip = {};
     for (const s of ['L', 'R']) {
-      const loop0 = largestBoundaryLoop('Front' + s).filter(v => furPos.getY(v) >= 0.33);
+      const loop0 = largestBoundaryLoop('Front' + s).filter(v => furPos.getY(v) >= 0.256);
       const set = new Set(loop0);
       for (let i = 0; i < furPos.count; i++) {
-        if (furPart[i] === 'Front' + s && furPos.getY(i) >= 0.36) set.add(i);
+        if (furPart[i] === 'Front' + s && furPos.getY(i) >= 0.276) set.add(i);
       }
       shoulder[s] = [...set];
       hip[s] = largestBoundaryLoop('Haunch' + s);
@@ -147,8 +148,8 @@ function measure(kind) {
         const midY = 0.5 * (furPos.getY(a) + furPos.getY(b));
         const restLen = Math.hypot(furPos.getX(a)-furPos.getX(b), furPos.getY(a)-furPos.getY(b), furPos.getZ(a)-furPos.getZ(b));
         const s = pa.endsWith('L') ? 'L' : 'R';
-        if (midY >= 0.15 && midY <= 0.25) edgeSets['elbow' + s].push([a, b, restLen]);
-        else if (midY >= 0.06 && midY < 0.15) edgeSets['wrist' + s].push([a, b, restLen]);
+        if (midY >= 0.145 && midY <= 0.224) edgeSets['elbow' + s].push([a, b, restLen]);
+        else if (midY >= 0.06 && midY < 0.145) edgeSets['wrist' + s].push([a, b, restLen]);
       }
     }
     // Determine L/R halves of HindShins (56 verts per side = 7 rings x 8 verts)
@@ -157,6 +158,9 @@ function measure(kind) {
     if (shinPos && shinPos.count === 112) {
       let mx = 0; for (let i = 0; i < 56; i++) mx += shinPos.getX(i);
       if (mx > 0) { shinSide.L = 1; shinSide.R = 0; }
+    }
+    for (const s of ['L', 'R']) {
+      if (!shoulder[s].length || !hip[s].length || !tailRoot.length || !edgeSets['elbow'+s].length || !edgeSets['wrist'+s].length) throw Error('Missing anatomical landmarks: '+s);
     }
     k.jointRig = { fur, cap, shin, grpTris, capTris, shoulder, hip, tailRoot, edgeSets, shinSide };
   }
