@@ -4,8 +4,7 @@
  * to an empty album; granting is idempotent, so a replayed reveal never adds a second copy.
  * Per card: title / number / rarity, the rim + foil palette the reveal shader uses, the reveal sound cue (all six share
  * a felt-piano + celesta cue; levels 1-5 and 7 have their own tinted phrase), and where its face comes from (a still of that level's
- * clear cutscene, captured in-game; `live` is false until that level's hook exists: all seven are hooked; level 7's film is a DOM film, so its face is
- * painted by the level-7 glue from the chapter art instead of a WebGL still). */
+ * clear cutscene, captured in-game; `live` is false until that level's hook exists: all seven are hooked). */
 (function (root) {
   'use strict';
   var CARDS = [

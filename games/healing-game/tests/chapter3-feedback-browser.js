@@ -7,12 +7,14 @@ async root => {
  p.on('pageerror',e=>errors.push(e.message));
  await p.route('**/*',async r=>{
   if(new URL(r.request().url()).hostname!=='127.0.0.1'){external.push(r.request().url());return r.abort();}
-  if(r.request().resourceType()!=='document')return r.continue();
+  const chapter=/\/chunks\/l3-chapter\.js(?:\?|$)/.test(r.request().url());
+  if(r.request().resourceType()!=='document'&&!chapter)return r.continue();
   const res=await r.fetch();let html=await res.text();
   // Read-only test observation stays in this response; gameplay still uses real pointer input.
-  const edits=[['  function toast(msg, ms) {','  function toast(msg, ms) { (window.__c3Notices||(window.__c3Notices=[])).push({msg:msg,t:performance.now()});'],
+  const edits=chapter
+   ? [['      addStyle(); prepareWisps(); buildLamps(); bindSwipes();','      addStyle(); prepareWisps(); buildLamps(); bindSwipes(); window.__c3Inspect={H:H,J:J,fx:lampFx};']]
+   : [['  function toast(msg, ms) {','  function toast(msg, ms) { (window.__c3Notices||(window.__c3Notices=[])).push({msg:msg,t:performance.now()});'],
    ['wisps = [], lamps = [], ornaments = []','wisps = [], lamps = [], ornaments = window.__c3Ornaments = []'],
-   ['      addStyle(); prepareWisps(); buildLamps(); bindSwipes();','      addStyle(); prepareWisps(); buildLamps(); bindSwipes(); window.__c3Inspect={H:H,J:J,fx:lampFx};'],
    ['    S.caught[sp.id] = Math.min(99999, (S.caught[sp.id] || 0) + 1);','    window.__c3LastCatch={type:w.type,id:TYPES[w.type].id};\n    S.caught[sp.id] = Math.min(99999, (S.caught[sp.id] || 0) + 1);']];
   for(const [a,b]of edits){assert(html.includes(a),'inspection anchor missing: '+a);html=html.replace(a,b);}
   await r.fulfill({response:res,body:html});
@@ -25,7 +27,7 @@ async root => {
   localStorage.setItem('healingGarden.kittens.v1',JSON.stringify({level:3,total:20,ended:true}));
   localStorage.setItem('healingGarden.journey.v1',JSON.stringify({completed:[1,2],lamps:[false,false,false],charge:0,decor:[true,true,true],seen:{flowers:['daisy','rose']}}));
  });
- const url='http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/',state=()=>p.evaluate(()=>__journey.state());
+ const url='http://127.0.0.1:8784/xiantu/games/healing-game/site/healing-game/?l3cutscene=0',state=()=>p.evaluate(()=>__journey.state());
  try {
  await p.goto(url);
  assert((await p.locator('#start').innerText()).includes('偏爱')&&!(await p.locator('#start').innerText()).includes('所有颜色每只都 +1'),'entry explains preferred-color scoring');
@@ -128,12 +130,12 @@ async root => {
  assert(catches.length===12&&catches.every(s=>PREFS[s.currentLamp].includes(s.id)&&s.joy===1),'twelve accepted catches respect the changing current-lamp preferences');
  assert(catches.slice(0,8).every(s=>PREFS[0].includes(s.id))&&catches.slice(8).every(s=>PREFS[1].includes(s.id)),'lighting lamp 3 first preserves lamp 1 preference; lighting lamp 1 advances to lamp 2');
  assert(await p.evaluate(()=>!__c3Ornaments[2].visible),'crown clears immediately on third lamp');
- await p.locator('#starFinaleSkip').click();await p.locator('#starStay').click();
+ await p.locator('#starFinaleSkip').click();await p.locator('#holoTake').click();await p.locator('#starStay').click();
  await pick(['violet','tide']);
  const completed=await state();
  assert(completed.progress.decor[2]===true,'crown preference remains saved');
  await p.locator('#kitLevelBtn').click();
- assert((await p.locator('#journeyContent').innerText()).includes('V9.5'),'journal release version');
+ assert((await p.locator('#journeyContent').innerText()).includes('V9.7'),'journal release version');
  await p.locator('[data-jr-go="1"]').click();
  assert(await p.evaluate(()=>!__c3Ornaments[2].visible),'crown absent outside chapter 3');
  await p.locator('#kitLevelBtn').click();await p.locator('[data-jr-go="3"]').click();

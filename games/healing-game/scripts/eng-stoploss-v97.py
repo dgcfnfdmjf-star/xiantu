@@ -5,7 +5,7 @@ The frozen V9.5 release HTML (release_html) and cutscene_html are NEVER touched.
 Extracts non-first-screen chapter code, cutscenes, cat runtime, and L7 binary media out of
 site/healing-game/index.html into:
   - site/healing-game/chunks/*.js  (loaded lazily per chapter / cutscene with ?v=<hash>)
-  - site/healing-game/l7/*         (binary PNGs & MP3s loaded only on Level 7 with ?v=<hash>)
+  - site/healing-game/l7/*         (kite artwork loaded only on Level 7 with ?v=<hash>)
   - site/healing-game/cats/*.glb   (referenced with ?v=<hash>)
   - site/healing-game/nightvoyage-bgm.mp3 (referenced with ?v=<hash>)
 Keeps first-screen site/healing-game/index.html well under 2.5 MB (~1.05 MB)."""
@@ -51,25 +51,11 @@ for _kind in ('orange', 'calico', 'black', 'tabby'):
     _rel = f'cats/{_kind}-cat.glb'
     _asset_hashes[_rel] = _sha8((ROOT / 'assets' / _rel).read_bytes())
 
-_l7_src = ROOT / 'assets/l7'
-_l7_art_map = {}
-for _p in sorted(_l7_src.glob('l7-*.png')):
-    _data = _p.read_bytes()
-    (_L7_OUT_DIR / _p.name).write_bytes(_data)
-    _rel = f'l7/{_p.name}'
-    _asset_hashes[_rel] = _sha8(_data)
-    _l7_art_map[_p.name[3:-4].replace('-', '_')] = _rel
-
-_l7_audio_map = {}
-for _k in ('bgm', 'wind', 'clear'):
-    _fname = f'l7-{_k}.mp3'
-    _data = (_l7_src / _fname).read_bytes()
-    (_L7_OUT_DIR / _fname).write_bytes(_data)
-    _rel = f'l7/{_fname}'
-    _asset_hashes[_rel] = _sha8(_data)
-    _l7_audio_map[_k] = _rel
-
-_l7_meta = _json.loads((_l7_src / 'l7-audio-meta.json').read_text())
+# Keep the original art and recordings in assets/. Only the floral paper is used at runtime.
+_l7_kite = 'l7/l7-kite.png'
+_data = (ROOT / 'assets' / _l7_kite).read_bytes()
+(_SITE_DIR / _l7_kite).write_bytes(_data)
+_asset_hashes[_l7_kite] = _sha8(_data)
 
 # 2. Extract non-first-screen inline <script> and <style> blocks into per-chapter chunks.
 _cat_vendor = _extract_tag('script', 'THREE.GLTFLoader')
@@ -141,45 +127,22 @@ _l5_chapter = _l5_chapter.replace(
     "    if($('chimeEnding')&&!$('lotusFromChime')){var nextButton=document.createElement('button');nextButton.id='lotusFromChime';nextButton.className='jr-action';nextButton.textContent='第五关：月汐莲湾';nextButton.onclick=function(){$('chimeStay').click();J.go(5);};$('chimeEnding').querySelector('.jr-card').appendChild(nextButton);}",
     1,
 )
-# Ensure #springFromSnow works even before L7 chunk loads (J.go(7) will lazy-load L7)
-_l6_chapter = _l6_chapter.replace(
-    "var se=$('snowEnding');if(se&&window.HGL7Spring){",
-    "var se=$('snowEnding');if(se&&window.HGL7Rules&&!$('springFromSnow')){",
-    1,
-)
-
-# Extract L7 CSS and script, keeping ONLY tiny l7-rules.js inline for journey save/UI!
-_l7_css = _extract_tag('style', 'l7.css — Level 7')
-_l7_block = _extract_tag('script', '/* level 7 「鸢鸢春信」 (l7-chapter-v97.py) */')
+_l7_css = (ROOT / 'src/l7.css').read_text()
 _l7_rules_src = (ROOT / 'src/l7-rules.js').read_text()
-_l7_runtime_src = '\n'.join((ROOT / 'src' / f).read_text() for f in ('l7-kite-rope.js', 'l7-cutscene.js', 'l7-spring-chapter.js', 'l7-host.js'))
+_l7_runtime_src = '\n'.join((ROOT / 'src' / f).read_text() for f in ('l7-kite-rope.js', 'l7-island.js', 'l7-spring-chapter.js'))
+_l7_cs = (ROOT / 'src/l7-cutscene.js').read_text()
+_l7_cs_music = (ROOT / 'src/l7-cutscene-music.js').read_text()
 
-# Build hashed L7 media table inside chunks/l7-chapter.js (zero base64 in index.html; supports single-file __l7Data!)
+# The single-file version supplies the same texture via a data URL.
 _l7_media_js = (
-    "/* level 7 「鸢鸢春信」 lazy chunk (eng-stoploss-v97.py) */\n"
     "(function (w) {\n"
-    "  'use strict';\n"
-    "  var artRel = " + _json.dumps(_l7_art_map) + ";\n"
-    "  var audRel = " + _json.dumps(_l7_audio_map) + ";\n"
-    "  var meta = " + _json.dumps(_l7_meta) + ";\n"
-    "  var art = { _cache: {} };\n"
-    "  Object.keys(artRel).forEach(function (k) {\n"
-    "    art[k] = (w.__l7Data && w.__l7Data.art && w.__l7Data.art[k]) || (w.__assetUrl ? w.__assetUrl(artRel[k]) : './' + artRel[k]);\n"
-    "  });\n"
-    "  art.image = function (n) {\n"
-    "    if (art._cache[n]) return art._cache[n];\n"
-    "    var i = new Image(); i.src = art[n]; art._cache[n] = i; return i;\n"
-    "  };\n"
-    "  var audio = { meta: meta };\n"
-    "  Object.keys(audRel).forEach(function (k) {\n"
-    "    audio[k] = (w.__l7Data && w.__l7Data.audio && w.__l7Data.audio[k]) || (w.__assetUrl ? w.__assetUrl(audRel[k]) : './' + audRel[k]);\n"
-    "  });\n"
+    "  var path = " + _json.dumps(_l7_kite) + ";\n"
+    "  var art = w.__l7Data ? w.__l7Data.art : {kite: w.__assetUrl(path)};\n"
     "  w.HGL7Art = art;\n"
-    "  w.HGL7AudioData = audio;\n"
     "})(window);\n"
 )
 
-# Guard L3 score helper for L4/L5/L6 cutscenes (which borrow L3 celesta)
+# Guard L3 score helper for L4/L5/L6/L7 cutscenes (which borrow L3 celesta)
 _l3_music_guarded = "if (!window.__l3Score || window.__l3Score._lazyStub) {\n" + _l3_cs_music + "\n}\n"
 
 def _wrap_cutscene_chunk(n: int, body: str) -> str:
@@ -210,6 +173,7 @@ _chunks = {
     'l4-chapter': _l4_chapter,
     'l5-chapter': _l5_chapter,
     'l6-chapter': _css_injector('l6-chapter', _l6_css) + _l6_chapter,
+    'l7-cutscene': _wrap_cutscene_chunk(7, _l3_music_guarded + _l7_cs_music + '\n' + _l7_cs),
     'l7-chapter': _css_injector('l7-chapter', _l7_css) + _l7_media_js + '\n' + _l7_runtime_src,
 }
 
@@ -381,7 +345,7 @@ replace(
     var deps = [];
     if (n === 2 || n === 6) deps.push(_ensureCats());
     if (n === 3 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(3));
-    if (n === 6 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(6));
+    if ((n === 6 || n === 7) && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(n));
     _lazyPromises[key] = Promise.all(deps).then(function () {
       var prevStub = window['__l' + n + 'Cutscene'];
       return _loadChunk(key).then(function (ok) {
@@ -467,7 +431,7 @@ replace(
       };
     }
   }
-  for (var _cn = 1; _cn <= 6; _cn++) _makeCutsceneStub(_cn);
+  for (var _cn = 1; _cn <= 7; _cn++) _makeCutsceneStub(_cn);
   window.__gardenLazy = {
     load: _loadChunk,
     ensureCats: _ensureCats,
@@ -481,6 +445,7 @@ replace(
       else if (q === 'l4') _ensureCutscene(4);
       else if (q === 'l5') _ensureCutscene(5);
       else if (q === 'l6') _ensureCutscene(6);
+      else if (q === 'l7') _ensureCutscene(7);
     }
   };""",
 )
@@ -662,11 +627,25 @@ replace(
       return l6Promise;
     }
     if (n === 7) {
-      if (window.HGL7Host && window.HGL7Spring) return Promise.resolve(true);
+      if (SP) return Promise.resolve(true);
       if (l7Promise) return l7Promise;
-      l7Promise = (window.__gardenChunks ? window.__gardenChunks.load('l7-chapter') : Promise.resolve(true)).then(function (ok) {
-        if (!ok) { l7Promise = null; return false; }
-        if (level() === 7) springLevel(7);
+      l7Promise = Promise.all([window.__gardenLazy.ensureCats(), window.__gardenChunks.load('l7-chapter')]).then(function (res) {
+        if (!res[1] || !window.SpringChapter) {
+          l7Promise = null;
+          if (level() === 7 && !$('springRetry')) {
+            var retry = document.createElement('button');
+            retry.id = 'springRetry'; retry.className = 'jr-action';
+            retry.style.cssText = 'position:fixed;bottom:12%;left:50%;transform:translateX(-50%);z-index:6';
+            retry.textContent = '春信未能送达 · 重试';
+            retry.onclick = function () { retry.remove(); ensureLevel(7); };
+            document.body.appendChild(retry);
+          }
+          return false;
+        }
+        SP = window.SpringChapter.init(H, { progress: S, blocked: blocked, complete: complete, open: open,
+          changed: function () { save(); updateRewards(); if (!$('journeyPanel').hidden) render(); } });
+        GP._levelUpdaters[7] = function (dt, t) { if (!window.__l7Cutscene.staged()) SP.update(dt, t); };
+        if (level() === 7) SP.onLevel(7);
         return true;
       });
       return l7Promise;
@@ -691,15 +670,6 @@ replace(
     "  }",
 )
 
-# Guard springLevel(n) to trigger lazy load of l7-chapter when entering level 7
-replace(
-    "  function springLevel(n) {\n"
-    "    if (!window.HGL7Host || !window.HGL7Spring) return;\n",
-    "  function springLevel(n) {\n"
-    "    if (n === 7 && (!window.HGL7Host || !window.HGL7Spring)) { ensureLevel(7); return; }\n"
-    "    if (!window.HGL7Host || !window.HGL7Spring) return;\n",
-)
-
 # Guard snowFromLotus duplicate creation inside snow-chapter.js when L5 already added it
 _l6_chunk_path = _CHUNKS_DIR / 'l6-chapter.js'
 _l6_code = _l6_chunk_path.read_text()
@@ -714,4 +684,4 @@ if "var le=$('lotusEnding');if(le){" in _l6_code:
 # Guard first-screen budget strictly at build time!
 _first_screen_bytes = len(html.encode('utf-8'))
 assert _first_screen_bytes <= 2_500_000, f'First-screen index.html exceeds 2.5 MB budget: {_first_screen_bytes} bytes'
-print(f'Split V9.7 bundle: first-screen index.html = {_first_screen_bytes:,} bytes ({_first_screen_bytes/1048576:.2f} MiB), {len(_chunks)} chunks, {len(_l7_art_map)} L7 images, {len(_l7_audio_map)} L7 audio files')
+print(f'Split V9.7 bundle: first-screen index.html = {_first_screen_bytes:,} bytes ({_first_screen_bytes/1048576:.2f} MiB), {len(_chunks)} chunks, 1 L7 image')

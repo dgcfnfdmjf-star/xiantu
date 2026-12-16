@@ -1,5 +1,5 @@
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
- * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L6 cutscenes,
+ * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L7 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
  * Also supports single-file.py inline <script type="text/plain" data-chunk="..."> with zero network requests. */
 (function (window, document) {

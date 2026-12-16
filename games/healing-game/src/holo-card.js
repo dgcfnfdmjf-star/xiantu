@@ -33,11 +33,11 @@
     var kept = JSON.parse(root.localStorage.getItem(FACE_KEY) || 'null');
     if (kept && typeof kept === 'object') R.cards.forEach(function (c) {
       var f = kept[c.n];
-      if (f && typeof f.url === 'string' && f.url.indexOf('data:image/') === 0 && f.url.length < 400000) { faces[c.n] = f.url; faceSrc[c.n] = f.src === 'film' ? 'film' : 'live'; }
+      if (f && typeof f.url === 'string' && f.url.indexOf('data:image/') === 0 && f.url.length < 400000) { faces[c.n] = f.url; faceSrc[c.n] = f.src === 'film' && (c.n !== 7 || f.island) ? 'film' : 'live'; }
     });
   } catch (e) { /* no stored faces */ }
   function keepFaces() {
-    try { var o = {}; Object.keys(faces).forEach(function (n) { o[n] = { url: faces[n], src: faceSrc[n] }; }); root.localStorage.setItem(FACE_KEY, JSON.stringify(o)); } catch (e) { /* memory only */ }
+    try { var o = {}; Object.keys(faces).forEach(function (n) { o[n] = { url: faces[n], src: faceSrc[n], island: +n === 7 || undefined }; }); root.localStorage.setItem(FACE_KEY, JSON.stringify(o)); } catch (e) { /* memory only */ }
   }
   // Copy the card-shaped middle of the frame the shared renderer has just drawn (same task, so the buffer is intact).
   function grab(canvas) {
@@ -71,7 +71,7 @@
   // Called once per game frame (after the film's own stage update): asks for a still when the film is on the frame.
   // Every hooked card (live) names its film (l1 -> window.__l1Cutscene); only the film that is on stage is watched.
   // A ?cutscene= preview is a film only: it never captures (and so never writes localStorage).
-  var preview = !!query('cutscene');
+  var preview = !!query('cutscene') || /^(gather|mend|launch|soar|post)$/.test(query('l7stage'));
   function watch() {
     wrapRenderer();
     if (want || preview) return;
@@ -93,7 +93,7 @@
   function flush() { saveTimer = 0; if (hooks && hooks.save) hooks.save(); }
   function grant(n) {
     var ok = R.grant(state(), n);
-    if (ok && hooks) { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(flush, 250); }
+    if (ok && hooks) { if (saveTimer) clearTimeout(saveTimer); if (n === 7) flush(); else saveTimer = setTimeout(flush, 250); }
     return ok;
   }
   root.addEventListener && root.addEventListener('pagehide', function () { if (saveTimer) { clearTimeout(saveTimer); flush(); } });
@@ -415,6 +415,7 @@
   function show(n, how) {
     build();
     cur = R.card(n); mode = how; open = true; doneOnce = false;
+    ov.dataset.card = cur.n;
     var s = layout(); theme(cur);
     el.Eyebrow.textContent = how === 'reveal' ? (cur.eyebrow || '浮岛纪念 · 闪卡') : '浮岛卡册';
     el.Head.textContent = how === 'reveal' ? '获得一张闪卡' : cur.title;
@@ -463,17 +464,17 @@
     granted = false;
     show(c.n, 'reveal');
     // No still from the film yet (?l6cutscene=0, reduced motion): take one of the island as it is right now.
-    if (!faces[c.n]) want = { n: c.n, src: 'live' };
+    if (!faces[c.n] || (c.n === 7 && faceSrc[7] !== 'film')) want = { n: c.n, src: 'live' };
     playCue(c.sound);
     return true;
   }
   // Hook helper for the level scripts: true if the reveal took over (cont then runs after 收下).
-  function reveal(n, cont) {
+  function reveal(n, cont, stats) {
     if (root.GardenTelemetry && root.GardenTelemetry.track) {
       var cs = root['__l' + n + 'Cutscene'];
       var dur = cs && !cs._lazyStub && cs.duration ? cs.duration() : 0;
       var wt = cs && !cs._lazyStub && cs.time ? Math.round(cs.time() * 10) / 10 : 0;
-      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: wt, durationSec: dur, skipped: dur > 0 && wt < dur - 1 });
+      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: stats ? stats.watchedSec : wt, durationSec: stats ? stats.durationSec : dur, skipped: stats ? stats.skipped : dur > 0 && wt < dur - 1 });
     }
     return play({ level: n, source: 'level' + n, onContinue: cont });
   }
@@ -518,7 +519,7 @@
     owned: function (n) { return R.owned(state(), n); },
     grant: grant,
     faceReady: function (n) { return !!faces[n]; },
-    // A level whose film is not drawn by the shared WebGL renderer (level 7's DOM film) hands in its own face.
+    // Optional external face provider for the keepsake viewer.
     setFace: function (n, url) { if (!R.card(n) || typeof url !== 'string' || url.indexOf('data:image/') !== 0) return false; setFace(+n, url, 'film'); return faceSrc[+n] === 'film'; },
     faceSource: function (n) { return faceSrc[n] || null; },
     openAlbum: function () { if (hooks && hooks.open) { hooks.open('cards'); return true; } return false; },

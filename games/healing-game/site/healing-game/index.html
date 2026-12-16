@@ -190,7 +190,7 @@
 (function () {
   'use strict';
   var panelSelector = '#start,#fail,#ending,#gpBook,#bfCodex,#kitLevels,#bfEnding,#kitEnding,' +
-    '#journeyPanel,#starEnding,#chimeEnding,#lotusEnding,#l1cs,#l2cs,#l3cs,#l4cs,#l5cs,#holoOv';
+    '#journeyPanel,#starEnding,#chimeEnding,#lotusEnding,#l1cs,#l2cs,#l3cs,#l4cs,#l5cs,#l7cs,#springEnding,body.l7cs-on #webglLostBanner,body[data-garden-level="7"] #webglLostBanner,#holoOv';
   var controlSelector = 'button:not(:disabled),input:not(:disabled),[tabindex="0"]';
   var active = null, gameFocus = null;
   var managed = new Map();
@@ -1119,7 +1119,7 @@
 (function (window) {
   'use strict';
   var GA = window.GardenAudio, K = GA && GA.kit;
-  var LEVEL_THEME = { 1: 'dreamy', 2: 'cozy', 3: 'nightvoyage', 4: 'morningchimes', 5: 'moonlotus', 6: 'snowlantern' }, FADE = 3.5;
+  var LEVEL_THEME = { 1: 'dreamy', 2: 'cozy', 3: 'nightvoyage', 4: 'morningchimes', 5: 'moonlotus', 6: 'snowlantern', 7: 'springkite' }, FADE = 3.5;
   var defs = [], curLevel = 1;
 
   /* ------------------------- Instruments ------------------------- */
@@ -1487,6 +1487,7 @@
       }, failure);
     }
     function write(key, json) {
+      if (/[?&](cutscene=l7|l7stage=(gather|mend|launch|soar|post))(&|$)/.test(root.location.search)) return;
       var s = slots[key];
       if (resetPending || stale || headIssue || s.state === 'unreadable') { notify(); return; }
       if (s.raw === json && !s.failed) { delete pending[key]; stage(); return; }
@@ -2609,7 +2610,7 @@
       unlock: unlockAch, wish: function () { showWish([]); }
     }
   };
-/* The five paper textures belong to their films. Warm only the current chapter's
+/* The paper textures belong to their films. Warm only the current chapter's
  * texture, outside the interaction that advances its progress. */
 (function (root) {
   'use strict';
@@ -2619,7 +2620,7 @@
     if (prepared[level] || pending[level] || root.document.hidden) return;
     var film = root['__l' + level + 'Cutscene'];
     if (!film || !film.ready() || !film.enabled()) return;
-    // In these two chapters reduced motion goes straight to the ending card.
+    // In later chapters reduced motion goes straight to the ending card.
     if (level >= 4 && root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     pending[level] = true;
     function prepare() {
@@ -2639,7 +2640,8 @@
       (level === 2 && !cats.ended && cats.total >= 16 && cats.total < 20) ||
       (level === 3 && journey.lamps.filter(Boolean).length === 2) ||
       (level === 4 && journey.chimes.round === 2) ||
-      (level === 5 && journey.lotus.found.length === 5);
+      (level === 5 && journey.lotus.found.length === 5) ||
+      (level === 7 && journey.spring.stage === 'post' && !journey.spring.done);
     if (nearEnd) warm(level);
   }
 
@@ -2680,7 +2682,7 @@
     var deps = [];
     if (n === 2 || n === 6) deps.push(_ensureCats());
     if (n === 3 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(3));
-    if (n === 6 && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(6));
+    if ((n === 6 || n === 7) && window.GardenJourney && window.GardenJourney._ensureLevel) deps.push(window.GardenJourney._ensureLevel(n));
     _lazyPromises[key] = Promise.all(deps).then(function () {
       var prevStub = window['__l' + n + 'Cutscene'];
       return _loadChunk(key).then(function (ok) {
@@ -2766,7 +2768,7 @@
       };
     }
   }
-  for (var _cn = 1; _cn <= 6; _cn++) _makeCutsceneStub(_cn);
+  for (var _cn = 1; _cn <= 7; _cn++) _makeCutsceneStub(_cn);
   window.__gardenLazy = {
     load: _loadChunk,
     ensureCats: _ensureCats,
@@ -2780,6 +2782,7 @@
       else if (q === 'l4') _ensureCutscene(4);
       else if (q === 'l5') _ensureCutscene(5);
       else if (q === 'l6') _ensureCutscene(6);
+      else if (q === 'l7') _ensureCutscene(7);
     }
   };
 })(window, document);
@@ -3962,6 +3965,20 @@
 .hc-slot span small{display:block;font-size:10px;opacity:.7}
 .jr-holo-entry{display:block;width:100%;min-height:48px;margin:0 0 12px;border-radius:14px;border:1px solid #dcc58e88;background:linear-gradient(115deg,#ffffff0a,#e8eefc22,#ffffff0a);color:#ffe9b8;font:inherit;font-size:15px;letter-spacing:1px;cursor:pointer;white-space:nowrap}
 
+/* Keep the portrait film crop intact when a phone turns during the reveal. */
+@media (orientation:portrait) {
+  #holoOv[data-card="7"] .hc-stage{width:clamp(150px,min(76vw,(100dvh - 250px) * 5 / 7),310px);height:auto;aspect-ratio:5/7}
+}
+@media (orientation:landscape) and (max-height:560px) {
+  #holoOv[data-card="7"]{display:grid;grid-template-columns:auto auto;grid-template-rows:1fr auto auto auto 1fr;column-gap:32px;justify-content:center;justify-items:center}
+  #holoOv[data-card="7"][hidden]{display:none}
+  #holoOv[data-card="7"] .hc-stage{grid-column:1;grid-row:1/6;height:min(82dvh,56vw);width:auto;aspect-ratio:5/7}
+  #holoOv[data-card="7"] .hc-eyebrow{grid-column:2;grid-row:2}
+  #holoOv[data-card="7"] .hc-head{grid-column:2;grid-row:3}
+  #holoOv[data-card="7"] .hc-note{grid-column:2;grid-row:4}
+  #holoOv[data-card="7"] .hc-take{grid-column:2;grid-row:5;align-self:start;min-width:min(200px,38vw);min-height:48px}
+}
+
 </style>
 <script>
 /* holo-card-data.js: the seven holographic keepsake cards of 暮色浮岛 (one per chapter) and their save rules.
@@ -3970,8 +3987,7 @@
  * to an empty album; granting is idempotent, so a replayed reveal never adds a second copy.
  * Per card: title / number / rarity, the rim + foil palette the reveal shader uses, the reveal sound cue (all six share
  * a felt-piano + celesta cue; levels 1-5 and 7 have their own tinted phrase), and where its face comes from (a still of that level's
- * clear cutscene, captured in-game; `live` is false until that level's hook exists: all seven are hooked; level 7's film is a DOM film, so its face is
- * painted by the level-7 glue from the chapter art instead of a WebGL still). */
+ * clear cutscene, captured in-game; `live` is false until that level's hook exists: all seven are hooked). */
 (function (root) {
   'use strict';
   var CARDS = [
@@ -4048,11 +4064,11 @@
     var kept = JSON.parse(root.localStorage.getItem(FACE_KEY) || 'null');
     if (kept && typeof kept === 'object') R.cards.forEach(function (c) {
       var f = kept[c.n];
-      if (f && typeof f.url === 'string' && f.url.indexOf('data:image/') === 0 && f.url.length < 400000) { faces[c.n] = f.url; faceSrc[c.n] = f.src === 'film' ? 'film' : 'live'; }
+      if (f && typeof f.url === 'string' && f.url.indexOf('data:image/') === 0 && f.url.length < 400000) { faces[c.n] = f.url; faceSrc[c.n] = f.src === 'film' && (c.n !== 7 || f.island) ? 'film' : 'live'; }
     });
   } catch (e) { /* no stored faces */ }
   function keepFaces() {
-    try { var o = {}; Object.keys(faces).forEach(function (n) { o[n] = { url: faces[n], src: faceSrc[n] }; }); root.localStorage.setItem(FACE_KEY, JSON.stringify(o)); } catch (e) { /* memory only */ }
+    try { var o = {}; Object.keys(faces).forEach(function (n) { o[n] = { url: faces[n], src: faceSrc[n], island: +n === 7 || undefined }; }); root.localStorage.setItem(FACE_KEY, JSON.stringify(o)); } catch (e) { /* memory only */ }
   }
   // Copy the card-shaped middle of the frame the shared renderer has just drawn (same task, so the buffer is intact).
   function grab(canvas) {
@@ -4086,7 +4102,7 @@
   // Called once per game frame (after the film's own stage update): asks for a still when the film is on the frame.
   // Every hooked card (live) names its film (l1 -> window.__l1Cutscene); only the film that is on stage is watched.
   // A ?cutscene= preview is a film only: it never captures (and so never writes localStorage).
-  var preview = !!query('cutscene');
+  var preview = !!query('cutscene') || /^(gather|mend|launch|soar|post)$/.test(query('l7stage'));
   function watch() {
     wrapRenderer();
     if (want || preview) return;
@@ -4108,7 +4124,7 @@
   function flush() { saveTimer = 0; if (hooks && hooks.save) hooks.save(); }
   function grant(n) {
     var ok = R.grant(state(), n);
-    if (ok && hooks) { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(flush, 250); }
+    if (ok && hooks) { if (saveTimer) clearTimeout(saveTimer); if (n === 7) flush(); else saveTimer = setTimeout(flush, 250); }
     return ok;
   }
   root.addEventListener && root.addEventListener('pagehide', function () { if (saveTimer) { clearTimeout(saveTimer); flush(); } });
@@ -4430,6 +4446,7 @@
   function show(n, how) {
     build();
     cur = R.card(n); mode = how; open = true; doneOnce = false;
+    ov.dataset.card = cur.n;
     var s = layout(); theme(cur);
     el.Eyebrow.textContent = how === 'reveal' ? (cur.eyebrow || '浮岛纪念 · 闪卡') : '浮岛卡册';
     el.Head.textContent = how === 'reveal' ? '获得一张闪卡' : cur.title;
@@ -4478,17 +4495,17 @@
     granted = false;
     show(c.n, 'reveal');
     // No still from the film yet (?l6cutscene=0, reduced motion): take one of the island as it is right now.
-    if (!faces[c.n]) want = { n: c.n, src: 'live' };
+    if (!faces[c.n] || (c.n === 7 && faceSrc[7] !== 'film')) want = { n: c.n, src: 'live' };
     playCue(c.sound);
     return true;
   }
   // Hook helper for the level scripts: true if the reveal took over (cont then runs after 收下).
-  function reveal(n, cont) {
+  function reveal(n, cont, stats) {
     if (root.GardenTelemetry && root.GardenTelemetry.track) {
       var cs = root['__l' + n + 'Cutscene'];
       var dur = cs && !cs._lazyStub && cs.duration ? cs.duration() : 0;
       var wt = cs && !cs._lazyStub && cs.time ? Math.round(cs.time() * 10) / 10 : 0;
-      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: wt, durationSec: dur, skipped: dur > 0 && wt < dur - 1 });
+      root.GardenTelemetry.track('cutscene_end', { level: n, watchedSec: stats ? stats.watchedSec : wt, durationSec: stats ? stats.durationSec : dur, skipped: stats ? stats.skipped : dur > 0 && wt < dur - 1 });
     }
     return play({ level: n, source: 'level' + n, onContinue: cont });
   }
@@ -4533,7 +4550,7 @@
     owned: function (n) { return R.owned(state(), n); },
     grant: grant,
     faceReady: function (n) { return !!faces[n]; },
-    // A level whose film is not drawn by the shared WebGL renderer (level 7's DOM film) hands in its own face.
+    // Optional external face provider for the keepsake viewer.
     setFace: function (n, url) { if (!R.card(n) || typeof url !== 'string' || url.indexOf('data:image/') !== 0) return false; setFace(+n, url, 'film'); return faceSrc[+n] === 'film'; },
     faceSource: function (n) { return faceSrc[n] || null; },
     openAlbum: function () { if (hooks && hooks.open) { hooks.open('cards'); return true; } return false; },
@@ -4546,9 +4563,9 @@
 </script>
 <script>
 /* V9.7 asset content hashes + lazy chunk loader */
-window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb": "f817ae4d", "cats/orange-cat.glb": "5340f5f3", "cats/tabby-cat.glb": "4466f986", "chunks/cats-runtime.js": "e68640c9", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "8ad5b957", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "8bde9f58", "chunks/l6-cutscene.js": "aa95daec", "chunks/l7-chapter.js": "96061c86", "l7/l7-bgm.mp3": "2c02d667", "l7/l7-clear.mp3": "d4bf4ed9", "l7/l7-kite.png": "4327c7e1", "l7/l7-letter.png": "55eedb6d", "l7/l7-petal.png": "1dd8479b", "l7/l7-ring-hit.png": "f3dd9123", "l7/l7-ring-next.png": "18826c10", "l7/l7-ring.png": "f0e56da6", "l7/l7-seed.png": "9f226841", "l7/l7-spring-overlay.png": "3168efe2", "l7/l7-wind.mp3": "6422b564", "nightvoyage-bgm.mp3": "19a90003"};
+window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb": "f817ae4d", "cats/orange-cat.glb": "5340f5f3", "cats/tabby-cat.glb": "4466f986", "chunks/cats-runtime.js": "e68640c9", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "8ad5b957", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "8bde9f58", "chunks/l6-cutscene.js": "aa95daec", "chunks/l7-chapter.js": "72ea70c0", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
- * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L6 cutscenes,
+ * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L7 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
  * Also supports single-file.py inline <script type="text/plain" data-chunk="..."> with zero network requests. */
 (function (window, document) {
@@ -4653,76 +4670,81 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
   };
 })(window, document);
 
-/* l7-rules.js: level 7 「鸢鸢春信」 save rules (journey save field S.spring). Plain ES5; window.HGL7Rules in the page,
- * module.exports in node (tests/l7-rules.cjs).
- * Shape: { v: 1, stage, items: [part ids picked this run], letters: 0..3, ms, done,          <- written by the chapter
- *          cleared: bool, clears: n, bestMs, seen: [part / letter ids ever found] }            <- kept by these rules
- * The chapter (l7-spring-chapter.js) persists its run through host.save.set('l7', run); merge() keeps the
- * permanent fields, so a replay (which starts again from 拾鸢) never loses the clear, the book or the best time.
- * An old V9.6 save simply has no `spring` and normalises to a fresh, uncleared chapter. */
+/* Journey's spring field. Run milestones and permanent discoveries share one save. */
 (function (root) {
   'use strict';
   var STAGES = ['gather', 'mend', 'launch', 'soar', 'post'];
-  var PARTS = ['frame', 'paper', 'ribbon'];
+  var PARTS = ['frame', 'paper', 'ribbon'], RINGS = [0, 1, 2, 3, 4];
   var BOOK = [
-    { id: 'frame', name: '竹骨架', color: 0xc99a62, note: '风筝的骨头，轻轻一弯就有了风的形状' },
-    { id: 'paper', name: '宣纸', color: 0xfbe5bf, note: '薄薄一张，透着暮色的光' },
-    { id: 'ribbon', name: '尾巴彩带', color: 0xe8706f, note: '系上它，风筝才飞得稳' },
-    { id: 'letter1', name: '写给风铃的信', color: 0xd9c27a, note: '晨风铃谷的铃声，收到了' },
-    { id: 'letter2', name: '写给莲花的信', color: 0xe6a9c4, note: '月汐莲湾的莲花，收到了' },
-    { id: 'letter3', name: '写给纸船的信', color: 0x8fa4c6, note: '星灯夜航的纸船，收到了' }
+    { id: 'frame', name: '竹骨架', color: 0xc99a62, note: '竹篾轻轻一弯，就有了风的形状。' },
+    { id: 'paper', name: '宣纸', color: 0xfbe5bf, note: '薄薄一张，透着暮色的光。' },
+    { id: 'ribbon', name: '尾巴彩带', color: 0xe8706f, note: '系上它，风筝就飞得稳了。' },
+    { id: 'letter1', name: '写给风铃的信', color: 0xd9c27a, note: '晨风替你摇响了第一枚风铃。' },
+    { id: 'letter2', name: '写给莲花的信', color: 0xe6a9c4, note: '月光把信悄悄夹进花瓣里。' },
+    { id: 'letter3', name: '写给纸船的信', color: 0x8fa4c6, note: '小船载着春天，驶向灯火深处。' }
   ];
   var IDS = BOOK.map(function (b) { return b.id; });
-  function int(v, max) { return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0; }
+  function int(v, max) { return Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0; }
   function pick(list, allowed) { return Array.isArray(list) ? allowed.filter(function (id) { return list.indexOf(id) !== -1; }) : []; }
-  function normalize(d) {
-    var o = { v: 1, stage: 'gather', items: [], letters: 0, ms: 0, done: false, cleared: false, clears: 0, bestMs: 0, seen: [] };
-    if (!d || typeof d !== 'object' || Array.isArray(d)) return o;
-    if (STAGES.indexOf(d.stage) >= 0) o.stage = d.stage;
-    o.items = pick(d.items, PARTS);
-    o.letters = int(d.letters, 3);
-    o.ms = int(d.ms, 864e5);
-    o.done = d.done === true;
-    o.cleared = d.cleared === true;
-    o.clears = int(d.clears, 9999);
-    if (o.cleared && !o.clears) o.clears = 1;
-    o.bestMs = int(d.bestMs, 864e5);
-    o.seen = pick(d.seen, IDS);
-    return o;
-  }
-  function addSeen(s) {
-    var i;
-    for (i = 0; i < s.items.length; i++) if (s.seen.indexOf(s.items[i]) < 0) s.seen.push(s.items[i]);
-    for (i = 1; i <= s.letters; i++) if (s.seen.indexOf('letter' + i) < 0) s.seen.push('letter' + i);
-    s.seen = IDS.filter(function (id) { return s.seen.indexOf(id) !== -1; });
+  function discover(s) {
+    s.seen = IDS.filter(function (id, i) {
+      return s.seen.indexOf(id) >= 0 || (i < 3 ? s.items.indexOf(id) >= 0 : i - 2 <= s.letters);
+    });
     return s;
   }
-  // The chapter's run state (from host.save.set) over the permanent fields of prev.
-  function merge(prev, run) {
-    var p = normalize(prev), r = normalize(run);
-    r.cleared = p.cleared; r.clears = p.clears; r.bestMs = p.bestMs; r.seen = p.seen.slice();
-    return addSeen(r);
+  function normalize(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) d = {};
+    var s = { v: 1, stage: STAGES.indexOf(d.stage) >= 0 ? d.stage : 'gather',
+      items: pick(d.items, PARTS), snapped: d.snapped === true, rings: pick(d.rings, RINGS),
+      letters: int(d.letters, 3), ms: int(d.ms, 864e5), done: false, cleared: d.cleared === true,
+      clears: int(d.clears, 9999), bestMs: int(d.bestMs, 864e5), seen: pick(d.seen, IDS) };
+    if (s.cleared && !s.clears) s.clears = 1;
+    if (s.stage === 'gather' && s.items.length === PARTS.length) s.stage = 'mend';
+    if (s.stage === 'soar' && s.rings.length === RINGS.length) s.stage = 'post';
+    if (s.stage !== 'gather') s.items = PARTS.slice();
+    // Ignore later milestones on a fresh run. The permanent book is independent.
+    if (s.stage === 'gather') s.snapped = false;
+    if (STAGES.indexOf(s.stage) >= 2) s.snapped = true;
+    if (s.stage !== 'soar' && s.stage !== 'post') s.rings = [];
+    if (s.stage !== 'post') s.letters = 0;
+    if (s.stage === 'post') {
+      s.rings = RINGS.slice();
+      // Old builds wrote letters=3 and then done before the delayed clear.
+      // Recover an interrupted first clear without recounting a saved one.
+      if (d.letters === 3) {
+        s.done = true;
+        if (!s.cleared) {
+          s.cleared = true; s.clears = Math.max(1, s.clears);
+          if (s.ms && (!s.bestMs || s.ms < s.bestMs)) s.bestMs = s.ms;
+        }
+      } else s.letters = Math.min(2, s.letters);
+    }
+    return discover(s);
   }
-  // Called once when the third letter reaches the star (before the film). Idempotent per run.
+  function merge(prev, run) {
+    var p = normalize(prev);
+    return normalize(Object.assign({}, run, { cleared: p.cleared, clears: p.clears, bestMs: p.bestMs, seen: p.seen }));
+  }
   function finish(prev, summary) {
-    var s = normalize(prev), ms = int(summary && summary.ms, 864e5);
-    var first = !s.cleared;
-    s.stage = 'post'; s.items = PARTS.slice(); s.letters = 3; s.done = true;
-    if (ms) s.ms = ms;
-    s.cleared = true; s.clears = (s.clears || 0) + 1;
-    if (ms && (!s.bestMs || ms < s.bestMs)) s.bestMs = ms;
-    addSeen(s);
-    return { state: s, first: first };
+    var s = normalize(prev), first = !s.cleared;
+    if (!s.done) {
+      s.ms = int(summary && summary.ms, 864e5) || s.ms;
+      s.stage = 'post'; s.letters = 3; s.done = s.cleared = true;
+      s.clears = Math.min(9999, s.clears + 1);
+      if (s.ms && (!s.bestMs || s.ms < s.bestMs)) s.bestMs = s.ms;
+    }
+    return { state: normalize(s), first: first };
   }
   function finished(s) { return !!(s && s.cleared === true); }
-  // Text for the 选关 row: the run in progress, or the clear.
-  function progressText(s) {
-    s = normalize(s);
-    var names = { gather: '拾鸢', mend: '补鸢', launch: '起鸢', soar: '乘风', post: '寄信' };
-    if (s.cleared && (s.done || s.stage === 'gather' && !s.items.length)) return '3 / 3 封春信' + (s.bestMs ? ' · 最快 ' + clock(s.bestMs) : '');
-    return names[s.stage] + ' · ' + (s.stage === 'gather' ? s.items.length + ' / 3 件零件' : s.letters + ' / 3 封春信');
+  function progressText(value) {
+    var s = normalize(value);
+    if (s.done) return '3 / 3 封春信';
+    if (s.stage === 'gather') return '拾鸢 · ' + s.items.length + ' / 3 件零件';
+    if (s.stage === 'mend') return s.snapped ? '补鸢 · 系彩带' : '补鸢 · 贴宣纸';
+    if (s.stage === 'launch') return '起鸢 · 等风起飞';
+    if (s.stage === 'soar') return '乘风 · ' + s.rings.length + ' / 5 道光环';
+    return '寄信 · ' + s.letters + ' / 3 封春信';
   }
-  function clock(ms) { var t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
   var api = { stages: STAGES, parts: PARTS, book: BOOK, normalize: normalize, merge: merge, finish: finish, finished: finished, progressText: progressText };
   root.HGL7Rules = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -5574,7 +5596,7 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     if (two) { while (kittens.length < COUNT) spawnKitten(); }
     renderHud(false);
     if (window.GardenJourney && window.GardenJourney.ready) window.GardenJourney.onLevel(n);
-    if (announce) H.toast(n === 7 ? window.GardenJourney.springHint() : n === 6 ? window.SnowChapter.hint() : n === 5 ? window.LotusChapter.hint() : n === 4 ? window.ChimeChapter.hint() : n === 3 ? '✦ ' + window.GardenJourney.hint() : (two ? '🐱 轻点小猫丢毛线球，再点一下抱抱它' : '🦋 回到第一关，蝴蝶们还在等你'), 3000);
+    if (announce && n !== 7) H.toast(n === 6 ? window.SnowChapter.hint() : n === 5 ? window.LotusChapter.hint() : n === 4 ? window.ChimeChapter.hint() : n === 3 ? '✦ ' + window.GardenJourney.hint() : (two ? '🐱 轻点小猫丢毛线球，再点一下抱抱它' : '🦋 回到第一关，蝴蝶们还在等你'), 3000);
   }
 
   /* -------------------------------- Main -------------------------------- */
@@ -6060,6 +6082,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     // immediately after a player explicitly asks for a fresh first chapter.
     url.searchParams.delete('level');
     url.searchParams.delete('cutscene');
+    url.searchParams.delete('l7stage');
     root.location.replace(url.href);
   });
   root.GardenReset = { pending: gardenReset.pending, reset: function (done) {
@@ -6168,7 +6191,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
   'use strict';
   var KEY = 'healingGarden.journey.v1', H, T, world, decoration, wisps = [], lamps = [], ornaments = [];
   var time = 0, poll = 0, active = false, tab = 'journey', lastFocus = null, retryWarning = false, lastMiss = -10, feedbackUntil = 0;
-  var savedJourney = null, temp, color, oldRank = 0, L3 = null, FX = null, VG = null, CH = null, LC = null, SC = null, failing = {};
+  var recoverSpring = false, savedJourney = null, temp, color, oldRank = 0, L3 = null, FX = null, VG = null, CH = null, LC = null, SC = null, failing = {};
   var TYPES = [
     { id: 'dew', name: '露珠萤', color: 0xa9efd8, note: '像清晨草叶上的露珠' },
     { id: 'peach', name: '桃霞萤', color: 0xffb3cd, note: '把最后一缕晚霞藏在翅间' },
@@ -6202,6 +6225,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     S.snow = window.SnowRules.normalize(d.snow);
     S.holo = window.HoloRules.normalize(d.holo);
     S.spring = window.HGL7Rules.normalize(d.spring);
+    recoverSpring = !!(d.spring && S.spring.done && !d.spring.cleared);
     if (S.chimes.round === 3) S.completed.push(4);
     if (S.lotus.found.length === 6) S.completed.push(5);
     if (window.SnowRules.finished(S.snow)) S.completed.push(6);
@@ -6249,7 +6273,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     return n === 3 && (done(2) || done(3) || window.__kittens.state().ended || window.__kittens.state().total >= 20);
   }
   function starsSeen() { return TYPES.filter(function (sp) { return S.caught[sp.id] > 0; }).length; }
-  function xp() { return (S.seen.flowers.length + S.seen.butterflies.length + S.seen.kittens.length + starsSeen() + S.chimes.found.length + S.lotus.found.length + S.snow.lit.length + S.snow.home.length) * 5 + S.completed.length * 20; }
+  function xp() { return (S.seen.flowers.length + S.seen.butterflies.length + S.seen.kittens.length + starsSeen() + S.chimes.found.length + S.lotus.found.length + S.snow.lit.length + S.snow.home.length + S.spring.seen.length) * 5 + S.completed.length * 20; }
   function rank() { var x = xp(), n = 0; while (n < RANKS.length - 1 && x >= RANKS[n + 1].xp) n++; return n; }
   function litCount() { return S.lamps.filter(Boolean).length; }
   function level() { return window.__kittens.state().level; }
@@ -6280,7 +6304,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     if (window.__l5Cutscene && window.__l5Cutscene.busy()) return true;
     if (window.__l6Cutscene && window.__l6Cutscene.busy()) return true;
     if (window.__holoCards && window.__holoCards.playing()) return true;
-    if (window.HGL7Host && window.HGL7Host.busy()) return true;
+    if ((SP && SP.isModalOpen()) || (window.__l7Cutscene && window.__l7Cutscene.busy())) return true;
     if (CH && CH.isModalOpen()) return true;
     if (LC && LC.isModalOpen()) return true;
     if (SC && SC.isModalOpen()) return true;
@@ -6438,11 +6462,25 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
       return l6Promise;
     }
     if (n === 7) {
-      if (window.HGL7Host && window.HGL7Spring) return Promise.resolve(true);
+      if (SP) return Promise.resolve(true);
       if (l7Promise) return l7Promise;
-      l7Promise = (window.__gardenChunks ? window.__gardenChunks.load('l7-chapter') : Promise.resolve(true)).then(function (ok) {
-        if (!ok) { l7Promise = null; return false; }
-        if (level() === 7) springLevel(7);
+      l7Promise = Promise.all([window.__gardenLazy.ensureCats(), window.__gardenChunks.load('l7-chapter')]).then(function (res) {
+        if (!res[1] || !window.SpringChapter) {
+          l7Promise = null;
+          if (level() === 7 && !$('springRetry')) {
+            var retry = document.createElement('button');
+            retry.id = 'springRetry'; retry.className = 'jr-action';
+            retry.style.cssText = 'position:fixed;bottom:12%;left:50%;transform:translateX(-50%);z-index:6';
+            retry.textContent = '春信未能送达 · 重试';
+            retry.onclick = function () { retry.remove(); ensureLevel(7); };
+            document.body.appendChild(retry);
+          }
+          return false;
+        }
+        SP = window.SpringChapter.init(H, { progress: S, blocked: blocked, complete: complete, open: open,
+          changed: function () { save(); updateRewards(); if (!$('journeyPanel').hidden) render(); } });
+        GP._levelUpdaters[7] = function (dt, t) { if (!window.__l7Cutscene.staged()) SP.update(dt, t); };
+        if (level() === 7) SP.onLevel(7);
         return true;
       });
       return l7Promise;
@@ -6515,6 +6553,8 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     ensureLevel(n);
     if (LC && LC.beforeLevel) LC.beforeLevel(n);
     if (SC && SC.beforeLevel) SC.beforeLevel(n);
+    if (SP) SP.beforeLevel(n);
+    var retry = $('springRetry'); if (retry && n !== 7) retry.remove();
     active = n === 3; world.visible = active; $('starHud').hidden = !active;
     updateRewards(); lastMiss = -10; feedbackUntil = 0;
     window.GardenClip.syncFlowers(H.flowers, n);
@@ -6528,40 +6568,11 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     if (CH) CH.onLevel(n);
     if (LC) LC.onLevel(n);
     if (SC) SC.onLevel(n);
-    springLevel(n);
+    if (SP) SP.onLevel(n);
     if (active) H.setNightTarget(nightLevel()); else if (H.refresh) H.refresh();
     renderHud();
   }
-  /* ---- level 7 「鸢鸢春信」: the chapter overlay runs while the island is on level 7 and the game has started ---- */
-  var L7_DIRECT = /[?&]level=7(?:&|$)/.test(window.location.search), springOn = false, springRest = false;
-  function springHint() { return S.spring.cleared ? '✉ 春风又起，再放一次风筝吧' : '✉ 点一点发光的东西，帮小猫找回风筝的零件'; }
-  function springApi() {
-    return {
-      root: document.body,
-      save: {
-        get: function () { return S.spring.done ? null : S.spring; },
-        set: function (k, run) { S.spring = window.HGL7Rules.merge(S.spring, run); save(); }
-      },
-      markCleared: function (summary) {
-        var r = window.HGL7Rules.finish(S.spring, summary);
-        S.spring = r.state; complete(7); save(); updateRewards();
-        if (window.__holoCards && window.__holoCards.setFace && window.__holoCards.faceSource(7) !== 'film') window.__holoCards.setFace(7, window.HGL7Host.paintFace());
-      },
-      afterSave: function (cb) { if (window.GardenSaves && window.GardenSaves.afterWrite) window.GardenSaves.afterWrite(cb); else cb(); },
-      showCard: function (n, done) { if (window.__holoCards && window.__holoCards.reveal(7, done)) return; done(); },
-      exit: function () { springOn = false; springRest = true; open('cards'); }
-    };
-  }
-  function springLevel(n) {
-    if (n === 7 && (!window.HGL7Host || !window.HGL7Spring)) { ensureLevel(7); return; }
-    if (!window.HGL7Host || !window.HGL7Spring) return;
-    if (n !== 7) { springRest = false; if (springOn) { springOn = false; window.HGL7Host.leave(); } return; }
-    if (springOn || !H || !H.isStarted() || !API.ready) return;
-    if (springRest && (!$('journeyPanel').hidden || blocked())) return;   // after a clear: back to the island once the album closes
-    springOn = true; springRest = false;
-    window.HGL7Host.enter(springApi());
-  }
-  setInterval(function () { if (API && API.ready && level() === 7 && !springOn) springLevel(7); }, 400);
+  var SP = null, L7_DIRECT = /[?&]level=7(?:&|$)/.test(window.location.search);
   function go(n) {
     sync(true);
     if (!unlocked(n)) return;
@@ -6584,7 +6595,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
         ['晨风铃谷', '听风铃、看编号，依次奏回三段旋律。可查看乐谱，没有限时。', S.chimes.round + ' / 3 乐章'],
         ['月汐莲湾', '接月露、转月镜、引光、合光、铺叶舟、回应晚安，连成一条月光归途。', S.lotus.found.length + ' / 6 朵莲花'],
         ['雪灯归林', '雪夜的浮岛上，点亮小路边的雪灯，送迷路的小猫回到亮着窗的小木屋。', window.SnowRules.progressText(S.snow)],
-        ['鸢鸢春信', '春分的暮色里，帮小猫找回风筝的零件、补好风筝，等一阵大风放它上天，穿过光环，把三封春信寄给天边第一颗星。', window.HGL7Rules.progressText(S.spring)]
+        ['鸢鸢春信', '和小猫补好风筝，乘着春风，把三封信寄给第一颗星。', window.HGL7Rules.progressText(S.spring)]
       ];
       chapters.forEach(function (c, i) {
         var n = i + 1, current = level() === n, allowed = unlocked(n);
@@ -6613,7 +6624,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
       });
     } else {
       var next = RANKS[r + 1], fraction = next ? (experience - RANKS[r].xp) / (next.xp - RANKS[r].xp) : 1;
-      body = '<h2>Lv.' + (r + 1) + ' · ' + RANKS[r].name + '</h2><div class="jr-meter"><i style="width:' + Math.min(100, fraction * 100) + '%"></i></div><p>' + experience + ' 成长星光' + (next ? ' · 再收集 ' + (next.xp - experience) + ' 点成为「' + next.name + '」' : ' · 小岛已记住你的每一份温柔') + '</p><p class="jr-note">每发现一个新物种 +5；每关首次完成 +20。重复收集与重玩不会重复发放成长星光。</p>';
+      body = '<h2>Lv.' + (r + 1) + ' · ' + RANKS[r].name + '</h2><div class="jr-meter"><i style="width:' + Math.min(100, fraction * 100) + '%"></i></div><p>' + experience + ' 成长星光' + (next ? ' · 再收集 ' + (next.xp - experience) + ' 点成为「' + next.name + '」' : ' · 小岛已记住你的每一份温柔') + '</p><p class="jr-note">每项新收藏 +5；每关首次完成 +20。重复收集与重玩不会重复发放成长星光。</p>';
       ['贝壳风铃', '星砂小径', '云上星环'].forEach(function (name, i) { var owned = r >= i + 1; body += '<div class="jr-reward"><div>' + name + '<br><small class="jr-note">Lv.' + (i + 2) + ' · ' + (owned ? '已获得' : '尚未解锁') + (i === 2 ? ' · 第三关进行中显示' : '') + '</small></div><label><input type="checkbox" data-jr-decor="' + i + '"' + (S.decor[i] && owned ? ' checked' : '') + (owned ? '' : ' disabled') + '>摆放</label></div>'; });
       if (window.GardenCatFur) {
         var _fs = window.GardenCatFur.state(), _fcur = _fs.mode === 'auto' ? 'auto' : _fs.tier;
@@ -6670,7 +6681,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     var next = document.createElement('button'); next.className = 'btn'; next.id = 'starNext'; next.textContent = '第三关：星灯夜航';
     next.onclick = function () { $('kitStay').click(); go(3); };
     $('kitEnding').querySelector('.btns').insertBefore(next, $('kitStay'));
-    $('gpBookBtn').addEventListener('click', function (e) { if (active || level() === 4 || level() === 5 || level() === 6) { e.stopImmediatePropagation(); open('collection'); } }, true);
+    $('gpBookBtn').addEventListener('click', function (e) { if (active || level() === 4 || level() === 5 || level() === 6 || level() === 7) { e.stopImmediatePropagation(); open('collection'); } }, true);
     document.addEventListener('keydown', function (e) {
       var modal = !$('journeyPanel').hidden ? panel : (!$('starEnding').hidden ? ending : null);
       if (!modal) return;
@@ -6720,7 +6731,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     label: function (sp) { return '拾取' + sp.name; },
     use: function (w) { collect(w); return $('toast').textContent; }
   });
-  function feedbackBusy() { return time < feedbackUntil || (active && !done(3) && S.charge >= 4); }
+  function feedbackBusy() { return level() === 7 || time < feedbackUntil || (active && !done(3) && S.charge >= 4); }
   function miss() {
     if (time - lastMiss < 2) return;
     lastMiss = time;
@@ -6733,20 +6744,22 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     if (S.charge >= 4) return '星光已满 · 轻点带「点我点亮」的星灯，或上方未亮编号';
     return VG.wishHint() + '，匹配才 +1 · 集满 4 点可点亮任一未亮星灯';
   }
-  var API = window.GardenJourney = { ready: false, open: open, blocked: blocked, unlocked: unlocked, onLevel: onLevel, saveWarning: saveWarning, saveOk: saveOk, refreshSaveNotice: showSaveWarning, hint: hint, feedbackBusy: feedbackBusy, _ensureLevel: ensureLevel, springHint: springHint, springActive: function () { return springOn; } };
+  var API = window.GardenJourney = { ready: false, open: open, blocked: blocked, unlocked: unlocked, onLevel: onLevel, saveWarning: saveWarning, saveOk: saveOk, refreshSaveNotice: showSaveWarning, hint: hint, feedbackBusy: feedbackBusy, _ensureLevel: ensureLevel, springActive: function () { return !!SP && SP.isActive(); } };
   var GP = window.GardenPlay, baseInit = GP.init, baseTap = GP.onTap;
   GP.init = function (hooks) {
     baseInit.apply(GP, arguments); H = hooks; T = hooks.THREE;
     temp = new T.Vector3(); color = new T.Color();
     sync(true); oldRank = rank(); makeWorld(); buildUI();
     if (window.__holoCards) window.__holoCards.attach({ progress: S, save: function () { save(); if (!$('journeyPanel').hidden) render(); }, open: open });
-    savedJourney = JSON.stringify(S); API.ready = true; onLevel(level()); showSaveWarning();
+    API.ready = true;
+    if (recoverSpring) save(); else savedJourney = JSON.stringify(S); onLevel(level()); showSaveWarning();
     if (window.__gardenLazy) window.__gardenLazy.setHooks(hooks);
   };
   GP._afterTicks.push(updateCommon);
   GP.onTap = function (ray, hit, mode) {
     var _lv = level(), _gt = window.GardenTelemetry;
     if (LC && _lv === 5) { LC.tap(ray); if (_gt) _gt.trackFirstInteraction(5, 'lotus_tap'); return true; }
+    if (_lv === 7) { if (SP) SP.tap(ray); return true; }
     if (SC && _lv === 6) { SC.tap(ray); if (_gt) _gt.trackFirstInteraction(6, 'snow_tap'); return true; }
     if (CH && _lv === 4 && CH.tap(ray)) { if (_gt) _gt.trackFirstInteraction(4, 'chime_tap'); return true; }
     if (tap(ray, mode)) { if (_gt) _gt.trackFirstInteraction(3, 'wisp_or_lamp'); return true; }
@@ -7339,6 +7352,88 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
       // A style change must not restart, rename or replace either chapter-specific score.
       if (M.level() === 3 || M.level() === 5) return true;
       return M.play(M.theme[M.level()]);
+    }
+  };
+})(window);
+
+</script>
+<script>
+/* 「春风纸鸢」. The 16-bar D Lydian loop from l7-music.py, arranged for the
+ * island's felt piano, harp and voices. GardenAudio owns the clock, fades,
+ * switches and mixer. Only a gust value passes from the chapter to the track. */
+(function (window) {
+  'use strict';
+  var GA = window.GardenAudio, M = window.__music2, K = GA && GA.kit, V = M && M.voices;
+  if (!K || !V || !M.register) return;
+
+  var muted = /[?&]mute=1(?:&|$)/.test(window.location.search), gust = 0, noise = null;
+  var bass = [38, 38, 47, 49, 38, 38, 42, 40]; // Dmaj7, E/D, Bm7, A/C#, Dmaj7, E/D, F#m7, E
+  var voice = [74, 76, 74, 73, 74, 76, 73, 71, 74, 76, 74, 73, 78, 76, 73, 71];
+
+  // Overlap a finite breath per bar. On a track change there is no looping
+  // source, extra clock or asynchronous download left to cancel.
+  function breeze(t, s, bar, out, p) {
+    var ctx = GA.context();
+    if (!p.wind) p.wind = K.gain(0, out);
+    p.wind.gain.setTargetAtTime(0.013 + 0.12 * gust * gust, t, 0.22);
+    if (s) return;
+    if (!noise) {
+      noise = ctx.createBuffer(2, 44100, 22050);
+      for (var c = 0; c < 2; c++) {
+        var d = noise.getChannelData(c);
+        for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+    }
+    var src = ctx.createBufferSource(), gain = K.gain(0, p.wind);
+    var band = K.filt('bandpass', 560, 0.85, gain), low = K.filt('lowpass', 1350, 0.5, band);
+    src.buffer = noise;
+    src.loop = true;
+    src.connect(low);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(1, t + 0.7);
+    gain.gain.setValueAtTime(1, t + bar);
+    gain.gain.linearRampToValueAtTime(0, t + bar + 0.7);
+    src.onended = function () { src.disconnect(); low.disconnect(); band.disconnect(); gain.disconnect(); };
+    src.start(t, K.rnd(0, 1.9));
+    src.stop(t + bar + 0.75);
+  }
+
+  M.register({
+    id: 'springkite', name: '春风纸鸢', key: 62, bpm: 64, swing: 0, delay: 0.14, level: 1.6,
+    prog: [[0, 'maj7'], [2, 'maj'], [9, 'm7'], [7, 'maj'], [0, 'maj7'], [2, 'maj'], [4, 'm7'], [2, 'maj']],
+    mel: ['3---2---', '..4-5---', '6---3---', '2-------', '3-5---7-', '6---4---', '5---3-2-', '2-------',
+          '3---5-8-', '9---6---', '5-3---1-', '2---5---', '7-8---5-', '6---4-2-', '3---2---', '2-------'],
+    play: function (t, s, bar, ch, sd, p) {
+      if (muted || p.until < Infinity) return;
+      var out = V.bus(p, 2700), b = bar % 16, dur = sd * 16, n = ch.notes;
+      breeze(t, s, dur, out, p);
+      if (s === 0) {
+        V.padTone('warm', t, bass[b % 8], 0.078, dur, 1.1, 1.8, out);
+        for (var i = 0; i < 3; i++) V.padTone('warm', t + 0.08 * i, n[i] + 12, 0.054, dur, 1.6, 1.8, out);
+        if (b >= 4) V.choir(t + 0.14, [voice[b]], b < 8 ? 0.022 : 0.035, dur - 0.3, 1.3, 1.6, out, b < 8 ? 'oo' : 'ah');
+      }
+      var mn = K.melNote(this, bar, s, sd);
+      if (mn) {
+        var m = mn.m + (mn.m === 67 ? 1 : 0); // raised fourth, G sharp
+        if (p.loop % 3 === 1 && b < 8) V.harp(t, m + 12, 0.17, out);
+        else V.felt(t, m + 12, b < 4 ? 0.155 : 0.19, out);
+      } else if (s === 10 || (b >= 8 && (s === 2 || s === 6))) {
+        V.harp(t, n[s === 10 ? 2 : s === 2 ? 0 : 1] + 12, 0.078, out);
+      }
+    }
+  });
+
+  // The box and piano follow the key of any track chosen with 切换曲目.
+  var phrases = { pickup: [0, 2], snap: [1, 3], tie: [2, 3, 5], letter: [0, 2, 3, 5] };
+  window.SpringAudio = {
+    setWind: function (g) { gust = Math.min(1, Math.abs(+g || 0)); },
+    play: function (name, index) {
+      var out = !muted && GA.sfxOut(), ctx = GA.context(), i = index || 0;
+      if (!out || !ctx || ctx.state !== 'running') return;
+      if (name === 'whoosh') K.brush(ctx.currentTime, 0.12, 0.94, 960, out, 'lowpass');
+      else if (name === 'flutter') K.brush(ctx.currentTime, 0.055, 0.3, 540, out);
+      else if (name === 'ring') GA.melody([i % 5, i % 5 + 2], 0.09, false);
+      else if (phrases[name]) GA.melody(phrases[name], 0.115, name !== 'pickup');
     }
   };
 })(window);
@@ -8284,7 +8379,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     $('start').classList.add('hidden');
     Sound.unlock();
     Sound.startMusic();
-    setTimeout(function () { if (window.GardenJourney && window.GardenJourney.feedbackBusy()) return; var lv = window.__kittens ? window.__kittens.state().level : 1; toast(lv === 7 ? '欢迎来到鸢鸢春信 ✉ 春风正好，去放风筝吧' : lv === 6 ? '欢迎来到雪灯归林 ❄ 小屋亮着灯' : lv === 5 ? '欢迎来到月汐莲湾，循着六朵月莲找回归途 ☾' : lv === 4 ? '欢迎来到晨风铃谷，先听一遍风里的旋律 ♪' : lv === 3 ? '欢迎回到星灯湾，点点星光正等着你 ✦' : (lv === 2 ? '小猫们在花丛里等你呢 🐱' : '蝴蝶们在等你呢 🦋'), 3200); }, 900);
+    setTimeout(function () { if (window.GardenJourney && window.GardenJourney.feedbackBusy()) return; var lv = window.__kittens ? window.__kittens.state().level : 1; toast(lv === 6 ? '欢迎来到雪灯归林 ❄ 小屋亮着灯' : lv === 5 ? '欢迎来到月汐莲湾，循着六朵月莲找回归途 ☾' : lv === 4 ? '欢迎来到晨风铃谷，先听一遍风里的旋律 ♪' : lv === 3 ? '欢迎回到星灯湾，点点星光正等着你 ✦' : (lv === 2 ? '小猫们在花丛里等你呢 🐱' : '蝴蝶们在等你呢 🦋'), 3200); }, 900);
   });
 
   document.addEventListener('visibilitychange', function () {
@@ -8370,7 +8465,7 @@ body[data-garden-level="5"] #modes,body[data-garden-level="5"] #gpAch{display:no
     moonCore.material.opacity = nightMix * 0.95;
 
     // Camera
-    if (performance.now() - cam.lastInput > 4000 && window.__kittens && window.__kittens.state().level !== 1 && !(window.LotusChapter && window.LotusChapter.cameraBusy())) cam.tTh += dt * 0.035;
+    if (performance.now() - cam.lastInput > 4000 && window.__kittens && window.__kittens.state().level !== 1 && !(window.LotusChapter && window.LotusChapter.cameraBusy()) && !(window.SpringChapter && window.SpringChapter.cameraBusy())) cam.tTh += dt * 0.035;
     var k = Math.min(1, dt * 4);
     cam.th += (cam.tTh - cam.th) * k; cam.phi += (cam.tPhi - cam.phi) * k; cam.zoom += (cam.tZoom - cam.zoom) * Math.min(1, dt * 2);
     var R = cam.baseR * cam.zoom;

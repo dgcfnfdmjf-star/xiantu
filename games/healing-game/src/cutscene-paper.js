@@ -1,4 +1,4 @@
-/* The five paper textures belong to their films. Warm only the current chapter's
+/* The paper textures belong to their films. Warm only the current chapter's
  * texture, outside the interaction that advances its progress. */
 (function (root) {
   'use strict';
@@ -8,7 +8,7 @@
     if (prepared[level] || pending[level] || root.document.hidden) return;
     var film = root['__l' + level + 'Cutscene'];
     if (!film || !film.ready() || !film.enabled()) return;
-    // In these two chapters reduced motion goes straight to the ending card.
+    // In later chapters reduced motion goes straight to the ending card.
     if (level >= 4 && root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     pending[level] = true;
     function prepare() {
@@ -28,7 +28,8 @@
       (level === 2 && !cats.ended && cats.total >= 16 && cats.total < 20) ||
       (level === 3 && journey.lamps.filter(Boolean).length === 2) ||
       (level === 4 && journey.chimes.round === 2) ||
-      (level === 5 && journey.lotus.found.length === 5);
+      (level === 5 && journey.lotus.found.length === 5) ||
+      (level === 7 && journey.spring.stage === 'post' && !journey.spring.done);
     if (nearEnd) warm(level);
   }
 

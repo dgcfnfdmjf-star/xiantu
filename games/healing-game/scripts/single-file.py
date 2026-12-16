@@ -6,7 +6,7 @@ Reads site/healing-game/index.html (run scripts/build.py first) and embeds all e
   - chunks/*.js as <script type="text/plain" data-chunk="<id>"> tags (evaluated synchronously by chunk-loader.js)
   - cats/*.glb as data URIs in window.__catGLB
   - nightvoyage-bgm.mp3 as a data URI in window.__voyageMP3
-  - l7/*.png and l7/*.mp3 as data URIs in window.__l7Data
+  - l7/l7-kite.png as data URIs in window.__l7Data
 Default output: site/healing-game-single/index.html. Fails if the result is over 24 MB or still references a file."""
 from pathlib import Path
 import base64
@@ -31,8 +31,7 @@ def replace(old, new):
 
 cats = {k: uri(SITE / 'cats' / (k + '-cat.glb'), 'model/gltf-binary') for k in ('orange', 'calico', 'black', 'tabby')}
 l7_dir = SITE / 'l7'
-l7_art = {p.name[3:-4].replace('-', '_'): uri(p, 'image/png') for p in sorted(l7_dir.glob('l7-*.png'))}
-l7_audio = {k: uri(l7_dir / f'l7-{k}.mp3', 'audio/mpeg') for k in ('bgm', 'wind', 'clear')}
+l7_art = {'kite': uri(l7_dir / 'l7-kite.png', 'image/png')}
 
 chunks_dir = SITE / 'chunks'
 chunk_tags = []
@@ -45,7 +44,7 @@ inline = (
     '<script>/* single-file: embedded cat models, night-voyage recording, and L7 media */\n'
     'window.__catGLB=' + json.dumps(cats) + ';\n'
     'window.__voyageMP3=' + json.dumps(uri(SITE / 'nightvoyage-bgm.mp3', 'audio/mpeg')) + ';\n'
-    'window.__l7Data=' + json.dumps({'art': l7_art, 'audio': l7_audio}) + ';\n'
+    'window.__l7Data=' + json.dumps({'art': l7_art}) + ';\n'
     '</script>\n'
     + '\n'.join(chunk_tags) + '\n'
 )

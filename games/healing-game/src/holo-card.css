@@ -63,3 +63,17 @@
   background:linear-gradient(180deg,#0000,#0e1430cc 55%)}
 .hc-slot span small{display:block;font-size:10px;opacity:.7}
 .jr-holo-entry{display:block;width:100%;min-height:48px;margin:0 0 12px;border-radius:14px;border:1px solid #dcc58e88;background:linear-gradient(115deg,#ffffff0a,#e8eefc22,#ffffff0a);color:#ffe9b8;font:inherit;font-size:15px;letter-spacing:1px;cursor:pointer;white-space:nowrap}
+
+/* Keep the portrait film crop intact when a phone turns during the reveal. */
+@media (orientation:portrait) {
+  #holoOv[data-card="7"] .hc-stage{width:clamp(150px,min(76vw,(100dvh - 250px) * 5 / 7),310px);height:auto;aspect-ratio:5/7}
+}
+@media (orientation:landscape) and (max-height:560px) {
+  #holoOv[data-card="7"]{display:grid;grid-template-columns:auto auto;grid-template-rows:1fr auto auto auto 1fr;column-gap:32px;justify-content:center;justify-items:center}
+  #holoOv[data-card="7"][hidden]{display:none}
+  #holoOv[data-card="7"] .hc-stage{grid-column:1;grid-row:1/6;height:min(82dvh,56vw);width:auto;aspect-ratio:5/7}
+  #holoOv[data-card="7"] .hc-eyebrow{grid-column:2;grid-row:2}
+  #holoOv[data-card="7"] .hc-head{grid-column:2;grid-row:3}
+  #holoOv[data-card="7"] .hc-note{grid-column:2;grid-row:4}
+  #holoOv[data-card="7"] .hc-take{grid-column:2;grid-row:5;align-self:start;min-width:min(200px,38vw);min-height:48px}
+}
