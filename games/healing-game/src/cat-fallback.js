@@ -1,6 +1,6 @@
   /* Procedural kittens in kittens.js. Snowball and Starlight always use these
    * meshes. The four Blender coats use them while loading or on a failed load.
-   * All geometry, vertex washes and eye textures are shared across instances. */
+   * Geometry, vertex washes and eye textures are shared except the moving tail tube. */
   var G = null, group = null, mats = {}, bushSpots = [], yarnMat = null, yarnMat2 = null;
   var tmp = null, tmp2 = null;
   function flat(col, em) { return new T.MeshLambertMaterial({ color: col, emissive: em || 0x000000 }); }
@@ -26,10 +26,13 @@
     // Frontal projection keeps both catchlights circular on the domed lenses.
     for (var i = 0; i < p.count; i++) eye.attributes.uv.setXY(i, .5 + .5 * p.getX(i), .5 + .5 * p.getY(i));
     eye.scale(.046, .044, .030);
-    function curve(points, segments, radius) {
-      return new T.TubeGeometry(new T.CatmullRomCurve3(points.map(function (a) {
+    function spline(points) {
+      return new T.CatmullRomCurve3(points.map(function (a) {
         return new T.Vector3(a[0], a[1], a[2]);
-      })), segments, radius, 8, false);
+      }));
+    }
+    function curve(points, segments, radius) {
+      return new T.TubeGeometry(spline(points), segments, radius, 8, false);
     }
     G = {
       ball: new T.SphereGeometry(1, 12, 8), head: new T.SphereGeometry(1, 32, 24),
@@ -41,6 +44,18 @@
         [.262, -.216, .324], [.245, -.22, .41], [.203, -.226, .452], [.164, -.225, .461]], 24, .034),
       bush: new T.IcosahedronGeometry(.34, 1), yarn: new T.IcosahedronGeometry(.11, 1), wrap: new T.TorusGeometry(.108, .012, 4, 12)
     };
+    // Three guides for the same 25 rings. The middle one keeps the bend
+    // outside the thigh as the tip uncurls from beside the front foot.
+    G.wrapped = G.tail.parameters.path.getSpacedPoints(24);
+    G.flank = spline([[0, 0, 0], [.14, -.064, -.05], [.27, -.118, -.11], [.41, -.17, -.13],
+      [.48, -.195, -.10], [.503, -.182, -.026], [.491, -.105, .031], [.455, -.055, .057]]).getSpacedPoints(24);
+    G.perk = spline([[0, 0, 0], [0, -.018, -.09], [.005, -.002, -.202], [.014, .057, -.295],
+      [.013, .13, -.347], [-.01, .171, -.339], [-.015, .18, -.283], [.003, .145, -.249]]).getSpacedPoints(24);
+    G.rings = G.wrapped.map(function () { return new T.Vector3(); });
+    G.rim = Array.from({length: 9}, function (_, j) {
+      return [-Math.cos(j*Math.PI/4), Math.sin(j*Math.PI/4)];
+    });
+    G.frame = { q: new T.Quaternion(), t: new T.Vector3(), n: new T.Vector3(), b: new T.Vector3(), r: new T.Vector3() };
     // Round the lower cheeks and the two muzzle pads. Leave the rear
     // half of the torso unchanged for the stage actor's tail attachment.
     p = G.head.attributes.position;
@@ -141,6 +156,12 @@
     var iris = new T.MeshBasicMaterial({ map: spriteTex(function (g) {
       g.fillStyle = '#382734'; g.fillRect(0, 0, 64, 64); drawKittenEye(g, kind.id, 32, 32, 32);
     }) });
+    // A closed eye reads as a dark line. Sample the pupil alone once the
+    // eyelid has compressed the lens, without editing the shared texture.
+    iris.onBeforeCompile = function (shader) {
+      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\nif (length(modelMatrix[1].xyz) < .62 * length(modelMatrix[0].xyz)) vUv = vec2(.5);');
+    };
     return (mats[kind.id] = {
       body: body, head: head, leg: leg, fur: coat(fur), painted: coat(0xffffff, true),
       pink: coat(black ? 0xb87583 : 0xf3acb6), left: coat(sky), right: coat(coral), eye: iris,
@@ -184,8 +205,46 @@
     return { root: root, inner: inner, body: body, head: head, legs: legs, tail: tail, eyes: eyes, ears: ears, halo: halo };
   }
 
-  // Lightweight cats keep their shared geometry. Place each paw on a
-  // distance-driven stance/swing curve and support its tilted circular sole.
+  function releaseTail(k) {
+    // The actor survives level changes. Three uploads its buffers again
+    // on the next visible frame, retaining the exact curl across a pause.
+    if (k.tail.geometry !== G.tail) k.tail.geometry.dispose();
+  }
+
+  // Transport a circular cross-section along the bent centreline. Blending
+  // tube vertices directly would flatten or twist the rings as they turn.
+  // Reuse the shared rest mesh until this kitten actually begins to move.
+  function unfoldTail(tail, u) {
+    if (u === (tail.raised || 0)) return;
+    tail.raised = u;
+    if (tail.geometry === G.tail) {
+      tail.geometry = new T.BufferGeometry().copy(G.tail);
+      tail.frustumCulled = false;
+    }
+    var v = 1-u, frame = G.frame, rings = G.rings, data = tail.geometry.attributes;
+    var q = frame.q, t = frame.t, n = frame.n, b = frame.b, r = frame.r;
+    var i, j;
+    for (i = 0; i <= 24; i++) {
+      rings[i].copy(G.wrapped[i]).multiplyScalar(v*v).addScaledVector(G.flank[i], 2*u*v).addScaledVector(G.perk[i], u*u);
+    }
+    t.copy(G.tail.tangents[0]); n.copy(G.tail.normals[0]);
+    for (i = 0; i <= 24; i++) {
+      r.subVectors(rings[Math.min(24,i+1)], rings[Math.max(0,i-1)]).normalize();
+      n.applyQuaternion(q.setFromUnitVectors(t, r));
+      t.copy(r); b.crossVectors(t, n);
+      for (j = 0; j <= 8; j++) {
+        r.copy(n).multiplyScalar(G.rim[j][0]).addScaledVector(b, G.rim[j][1]);
+        data.normal.setXYZ(9*i+j, r.x, r.y, r.z);
+        r.multiplyScalar(.034).add(rings[i]);
+        data.position.setXYZ(9*i+j, r.x, r.y, r.z);
+      }
+    }
+    data.position.needsUpdate = data.normal.needsUpdate = true;
+    tail.children[0].position.copy(rings[24]);
+  }
+
+  // Place each paw on a distance-driven stance/swing curve and support
+  // its tilted circular sole.
   function poseLightKitten(k, t, dt, P, M) {
     var c = k.curl, soft = M.strength, s = P.sample(t, k.phase);
     var step = k.moving ? dt/.42 : -dt/.49;
@@ -207,7 +266,7 @@
     var wag = .05*s.tailTip*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
     k.inner.scale.y = 1 - k.crouch*.23 - c*.21;
     k.body.position.y = .24 - c*.028 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
-    k.body.position.x = .024*(g.wiggle || 0)*soft;
+    k.body.position.x = .042*(g.wiggle || 0)*soft;
     k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
     for (var i = 0; i < 4; i++) {
       var leg = k.legs[i], ph = (k.procPhase + (i%2 ? .5 : 0) + (i>=2 ? .25 : 0))%1;
@@ -253,10 +312,13 @@
       k.ears[i].rotation.z = (i ? s.earR*soft+perk : s.earL*soft-perk);
       k.eyes[i].scale.y = 1 - .95*Math.max(c, g.lid, s.blink);
     }
-    // Swing the wrapped tail out behind the body before lifting it.
-    var raised = Math.max(stand, g.play*.79, lift);
+    // Kneading and interrupted swats can change the goal in a single tick.
+    var target = Math.max(stand, g.play*.76, lift), old = k.tail.raised || 0;
+    var raised = old + Math.max(-4*dt, Math.min(4*dt, target-old));
+    unfoldTail(k.tail, raised);
     // Counter the chest pitch during the coil so the curled tip stays
     // above the grass when the shoulders drop.
     var tip = .13*coil*soft*(1-raised);
-    k.tail.rotation.set(-.055 - wag - tip - 2.26*raised, (1.30+.20*Math.sin(a-.8))*raised + wag, .37*raised, 'YXZ');
+    k.tail.rotation.set(-.055 - wag - tip + raised*(.1+.05*Math.sin(a-.8))*soft,
+      wag, -.15*raised*Math.sin(2.7*t+k.phase)*soft, 'YXZ');
   }

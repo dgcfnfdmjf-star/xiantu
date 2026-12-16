@@ -19,11 +19,15 @@
     lookAt(k, .55*bearing(k, c.x, c.z), 0, dt);
   }
   function stepTo(k, speed, dt) {
-    var d = Math.hypot(k.tx - k.x, k.tz - k.z);
-    if (d < .05) return true;
-    var error = bearing(k, k.tx, k.tz);
-    if (k.yarn) watchToy(k, dt);
-    else lookAt(k, .72*error, 0, dt);
+    // Chase the ball itself, stopping on a circle around it. Steering to
+    // the *original* near side instead can put the ball behind a turning cat.
+    var toy = k.state === 'lure' && k.yarn && k.yarn.position;
+    var x = toy ? toy.x : k.tx, z = toy ? toy.z : k.tz;
+    var d = Math.max(0, Math.hypot(x-k.x, z-k.z) - (toy ? .55 : 0));
+    var error = bearing(k, x, z), aligned = !toy || Math.abs(error) < .16;
+    if (toy) watchToy(k, dt);
+    if (aligned && (d < (toy ? .022 : .05) || (toy && k.timer <= 0))) return true;
+    if (!toy) lookAt(k, .72*error, 0, dt);
     var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(k.catStand || 0, .23, .94) : 1;
     var steering = Math.max(-2.15, Math.min(2.15, error * 5.8));
     var yawStep = steering * ready * dt;
@@ -33,9 +37,16 @@
     // approach radius must fit inside the remaining distance to avoid orbiting.
     var bend = T.MathUtils.smoothstep(Math.abs(error), .14, 1.24);
     var cruise = speed * (1 - bend) + Math.min(speed*.91, d*.86) * bend;
-    var target = Math.min(cruise, Math.sqrt(3.4 * Math.max(0, d-.049)), (d - .041) * 4.6);
+    // A quick trot for the last few tenths, braking just short of the
+    // yarn. Taper speed on a tight bend to leave room for the final step.
+    var target;
+    if (toy) {
+      // Include this tick's travel in the stopping distance, even at 24 Hz.
+      var remaining = Math.max(0, d-.018), brake = 3.2*dt;
+      target = Math.min(cruise, Math.sqrt(6.4*remaining + brake*brake) - brake, remaining*12);
+    } else target = Math.min(cruise, Math.sqrt(3.4 * Math.max(0, d-.049)), (d - .041) * 4.6);
     if (k.state === 'roam') target = Math.min(target, 2.2*Math.max(0,k.timer));
-    var drive = k.catDrive || 0, limit = (speed + 1.65)*dt;
+    var drive = k.catDrive || 0, limit = (speed + (toy ? 2.6 : 1.65))*dt;
     k.catDrive = drive + Math.max(-limit, Math.min(limit, target*ready - drive));
     var m = Math.min(d, k.catDrive*dt), heading = k.yaw - yawStep*.5;
     var wx = k.x + Math.sin(heading)*m, wz = k.z + Math.cos(heading)*m;
@@ -44,9 +55,53 @@
     resolve(k);
     k.moving = true;
     k.catWalkSpeed = speed;
-    k.catStarting = ready < 1;
-    // The target is inside an obstacle. Keep the original close-enough rule.
-    return Math.abs(k.x-wx) + Math.abs(k.z-wz) > 1e-4 && Math.hypot(k.tx-k.x, k.tz-k.z) < .5;
+    k.catStarting = ready < 1 || !aligned;
+    // The target is inside an obstacle. Allow a moment to get around it,
+    // then let the yarn roll to the paws once the kitten is facing it.
+    if (Math.abs(k.x-wx) + Math.abs(k.z-wz) <= 1e-4) return false;
+    return toy ? (Math.hypot(x-k.x, z-k.z) < 1.05 || k.timer < 15) && Math.abs(bearing(k,x,z)) < .16
+      : Math.hypot(k.tx-k.x, k.tz-k.z) < .5;
+  }
+
+  // The ten ordinary tosses can all be obstructed in a planted garden.
+  // Look closer, starting in front of the kitten, without consuming random
+  // draws. In a completely full ring, toss toward the middle of the island.
+  function nearbyToss(k) {
+    for (var i = 0; i < 24; i++) {
+      var a = Math.PI/2 - k.yaw + i*Math.PI/12;
+      var x = k.x + .6*Math.cos(a), z = k.z + .6*Math.sin(a);
+      if (freeSpot(x, z)) return a;
+    }
+    return Math.atan2(-k.z, -k.x);
+  }
+
+  function beginPlay(k) {
+    k.state = 'play'; k.playT = 0; k.timer = Infinity; k.y = 0; k.moving = false;
+    if (!k.yarn) return;
+    var p = k.yarn.position, gap = Math.hypot(p.x-k.x, p.z-k.z);
+    if (gap < .53 || gap > .61) k.yarn.rollFrom = {x:p.x, z:p.z};
+  }
+  function playWithYarn(k, dt) {
+    k.playT = (k.playT || 0) + dt;
+    if (!k.yarn) return;
+    if (k.yarn.rollFrom) {
+      var p = k.yarn.position, start = k.yarn.rollFrom;
+      var roll = T.MathUtils.smoothstep(k.playT, 0, .52);
+      p.x = start.x + (k.x + .57*Math.sin(k.yaw) - start.x)*roll;
+      p.z = start.z + (k.z + .57*Math.cos(k.yaw) - start.z)*roll;
+      if (roll === 1) k.yarn.rollFrom = null;
+    }
+    watchToy(k, dt);
+  }
+  function finishPlay(k) {
+    if (invitedKitten === k) invitedKitten = null;
+    dropYarn(k);
+    k.y = 0; k.playT = 0; k.moving = false;
+    k.state = 'idle'; k.timer = 1;
+  }
+  function restCoat(k) {
+    finishPlay(k);
+    k.hugFrom = 0; k.state = 'hug'; k.hugT = .9;
   }
 
   function springHop(k, dt) {
