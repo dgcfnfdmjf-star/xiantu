@@ -5682,7 +5682,10 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       // Glide the scapula with the elbow on push-off, tucking it closer
       // to the chest as the wrist extends. Keep their shared skin together.
       var reach = P.smooth(.055,.219,paw.position.z);
-      var lateral = dx*(.60-.26*reach), forward = dz*(.87-.06*reach);
+      // On an inside step the paw crosses under the chest. Let the elbow
+      // follow it farther in, or the reach pulls the wrist seam taut.
+      var inward = side === 'L' ? dx > 0 : dx < 0;
+      var lateral = dx*(.60-(inward ? .08 : .26)*reach), forward = dz*(.87-.06*reach);
       upper.position.x += lateral; upper.position.z += forward;
       lower.position.x += lateral; lower.position.z += forward;
       turn.setFromAxisAngle(up,angle);

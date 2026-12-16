@@ -34,6 +34,25 @@ function checkPaws(samples, label) {
   assert(min > -.003 && cadence < 1e-5, label + ' floor and cadence');
 }
 
+// Footprints alone cannot detect a wrist stretched by a tight bend.
+// Inspect every moving or transitioning pose and sample seated gestures
+// at 12 Hz. Only fully standing movement contributes to stance slip.
+function checkStage(owner, tick, moving) {
+  const stand = owner.catPose.stand.value;
+  if (!stand && tick % 5) return null;
+  const r = stageProbe(owner, true);
+  for (const [name, gap] of Object.entries(r.joints)) {
+    if (name.includes('Edge')) continue; // Raw edge length, not extension.
+    const ok = name.includes('Embed') ? gap <= 0 : gap < .015;
+    if (!ok) throw Error(owner.root.name + ' tick ' + tick + ' ' + name + ' ' + gap);
+  }
+  if (r.rimPairs < 1133 || r.chestPairs < 80 ||
+      Math.max(r.chestGap, r.hindGap, r.tailGap, r.rimGap) >= 1e-6) {
+    throw Error(owner.root.name + ' open seam at tick ' + tick);
+  }
+  return moving && stand === 1 ? r.paws : null;
+}
+
 function meadowFilm() {
   const cs = __l2Cutscene, actors = new Set(), tracks = {}, blend = GardenCatPose.blend;
   cs.pause();
@@ -47,7 +66,7 @@ function meadowFilm() {
       GardenPlay.update(0, i/60, .4);
       for (const k of actors) {
         const {x,z} = k.root.position, act = k.catWalkAction;
-        const paws = k.moving && k.catPose.stand.value === 1 ? stageProbe(k, false, true) : null;
+        const paws = checkStage(k, i, k.moving);
         (tracks[k.kind.id + k.castIndex] ||= []).push({x,z,paws,
           phase:act.time/act.getClip().duration, stride:k.size*k.catWalkScale*k.catWalkStride});
       }
@@ -101,7 +120,7 @@ function snowTracks(film) {
     const root = film ? owner.root.parent : owner.root, id = root.name.split('-').at(-1);
     const action = owner.catWalkAction, {x, y, z} = root.position;
     owner.gaitRoot = root;
-    const paws = owner.catStand === 1 ? stageProbe(owner, false, true) : null;
+    const paws = checkStage(owner, tracks[id]?.length || 0, true);
     (tracks[id] ||= []).push({x, y, z, paws, skin:footprint(owner), yaw:root.rotation.y, lead:owner.catLookYaw,
       phase:action.time / action.getClip().duration, stride:owner.catWalkStride * owner.catWalkScale,
       stand:owner.catStand, interest:owner.catInterest});
@@ -204,6 +223,7 @@ function springPoses() {
           lotus:{light:[3,3,3,3,3,3]}, snow:{lit:[],home:[]}}});
       const {page} = test;
       await page.addInitScript({content:'window.stageProbe = ' + measure.toString()});
+      await page.addInitScript({content:'window.checkStage = ' + checkStage.toString()});
       if (scene === 'l2') {
         await page.goto(server.url + '?cutscene=1&mute=1');
         await page.waitForFunction(() => window.__l2Cutscene?.stage().blender === 5);
