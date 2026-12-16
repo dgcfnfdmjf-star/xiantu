@@ -19,7 +19,7 @@
     else g.load = pulse(stand, 0, .22, .28, 1);
     if (k.state === 'idle' && !alert) {
       g.stretch = sample.stretch * (1-stand);
-      g.lid = .71*g.stretch;
+      g.lid = .97*P.smooth(.56,.76,g.stretch);
     } else if (k.state === 'play' && k.yarn) {
       var period = 3.45 + .54*Math.sin(p), age = k.playT || 0, u = age % period;
       var spring = pulse(u, .72, .9, .94, 1.18);
@@ -27,18 +27,18 @@
       g.wiggle = pulse(u, .35, .48, .68, .81)*Math.sin(29*u+p);
       g.play = 1;
       g.lift = spring;
-      g.reach = .045*spring;
+      g.reach = .024*spring;
       var first = 1.03*pulse(u, .71, .88, .95, 1.2);
       var second = .51*pulse(u, .84, .97, 1, 1.19) + .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
       var left = (Math.floor(age / period) % 2 === 0) === (side === 'L');
       g.left = left ? first : second; g.right = left ? second : first;
       g.roll = (left ? 1 : -1)*.105*(first-second);
-      g.lid = .46*pulse(u, 1.06, 1.12, 1.14, 1.27);
+      g.lid = .22*pulse(u, 1.06, 1.12, 1.14, 1.27);
     } else if (k.state === 'hug') {
       var h = k.hugT || 0, hold = pulse(h, 0, .14, .82, 1.06);
       var knead = pulse(h, .13, .32, .66, .87);
-      g.hug = hold; g.lid = .89*hold;
-      g.pitch = -.095*hold;
+      g.hug = hold; g.lid = .97*pulse(h, .035, .125, .82, .955);
+      g.pitch = -.065*hold;
       g.yaw += .16*Math.sin(8*h)*hold;
       g.left = (.44 + .14*Math.sin(16*h))*knead;
       g.right = (.44 - .14*Math.sin(16*h))*knead;
@@ -78,56 +78,76 @@
     }
   }
 
-  // In a bend the inside and outside feet trace different arcs. Each
-  // footprint lives in island space through support. During swing, aim at
-  // the next mid-stance using the current curvature, then release the ankle
-  // back to the authored trajectory when the path straightens.
+  // Keep each contact in island space through support. During swing, blend
+  // *from the saved toe-off offset*, never the last rendered offset. Aim at
+  // the next mid-stance using the curvature measured during recovery.
   function plant(k, m, phase, dt) {
     var b = m.pose.bones, path = m.path;
     if (!path) path = m.path = { feet: [{}, {}, {}, {}] };
     var dx = k.x-path.x, dz = k.z-path.z, dyaw = k.yaw-path.yaw;
     path.x = k.x; path.z = k.z; path.yaw = k.yaw;
     var sc = k.size*k.catWalkScale, d = Math.hypot(dx,dz)/sc;
-    if (!dt || !k.moving || !isFinite(d) || d < 1e-7 || d > .16 || Math.abs(dyaw) > .4) {
-      path.active = false; path.curving = false;
+    if (!isFinite(d) || d > .16 || Math.abs(dyaw) > .4) {
+      path.active = false;
       return;
     }
     var sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
-    var curve = dyaw*sc/Math.max(1e-7, m.stepDistance);
-    var turning = Math.abs(dyaw) > 1e-6, residual = false;
+    var travel = m.stepDistance/sc;
+    // A stall or sit holds the last walking offsets. Never reach backwards
+    // toward an old footprint while the actor is being picked up or pushed.
+    var hold = m.settling || travel <= 1e-7;
+    var turning = !hold && Math.abs(dyaw) > 1e-7;
+    var curve = turning ? dyaw/travel : 0;
+    var residual = false;
     for (var i = 0; i < 4; i++) {
       var rear = i >= 2, side = i%2 ? 'R' : 'L', foot = path.feet[i];
       var u = (phase + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
       var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
       var x = paw.position.x, z = paw.position.z;
-      if (path.active && (turning || path.curving) && u >= .10 && u < .50) {
+      if (!path.active || !(turning || path.curving)) {
+        foot.dx = foot.dz = foot.angle = 0;
+        foot.swing = false;
+      } else if (!hold && u < .51) {
         foot.dx = ((foot.x-k.x)*cs - (foot.z-k.z)*sn)/sc - x;
         foot.dz = ((foot.x-k.x)*sn + (foot.z-k.z)*cs)/sc - z;
         foot.angle -= dyaw;
-      } else if (turning && (u < .10 || u > .90)) {
-        // Plan the touchdown around the middle of support. Use the
-        // fore/hind hip offsets in the clip's own model coordinates.
-        var lead = k.catWalkStride * (.30-u+(u > .90 ? 1 : 0));
-        var limit = u > .90 ? .38 : .49;
-        var a = Math.max(-limit, Math.min(limit, curve*lead));
-        var R = d/dyaw, center = rear ? -.164 : .136;
-        var tx = x*Math.cos(a) + center*Math.sin(a) + R*(1-Math.cos(a)) - x;
-        var tz = center*Math.cos(a) - x*Math.sin(a) + R*Math.sin(a) - z;
-        var reach = u > .90 ? P.smooth(.90,1,u) : 1;
-        var follow = path.active ? Math.min(1,dt*26) : 1;
-        foot.dx = (foot.dx || 0)*(1-follow) + tx*reach*follow;
-        foot.dz = (foot.dz || 0)*(1-follow) + tz*reach*follow;
-        foot.angle = (foot.angle || 0)*(1-follow) + a*reach*follow;
-      } else {
-        var decay = path.active && u >= .50 ? 1-P.smooth(.50,.65,u) : 0;
-        foot.dx = (foot.dx || 0)*decay;
-        foot.dz = (foot.dz || 0)*decay;
-        foot.angle = (foot.angle || 0)*decay;
+        if (turning && u < .10) {
+          // A turn may have started since the last swing. Ease the imprint
+          // around the arc while rolling onto the heel.
+          var distance = k.catWalkStride*(.30-u), heading = curve*distance;
+          var z0 = z-distance, radius = d/dyaw;
+          var vx = x*Math.cos(heading) + z0*Math.sin(heading) + radius*(1-Math.cos(heading)) - x;
+          var vz = z0*Math.cos(heading) - x*Math.sin(heading) + radius*Math.sin(heading) - z;
+          var weight = Math.min(1-Math.exp(-dt*20), dt*.88/Math.max(.001,Math.hypot(vx-foot.dx,vz-foot.dz)));
+          foot.dx += (vx-foot.dx)*weight; foot.dz += (vz-foot.dz)*weight;
+          foot.angle += (heading-foot.angle)*weight;
+        }
+        foot.swing = false;
+      } else if (!hold) {
+        if (!foot.swing) {
+          foot.swing = true;
+          foot.fromX = foot.dx; foot.fromZ = foot.dz; foot.fromA = foot.angle;
+          foot.toX = foot.toZ = foot.toA = 0;
+        }
+        var tx = 0, tz = 0, a = 0;
+        if (turning) {
+          var lead = k.catWalkStride*.30, center = rear ? -.164 : .136;
+          a = curve*lead;
+          var R = d/dyaw;
+          tx = x*Math.cos(a) + center*Math.sin(a) + R*(1-Math.cos(a)) - x;
+          tz = center*Math.cos(a) - x*Math.sin(a) + R*Math.sin(a) - center - lead;
+        }
+        // Stop adjusting the landing as the toes touch down. A last-moment
+        // change of target is absorbed by the *next* step.
+        var follow = (1-Math.exp(-dt*22))*(1-P.smooth(.79,.97,u));
+        foot.toX += (tx-foot.toX)*follow;
+        foot.toZ += (tz-foot.toZ)*follow;
+        foot.toA += (a-foot.toA)*follow;
+        var t = P.smooth(.635,.97,u);
+        foot.dx = (1-t)*foot.fromX + t*foot.toX;
+        foot.dz = (1-t)*foot.fromZ + t*foot.toZ;
+        foot.angle = (1-t)*foot.fromA + t*foot.toA;
       }
-      // A prop push-out or a reversal late in support can demand a step
-      // longer than the limb. Let the foot roll off at its reach limit.
-      var radius = Math.hypot(foot.dx, foot.dz);
-      if (radius > .14) { foot.dx *= .14/radius; foot.dz *= .14/radius; }
       foot.x = k.x + ((x+foot.dx)*cs + (z+foot.dz)*sn)*sc;
       foot.z = k.z + ((z+foot.dz)*cs - (x+foot.dx)*sn)*sc;
       if (Math.abs(foot.dx)+Math.abs(foot.dz)+Math.abs(foot.angle) < 1e-6) continue;
@@ -141,21 +161,55 @@
   // Distribute reach through the chain. Since all the limb joints are
   // siblings, rotating just the paw would pull it off the ankle socket.
   function placeFoot(b, rear, side, paw, dx, dz, angle) {
-    var q = turn.setFromAxisAngle(up,angle);
     if (rear) {
+      turn.setFromAxisAngle(up,angle);
       var ankle = b['RearAnkle'+side];
-      ankle.position.sub(paw.position).applyQuaternion(q).add(paw.position);
+      ankle.position.sub(paw.position).applyQuaternion(turn).add(paw.position);
       ankle.position.x += dx; ankle.position.z += dz;
-      ankle.quaternion.premultiply(q);
+      ankle.quaternion.premultiply(turn);
       var shin = b['RearLower'+side];
       shin.position.x += dx*.45; shin.position.z += dz*.45;
     } else {
       var lower = b['FrontLower'+side], upper = b['FrontUpper'+side];
-      upper.position.x += dx*.49; upper.position.z += dz*.79;
-      lower.position.x += dx*.44; lower.position.z += dz*.77;
+      turn.setFromAxisAngle(up,angle*.31);
+      upper.position.sub(lower.position).applyQuaternion(turn).add(lower.position);
+      upper.quaternion.premultiply(turn);
+      lower.quaternion.premultiply(turn);
+      // Glide the scapula with the elbow on push-off, tucking it closer
+      // to the chest as the wrist extends. Keep their shared skin together.
+      var reach = P.smooth(.055,.219,paw.position.z);
+      var lateral = dx*(.60-.26*reach), forward = dz*(.87-.06*reach);
+      upper.position.x += lateral; upper.position.z += forward;
+      lower.position.x += lateral; lower.position.z += forward;
+      turn.setFromAxisAngle(up,angle);
     }
     paw.position.x += dx; paw.position.z += dz;
-    paw.quaternion.premultiply(q);
+    paw.quaternion.premultiply(turn);
+  }
+
+  // A short toe curl leaves the grass, then opens into the reach. Preserve
+  // both ends of the planted section of Walk. The shin socket must follow
+  // its paw through the same arc, since these bones are siblings.
+  var across = new window.THREE.Vector3(1,0,0);
+  function flex(b, cycle, amount) {
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L';
+      var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      if (u <= .65 || u >= .96) continue;
+      var lift = P.pulse(u, .65, .74, .79, .95)*amount;
+      var pitch = ((rear ? .13 : .10)*P.pulse(u,.65,.72,.735,.82)
+        - (rear ? .09 : .07)*P.pulse(u,.77,.84,.855,.96))*amount;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var q = turn.setFromAxisAngle(across,pitch);
+      if (rear) {
+        var ankle = b['RearAnkle'+side];
+        ankle.position.sub(paw.position).applyQuaternion(q).add(paw.position);
+        ankle.position.y += .007*lift;
+        ankle.quaternion.premultiply(q);
+      } else b['FrontLower'+side].position.y += .003*lift;
+      paw.position.y += .007*lift;
+      paw.quaternion.premultiply(q);
+    }
   }
 
   // For a known path there is no need to store the previous frame. Find the
@@ -163,12 +217,13 @@
   // that point and today's tangent. This also works during a backward seek.
   function track(k, pose, cycle, here, sample) {
     var b = pose.bones, scale = k.catWalkScale*k.size;
+    flex(b, cycle, strength);
     var sn = Math.sin(here.yaw), cs = Math.cos(here.yaw);
     for (var i = 0; i < 4; i++) {
       var rear = i >= 2, side = i%2 ? 'R' : 'L';
       var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
       if (u > .82) u -= 1;
-      var support = P.pulse(u, -.14, .095, .505, .68);
+      var support = P.pulse(u, -.17, .092, .50, .735);
       if (!support) continue;
       var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
       var lead = (.30 - u)*k.catWalkStride;
@@ -178,8 +233,7 @@
       var tx = cs*dx - sn*dz + x*Math.cos(a) + z*Math.sin(a) - x;
       var tz = sn*dx + cs*dz - x*Math.sin(a) + z*Math.cos(a) - paw.position.z;
       a = Math.atan2(Math.sin(a), Math.cos(a));
-      var mix = support / Math.max(1, Math.hypot(tx,tz)/.124, Math.abs(a)/.65);
-      placeFoot(b, rear, side, paw, tx*mix, tz*mix, a*mix);
+      placeFoot(b, rear, side, paw, tx*support, tz*support, a*support);
     }
   }
 
@@ -188,6 +242,7 @@
     var sample = P.sample(t, k.phase);
     var g = expression(k, t, sample, stand, cycle === undefined ? m.settling : k.catSettling);
     if (stand === 0 && m.running) {
+      m.path = null;
       action.stop();
       m.running = false;
     }
@@ -212,7 +267,10 @@
       }
       P.gait(m.pose, action.time / duration, strength, g);
       if (k.catRoute) track(k, m.pose, action.time/duration, k.catRoute, k.catRoute.atDistance);
-      else if (cycle === undefined && k.kind && dt) plant(k, m, action.time/duration, dt);
+      else {
+        flex(m.pose.bones, action.time/duration, strength);
+        if (cycle === undefined && k.kind && dt) plant(k, m, action.time/duration, dt);
+      }
     }
     P.blend(m.pose, stand);
     P.blink(m.pose, Math.max(sample.blink, g.curl, g.lid));

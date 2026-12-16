@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const zlib = require('node:zlib');
 const T = require('../assets/cats/vendor/three-r128/three.min.js');
 const window = { THREE: T };
-for (const name of ['cat-surface', 'cat-pose']) {
+for (const name of ['cat-surface', 'cat-pose', 'cat-motion']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src', name + '.js'), 'utf8'), { window });
 }
 const P = window.GardenCatPose;
@@ -71,3 +71,21 @@ for (const paw of ['right', 'left']) assert(range(paw, 'y') < .001 && range(paw,
 assert(range('tailTip', 'x') > .03 && range('tailRoot', 'x') < range('tailTip', 'x') * .2, 'tail sways more toward the tip');
 console.log(JSON.stringify({ holdSeconds: holdLengths, ribsX: range('ribs','x'), backZ: range('back','z'), forepawLead: lead,
   seatedTailX: [range('tailRoot','x'), range('tailTip','x')], pawVerticalTravel: [range('left','y'), range('right','y')] }));
+
+
+// Happy expressions should read as a brief blink into a closed smile.
+// Check the shared expression clock directly, including the slower reopen.
+for (const phase of phases) {
+  for (const state of ['idle', 'hug']) {
+    let half = 0, longest = 0, closed = 0;
+    for (let frame = 0; frame < 120 * (state === 'idle' ? 30 : 1.25); frame++) {
+      const t = frame / 120;
+      const k = { phase, state, hugT:t };
+      const lid = window.GardenCatMotion.expression(k, t, P.sample(t, phase), 0, false).lid;
+      half = lid >= .45 && lid <= .78 ? half + 1 : 0;
+      longest = Math.max(longest, half);
+      if (lid >= .92) closed++;
+    }
+    assert(longest / 120 < .12 && closed > 24, state + ' settles with closed eyes at phase ' + phase);
+  }
+}

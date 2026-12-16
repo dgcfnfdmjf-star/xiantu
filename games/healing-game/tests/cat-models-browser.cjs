@@ -131,7 +131,7 @@ async function inspectBounds(page) {
           const attrs = node.geometry.attributes;
           seat.fromBufferAttribute(attrs.l2SeatPosition, i);
           GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
-          point.lerp(seat, 1 - node.l2stand.value);
+          point.lerp(seat, 1 - GardenCatPose.standAt(node.l2stand.value, attrs.l2SeatPosition, attrs.catAnatomy, i));
         }
         point.applyMatrix4(node.matrixWorld).applyMatrix4(rootInverse);
         min.min(point); max.max(point);

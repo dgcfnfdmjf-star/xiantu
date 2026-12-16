@@ -242,7 +242,6 @@
         if (/Paw/.test(name)) anatomy.setXYZW(i, 0, 0, /^Front/.test(name) ? Math.sign(g.attributes.position.getX(i)) : 0, 0);
       }
     }
-    anatomy.walk = g.attributes.position;
     g.setAttribute('catAnatomy', anatomy);
     surfaces.set(walk, g);
     return g;
@@ -258,14 +257,6 @@
     'vec3 centre = mix(vec3(0.,.29,-.155), vec3(0.,.25,.139), smoothstep(-.11,.04,transformed.z));',
     'vCatSlope = normalMatrix * ((transformed-centre) * vec3(1.,.88,.68));'
   ].join('\n');
-  // A raised arm reveals the recessed bib. Continue the chest normal over
-  // the closure, sampled after the seated deformation, up to the shoulder.
-  var seatVertex = [
-    'if (catStand == 0. && catPaws.x + catPaws.y + catPaws.z > 0.) {',
-    '  vCatWalk = transformed;',
-    '  vCatSlope = normalMatrix * ((transformed-vec3(0.,.235,-.075)) * vec3(1.,1.,.85));',
-    '}'
-  ].join('\n');
   var jointWash = [
     'float contact = 0.;',
     'if (catStand > 0.) {',
@@ -278,11 +269,6 @@
     '  vec3 spot = (p-vec3(.174,.317,-.155)) / vec3(.14,.133,.154);',
     '  vec3 tint = mix(catCoat,catPatch,1. - smoothstep(.69,1.09,length(spot)));',
     '  diffuseColor.rgb = mix(diffuseColor.rgb,tint,contact);',
-    '} else {',
-    '  vec3 p = vCatWalk;',
-    '  contact = smoothstep(0.,.45,catPaws.x+catPaws.y+8.*catPaws.z)',
-    '    *smoothstep(.025,.09,p.y)*(1.-smoothstep(.26,.345,p.y))*(1.-smoothstep(.13,.25,p.z));',
-    '  diffuseColor.rgb = mix(diffuseColor.rgb,catCoat,.08*contact);',
     '}'
   ].join('\n');
 
@@ -298,16 +284,15 @@
       shader.uniforms.catTorso = pose.uTorso;
       shader.vertexShader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
         window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
-          .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);')
-          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStand);');
+          .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));')
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));');
       if (shin) {
         var coat = shin.material.color;
         shader.uniforms.catCoat = { value: coat };
         shader.uniforms.catPatch = { value: /^Calico/.test(shin.name) ? new T.Color(0xe58f45).convertSRGBToLinear() : coat };
         shader.vertexShader = jointVaryings + shader.vertexShader
-          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + jointVertex)
-          .replace('#include <project_vertex>', seatVertex + '\n#include <project_vertex>');
-        shader.fragmentShader = 'uniform float catStand; uniform vec4 catPaws; uniform vec3 catCoat, catPatch;\n' + jointVaryings + shader.fragmentShader
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + jointVertex);
+        shader.fragmentShader = 'uniform float catStand; uniform vec3 catCoat, catPatch;\n' + jointVaryings + shader.fragmentShader
           .replace('#include <map_fragment>', '#include <map_fragment>\n' + jointWash)
           .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' +
             'if (contact > 0.) normal = normalize(mix(normal, normalize(vCatSlope), contact));');
@@ -395,6 +380,8 @@
 
   function blend(pose, stand) {
     pose.stand.value = stand;
+    // A swat lifts the toes away from the rear foot and tail tip. Keep
+    // their undersides closed even though the bib now stays welded.
     var arms = pose.uPaws.value;
     var open = arms.x + arms.y + arms.z > .0001;
     for (var i = 0; i < pose.parts.length; i++) {
@@ -412,7 +399,7 @@
       var eye = pose.eyes[i], mesh = eye.mesh, open = 1 - .96 * lid;
       mesh.scale.y = eye.sy * open;
       mesh.position.y = eye.y + (pose.eyeLine - .006 - eye.y) * (1 - open);
-      if (eye.shine) mesh.visible = lid < .84;
+      if (eye.shine) mesh.visible = lid < .45;
     }
   }
 

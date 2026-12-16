@@ -1496,7 +1496,7 @@
     if (mesh.l2stand && mesh.l2stand.value < 1) {
       seat.fromBufferAttribute(mesh.geometry.attributes.l2SeatPosition, index);
       catPose.seatPoint(pose, seat, mesh.geometry.attributes.catAnatomy, index);
-      point.lerp(seat, 1 - mesh.l2stand.value);
+      point.lerp(seat, 1 - catPose.standAt(mesh.l2stand.value, mesh.geometry.attributes.l2SeatPosition, mesh.geometry.attributes.catAnatomy, index));
     }
   }
 

@@ -148,6 +148,9 @@ function summarize(rows) {
     maxVolumeError:Math.max(...rows.map(r => Math.abs(r.volume - 1))),
     minTailHeight:rows[0].tailFloor == null ? null : Math.min(...rows.map(r => r.tailFloor)),
     maxInitialTravel:Math.max(0, ...rows.filter(r => r.stand < .3).map(r => Math.hypot(r.x - rows[0].x, r.z - rows[0].z))),
+    hindPairs:rows[0].hindPairs ?? null, hindGap:rows[0].hindPairs ? Math.max(...rows.map(r => r.hindGap)) : null,
+    tailPairs:rows[0].tailPairs ?? null, tailGap:rows[0].tailPairs ? Math.max(...rows.map(r => r.tailGap)) : null,
+    chestPairs:rows[0].chestPairs ?? null, chestGap:rows[0].chestPairs ? Math.max(...rows.map(r => r.chestGap)) : null,
     rimPairs: rows[0].rimPairs ?? null, rimGap: rows[0].rimPairs ? Math.max(...rows.map(r => r.rimGap)) : null,
     maxJointGap: Object.keys(gaps).length ? Math.max(...Object.values(gaps)) : null,
     maxSocket: Object.keys(sockets).length ? Math.max(...Object.values(sockets)) : null,
@@ -173,8 +176,11 @@ function check(kind, motions) {
     }
     if (!f.kinds.includes(kind)) continue;
     assert(m.rimPairs >= 1133 && m.rimGap < 1e-6, id + ' joined rim copies ' + m.rimGap);
+    assert(m.hindPairs >= 120 && m.hindGap < 1e-6, id + ' hind seam ' + m.hindGap);
+    assert(m.tailPairs >= 20 && m.tailGap < 1e-6, id + ' tail root ' + m.tailGap);
+    assert(m.chestPairs >= 80 && m.chestGap < 1e-6, id + ' bib seam ' + m.chestGap);
+    assert(Object.keys(m.joints).length >= 6 && m.maxJointGap < MAX_JOINT_GAP, id + ' joint ' + m.maxJointGap);
     if (m.standing) {
-      assert(m.maxJointGap < MAX_JOINT_GAP, id + ' joint ' + m.maxJointGap);
       assert(Object.keys(m.sockets).length === 4 && m.maxSocket <= MAX_SOCKET_EXPOSURE, id + ' socket ' + m.maxSocket);
     }
   }

@@ -40,7 +40,7 @@ function sampleModel(kind) {
         const attributes = node.geometry.attributes;
         seated.fromBufferAttribute(attributes.l2SeatPosition, i);
         GardenCatPose.seatPoint(k.catMotion.pose, seated, attributes.catAnatomy, i);
-        vertex.lerp(seated, 1 - node.l2stand.value);
+        vertex.lerp(seated, 1 - GardenCatPose.standAt(node.l2stand.value, attributes.l2SeatPosition, attributes.catAnatomy, i));
       }
       vertex.applyMatrix4(node.matrixWorld).applyMatrix4(inverse);
       if (node.visible) { minY = Math.min(minY, vertex.y); maxRadius = Math.max(maxRadius, Math.hypot(vertex.x, vertex.z)); }
@@ -143,7 +143,7 @@ function checkRimsAndPaws(kind) {
     __catTestSkinVertex(mesh, i, p.fromBufferAttribute(attrs.position, i));
     seat.fromBufferAttribute(attrs.l2SeatPosition, i);
     GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
-    return p.lerp(seat, 1 - k.catStand);
+    return p.lerp(seat, 1 - GardenCatPose.standAt(k.catStand, attrs.l2SeatPosition, attrs.catAnatomy, i));
   }
   // A single pinned boundary cannot detect spikes inside the elbow closure.
   // Measure each interior point against its surrounding ring in actual poses.

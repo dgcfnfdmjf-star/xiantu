@@ -86,24 +86,44 @@
       var tailFraction = tailWeight(x, y, z, !!joints);
       var fore = (1 - smooth(.11, .26, y)) * smooth(.062, .135, z)
         * (1 - smooth(.054, .095, Math.abs(Math.abs(x) - .094)));
-      data[at] = smooth(.16, .29, y) * (1 - smooth(.36, .47, y));
+      data[at] = smooth(.115, .312, y) * (1 - smooth(.305, .485, y));
       data[at + 1] = smooth(.732, .844, y) * smooth(.082, .145, Math.abs(x));
       // Reuse the ear channel for the tail (negative). Only tail bones
       // sweep around the flank, even where a forepaw touches the curl.
       if (joints && bones[joints.getX(i)].name.startsWith('Tail')) {
-        data[at + 1] = -smooth(.035, .130, Math.hypot(x - .162, z + .115));
+        // The root is fused to the haunch up to radius .0963. Wag
+        // and unwrap only beyond that collar, including on shell layers.
+        var free = smooth(.097, .174, Math.hypot(x - .162, z + .115));
+        data[at + 1] = -free;
+        tailFraction *= free;
       }
       data[at + 2] = Math.sign(x) * fore * (1 - smooth(.08, .6, tailFraction));
       if (joints) {
         var joint = bones[joints.getX(i)].name;
-        // The tail passes directly over one paw. Only the contiguous foreleg
-        // patch bends, with the shoulder collar held at the seated bind.
-        data[at + 2] = /^Front/.test(joint) ? Math.sign(x) * (1 - smooth(.157, .276, y)) : 0;
+        // The seated bib, arm and haunch share a welded border. Evaluate
+        // the same field on every copy, tapering behind the bib and above
+        // the shoulder. The wrapped tail and rear toes remain independent.
+        var arm = (1 - smooth(.065, .325, y)) * smooth(.002, .064, z);
+        if (!/^Front/.test(joint)) {
+          arm *= /^(Body|Haunch)/.test(joint) ? smooth(.101, .118, y) : 0;
+        }
+        data[at + 2] = Math.sign(x) * arm * smooth(0, .022, Math.abs(x));
         if (!/^Tail/.test(joint)) tailFraction = 0;
       }
       data[at + 3] = tailFraction;
     }
-    return new T.BufferAttribute(data, 4);
+    var mask = new T.BufferAttribute(data, 4);
+    mask.rest = position;
+    return mask;
+  }
+
+  // Load the front feet before extending the hips. Reversing the same
+  // spatial offset lowers the haunch before the chest. The face keeps
+  // the original clock and the entire tail shares the rump's timing.
+  function standAt(t, rest, mask, i) {
+    var y = rest.getY(i), z = rest.getZ(i);
+    var lead = mask.getY(i) < 0 ? -1 : (2*smooth(-.06,.115,z)-1) * (1-smooth(.25,.42,y));
+    return t + .52*t*(1-t)*lead;
   }
 
   var vertexShader = [
@@ -112,6 +132,10 @@
     'uniform vec2 catEars; uniform mat4 catHead;',
     'uniform vec4 catPaws;',  // left/right arm angle, shared reach, tail lift
     'uniform vec4 catTorso;', // chest drop, lean, hind sway, haunch compression
+    'float catStandAt(vec3 p) {',
+    '  float lead = catAnatomy.y < 0. ? -1. : (2.*smoothstep(-.06,.115,p.z)-1.) * (1.-smoothstep(.25,.42,p.y));',
+    '  return catStand + .52*catStand*(1.-catStand)*lead;',
+    '}',
     'float catSwing() { return abs(catAnatomy.z) * (catAnatomy.z < 0. ? catPaws.x : catPaws.y); }',
     'mat2 catBend(float a) { float c = cos(a), s = sin(a); return mat2(c,-s,s,c); }',
     'mat2 catEarTurn(vec3 p) {',
@@ -119,37 +143,38 @@
     '  float c = cos(a), s = sin(a); return mat2(c,s,-s,c);',
     '}',
     'vec3 catSeatPoint(vec3 p) {',
-    '  float neck = smoothstep(.36,.47,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float neck = smoothstep(.305,.485,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float poseWeight = catStandAt(p);',
     '  vec2 ear = vec2(sign(p.x)*.137,.733);',
     '  p.xy = ear + catEarTurn(p) * (p.xy - ear);',
     '  p += chest * vec3(.06*p.x, .009, .09*p.z-.006);',
     '  float arm = abs(catAnatomy.z), swing = catSwing();',
-    '  float release = smoothstep(0.,.45,swing+arm*catPaws.z*8.);',
-    '  p = mix(p,position,release);',
-    '  p.z += max(0.0, catAnatomy.z*catMotion.y) + arm*catPaws.z;',
     '  if (swing > 0.) {',
-    '    vec2 shoulder = vec2(.245,.155);',
-    '    p.yz = shoulder + catBend(swing) * (p.yz - shoulder);',
-    '    p.y += .043 * sin(swing);',
+    '    vec2 elbow = vec2(.174,.115);',
+    '    p.yz = elbow + catBend(swing) * (p.yz - elbow);',
+    '    p.y += .016 * sin(swing);',
     '  }',
+    '  p.z += max(0.,catAnatomy.z*catMotion.y) + arm*catPaws.z;',
     '  float back = (1. - smoothstep(-.09,.12,p.z)) * smoothstep(.035,.17,p.y) * (1.-neck);',
     '  p += vec3(catTorso.z*back, -catTorso.w*back - catTorso.x*catAnatomy.x, catTorso.y*catAnatomy.x);',
     // The three tail joints turn almost 180 degrees about the same axis.
     // A linear blend collapses their cross sections into the haunch at
     // halfway. Add the missing 90-degree rotation term about the socket.
     // Mixing with Walk supplies the other factor in 4 * t * (1 - t).
-    '  float arc = 3.35 * catStand * max(0.,-catAnatomy.y);',
+    '  float arc = 4.05 * poseWeight * max(0.,-catAnatomy.y);',
     '  p += arc * cross(vec3(-.61,.78,.14),p-vec3(.162,.142,-.115));',
     '  float f = catAnatomy.w;',
+    // Keep the unwrapping tip below the face until the base has turned.
+    '  p.y -= .104 * arc * f;',
     '  p.x += f * mix(catMotion.z,catMotion.w,f);',
     '  p.y += f*f * (.009+.22*catMotion.w) + smoothstep(.06,.79,f)*catPaws.w;',
     '  return mix(p,(catHead*vec4(p,1.0)).xyz,neck);',
     '}',
     'vec3 catSeatNormal(vec3 p, vec3 n) {',
-    '  float neck = smoothstep(.36,.47,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float neck = smoothstep(.305,.485,p.y), chest = catAnatomy.x * catMotion.x;',
     '  n.xy = catEarTurn(p) * n.xy;',
     '  if (catSwing() > 0.) n.yz = catBend(catSwing()) * n.yz;',
-    '  n += 3.35 * catStand * max(0.,-catAnatomy.y) * cross(vec3(-.61,.78,.14),n);',
+    '  n += 4.05 * catStandAt(p) * max(0.,-catAnatomy.y) * cross(vec3(-.61,.78,.14),n);',
     '  n.xz /= 1.0 + vec2(.06,.09) * chest;',
     '  return normalize(mix(n,mat3(catHead)*n,neck));',
     '}'
@@ -160,7 +185,8 @@
   var point = null;
   function seatPoint(pose, p, mask, i) {
     var motion = pose.uMotion.value, ears = pose.uEars.value;
-    var chest = mask.getX(i) * motion.x, neck = smooth(.36,.47,p.y);
+    var poseWeight = pose.stand ? standAt(pose.stand.value, mask.rest, mask, i) : 0;
+    var chest = mask.getX(i) * motion.x, neck = smooth(.305,.485,p.y);
     var pivot = Math.sign(p.x) * .137, angle = (p.x < 0 ? ears.x : ears.y) * Math.max(0, mask.getY(i));
     var c = Math.cos(angle), s = Math.sin(angle), x = p.x - pivot, y = p.y - .733;
     p.x = pivot + c*x - s*y; p.y = .733 + s*x + c*y;
@@ -170,22 +196,16 @@
     var paws = pose.uPaws && pose.uPaws.value, torso = pose.uTorso && pose.uTorso.value;
     if (paws) {
       var arm = Math.abs(mask.getZ(i)), swing = arm * (mask.getZ(i) < 0 ? paws.x : paws.y);
-      var release = smooth(0,.45,swing+arm*paws.z*8);
-      if (release && mask.walk) {
-        p.x += (mask.walk.getX(i)-p.x)*release;
-        p.y += (mask.walk.getY(i)-p.y)*release;
-        p.z += (mask.walk.getZ(i)-p.z)*release;
+      if (swing > 0) {
+        var sy = p.y - .174, sz = p.z - .115, sn = Math.sin(swing), cs = Math.cos(swing);
+        p.y = .174 + cs*sy + sn*(sz + .016);
+        p.z = .115 - sn*sy + cs*sz;
       }
       p.z += arm * paws.z + Math.max(0, mask.getZ(i)*motion.y);
-      if (swing > 0) {
-        var sy = p.y - .245, sz = p.z - .155, sn = Math.sin(swing), cs = Math.cos(swing);
-        p.y = .245 + cs*sy + sn*(sz + .043);
-        p.z = .155 - sn*sy + cs*sz;
-      }
       var back = (1 - smooth(-.09,.12,p.z)) * smooth(.035,.17,p.y) * (1-neck);
       p.x += torso.z*back; p.y -= torso.w*back + torso.x*mask.getX(i); p.z += torso.y*mask.getX(i);
     } else p.z += Math.max(0, mask.getZ(i)*motion.y);
-    var arc = 3.35 * (pose.stand ? pose.stand.value : 0) * Math.max(0, -mask.getY(i));
+    var arc = 4.05 * poseWeight * Math.max(0, -mask.getY(i));
     if (arc) {
       var dx = p.x - .162, dy = p.y - .142, dz = p.z + .115;
       p.x += arc * (.78*dz - .14*dy);
@@ -193,6 +213,7 @@
       p.z -= arc * (.61*dy + .78*dx);
     }
     var f = mask.getW(i);
+    p.y -= .104 * arc * f;
     p.x += f * (motion.z + (motion.w-motion.z)*f);
     p.y += f*f * (.009+.22*motion.w) + smooth(.06,.79,f)*(paws ? paws.w : 0);
     if (neck) {
@@ -219,11 +240,11 @@
     var g = mood || {}, hug = g.hug || 0, coil = g.coil || 0, stretch = g.stretch || 0;
     var reach = g.reach || 0, wiggle = g.wiggle || 0, lift = g.lift || 0;
     var load = g.load || 0, sit = g.sit || 0;
-    var drop = .052*coil + .042*stretch + .028*load + .023*sit - .015*lift;
-    var lean = .044*coil + .064*stretch + .043*load + .052*lift;
-    var pitch = motion.pitch * gazeStrength + (.22*curl + .10*coil - .11*hug - .1*stretch + .075*load + (g.pitch || 0)) * motionStrength;
+    var drop = .06*coil + .038*stretch + .028*load + .023*sit - .024*lift;
+    var lean = .044*coil + .049*stretch + .043*load + .032*lift;
+    var pitch = motion.pitch * gazeStrength + (.22*curl + .10*coil - .07*hug - .1*stretch + .075*load + (g.pitch || 0)) * motionStrength;
     var headYaw = motion.yaw * gazeStrength + (sideSign*.14*curl + (g.yaw || 0)) * motionStrength;
-    var headTilt = motion.tilt * gazeStrength + (sideSign*(.08*curl + .17*hug) + (g.roll || 0)) * motionStrength;
+    var headTilt = motion.tilt * gazeStrength + (sideSign*(.08*curl + .115*hug) + (g.roll || 0)) * motionStrength;
     pose.head.position.y -= (drop + .012*coil) * motionStrength;
     pose.head.position.z += lean * motionStrength;
     pose.head.quaternion.multiply(turn(pitch, headYaw, headTilt));
@@ -235,9 +256,9 @@
     var perk = (.11 * play - .09* hug + .08*load) * motionStrength;
     pose.uEars.value.set(motion.earL * motionStrength - perk, motion.earR * motionStrength + perk);
     if (pose.uPaws) {
-      pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .061*stretch,
+      pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .043*stretch,
         .073*play + .048*stretch + .064*lift + .044*hug).multiplyScalar(motionStrength);
-      pose.uTorso.value.set(drop, lean, .031*wiggle, .076*sit).multiplyScalar(motionStrength);
+      pose.uTorso.value.set(drop, lean, .048*wiggle, .043*sit).multiplyScalar(motionStrength);
     }
     pose.uMotion.value.set(breath, paw, .011 * motion.tail * motionStrength,
       (.039 * motion.tailTip + .026*wiggle) * motionStrength);
@@ -272,7 +293,8 @@
     tip.quaternion.premultiply(turn(.055 * Math.sin(phase-1.4) * strength, .22 * Math.sin(phase-1.65) * strength, .12 * Math.sin(phase-1.2) * strength));
     // Carry the curve slightly higher at the rump so the tip sweeps inside the
     // authored walk radius. The three flat sibling joints rotate together.
-    rotation = turn((.47 + .065*Math.sin(2*phase-.8) + .09*rush)*strength, .21*bank*strength, 0);
+    var tuck = pose.owner.catRoute && pose.owner.catRoute.tuck || 0;
+    rotation = turn((.47 + .065*Math.sin(2*phase-.8) + .09*rush)*strength + (.43 + .47*(1-strength))*tuck, .21*bank*strength, 0);
     var base = pose.tailRoot;
     mid.position.sub(base.position).applyQuaternion(rotation).add(base.position);
     tip.position.sub(base.position).applyQuaternion(rotation).add(base.position);
@@ -282,7 +304,7 @@
   }
 
   window.GardenCatPose = {
-    sample: sample, pulse: pulse, smooth: smooth, weights: weights, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
+    sample: sample, pulse: pulse, smooth: smooth, weights: weights, standAt: standAt, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
     create: function (owner) {
       if (owner.catPose) return owner.catPose;
       var pose = window.GardenCatSurface.create(owner);
