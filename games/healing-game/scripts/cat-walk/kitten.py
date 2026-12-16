@@ -71,7 +71,19 @@ def sculpt(points):
     front = smooth(0.005, 0.126, z) * (1 - smooth(0.105, 0.169, ax)) * (1 - smooth(0.28, 0.545, y))
     X = x * mix(flank, 1.13 + 0.099 * (1 - smooth(0.07, 0.26, y)), front)
     Y = height(y)
-    Z = z * (1 + 0.175 * smooth(0.08, 0.39, y)) + 0.013 * fore + (z - 0.165) * 0.09 * paw - 0.003 * belly
+    # Fade chest and belly shaping across the flanks so it cannot inflate the back.
+    front_z = smooth(-0.05, 0.01, z)
+    Z = (
+        z * (1 + 0.175 * smooth(0.08, 0.39, y) * front_z)
+        + 0.013 * fore
+        + (z - 0.165) * 0.09 * paw
+        - 0.003 * belly * front_z
+    )
+    # Blend the compressed pelvis into the rib cage, keeping the seated rump round.
+    back_z = smooth(-0.01, -0.15, z)
+    tuck = smooth(0.09, 0.26, y) * (1 - smooth(0.32, 0.46, y))
+    upper_fill = smooth(0.37, 0.43, y) * (1 - smooth(0.45, 0.52, y))
+    Z += (0.028 * tuck - 0.004 * upper_fill) * back_z
     # Broaden the seated curl without moving the buried walking tail socket.
     w = np.minimum(1, smooth(0.21, 0.26, x) + smooth(0.227, 0.277, z) * smooth(0.065, 0.125, x)) * (
         1 - smooth(0.078, 0.146, y)

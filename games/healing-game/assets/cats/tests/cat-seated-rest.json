@@ -57,8 +57,8 @@
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
-            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "POSITION": "c306367b695ca3c912119e3c5234cf5e24dc575ccc7eaa30c2766fcd2d5008ce",
+            "NORMAL": "bbdfd2acfbd8d1f54b1c82622314c6dd0e79b7745a515bb5b4f590d136c587a9",
             "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
           "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
@@ -128,8 +128,8 @@
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
-            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "POSITION": "c306367b695ca3c912119e3c5234cf5e24dc575ccc7eaa30c2766fcd2d5008ce",
+            "NORMAL": "bbdfd2acfbd8d1f54b1c82622314c6dd0e79b7745a515bb5b4f590d136c587a9",
             "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
           "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
@@ -199,8 +199,8 @@
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
-            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "POSITION": "c306367b695ca3c912119e3c5234cf5e24dc575ccc7eaa30c2766fcd2d5008ce",
+            "NORMAL": "bbdfd2acfbd8d1f54b1c82622314c6dd0e79b7745a515bb5b4f590d136c587a9",
             "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
           "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
@@ -270,8 +270,8 @@
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
-            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "POSITION": "c306367b695ca3c912119e3c5234cf5e24dc575ccc7eaa30c2766fcd2d5008ce",
+            "NORMAL": "bbdfd2acfbd8d1f54b1c82622314c6dd0e79b7745a515bb5b4f590d136c587a9",
             "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
           "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",

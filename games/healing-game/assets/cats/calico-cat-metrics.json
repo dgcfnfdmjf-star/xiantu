@@ -41,7 +41,7 @@
     "min": [
       -0.24866481521042513,
       0.001098666341135899,
-      -0.20584734641560107
+      -0.16809595019379253
     ],
     "max": [
       0.3253273110141301,
@@ -72,8 +72,8 @@
     "forelegPivotHeightFraction": 0.25820491547193397,
     "forepawWidth": 0.12588885158848842
   },
-  "glbBytes": 311596,
-  "glbSha256": "7e04cafde987c2770c219484c62f55aee5cd09b5b426580c460276080f50842d",
+  "glbBytes": 311684,
+  "glbSha256": "bd0a0aae861c79bcf6d0072c15f58f0799a51e048293cd6ec939b324faab7a63",
   "sourcePalette": {
     "fur": "#fff4e6",
     "belly": "#ffffff",
