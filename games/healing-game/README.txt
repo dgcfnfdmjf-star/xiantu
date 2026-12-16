@@ -3,6 +3,9 @@
 - 橘猫、三花、小煤球和狸花共用新的 Blender 坐姿与 Walk 骨骼。圆脸、眼睛高光、
   耳朵、腮红和宽爪已烘焙进模型。小雪团、星光猫及加载失败时的替身由
   src/cat-fallback.js 生成，分值和出现规则不变。
+- 坐姿的腰背已收顺，最饱满处落在后腿上方。可在四猫查看页切到侧面，
+  检查肩背到圆臀的弧线，再切换坐姿和 Walk 查看尾根与后腿的衔接。
+  胸腹和后背分别在 scripts/cat-walk/kitten.py 的 sculpt() 中塑形。
 - 制作与验收命令见 assets/cats/README.txt。各 GLB 为 7,362 个三角面，合计
   1,168,788 字节。游戏继续按 0.708 的基础高度等比缩放。
 - python3 games/healing-game/scripts/build.py 重建分包站点及历史 V9.5 结构的
@@ -22,7 +25,8 @@
 - 新验证：tests/garden-reset.cjs、garden-reset-browser.cjs、cat-gait-browser.cjs。
   浏览器及加载实测见 assets/cats/VALIDATION.txt，原图/视频见 walk-preview/。
 - 沿用下述 build.py 六文件打包流程及现有版本标记，不升版、不合并、不部署。
-  下文为原接入记录；当前 GLB 数据以 *-metrics.json 和 VALIDATION.txt 为准。
+  下文和 VALIDATION.txt 保留了早期版本的验收记录。当前 GLB 的尺寸、面数、
+  文件大小和 SHA-256 见 assets/cats/*-cat-metrics.json。
 
 暮色浮岛 V9.5 · 四种 Blender 猫咪行走修复（2026-11-11）
 
