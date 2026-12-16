@@ -105,13 +105,13 @@
   function kittenAt(i, t, out) {
     out = out || {};
     var s = KIT_T + i * KIT_STEP, d = kitDur(i), u = ramp(t, s, s + d);
-    // gentle start and arrive: smoothstep in time, so the walk cadence follows the true distance covered
+    // Normalised score time. The shared snow path integrates speed and distance.
     out.id = KITS[i]; out.start = s; out.arrive = s + d;
-    out.u = ease(u); out.walking = t > s && t < s + d;
+    out.u = u; out.walking = t > s && t < s + d;
     out.home = t >= s + d;
-    out.curl = ease(ramp(t, s + d + 0.2, s + d + 1.6));
+    out.curl = ease(ramp(t, s + d + 0.52, s + d + 1.8));
     out.breath = Math.sin(t * 1.6 + i * 1.9) * 0.5 + 0.5;
-    out.look = ease(ramp(t, s - 1.2, s)); // turns its head up the path just before it goes
+    out.look = ease(ramp(t, s - 1.2, s - .44)); // turns its head up the path just before it goes
     return out;
   }
   function homeCount(t) { var n = 0; for (var i = 0; i < KITS.length; i++) n += ease(ramp(t, KIT_T + i * KIT_STEP + kitDur(i) - 0.4, KIT_T + i * KIT_STEP + kitDur(i) + 0.8)); return n; }
@@ -406,11 +406,19 @@
     return true;
   }
   /* The four kittens: the gameplay cats' Blender models through GardenCatModels.snowCat (same coats, same Walk clip),
-   * with a painterly stand-in in the same colour until (or if never) the model is ready. Routes are arc-length
-   * polylines along the set's path: the last stretch from each kitten's waiting spot to the door, then under the
+   * with a painterly stand-in in the same colour until the model is ready. Routes use the chapter’s
+   * rounded path: the last stretch from each kitten's waiting spot to the door, then under the
    * window. Home spots are offsets from the cabin (the window is at +0.28 on the cabin's front face). */
   var KIT_COL = { orange: 0xf2a65a, calico: 0xe8c9a0, black: 0x4a4658, tabby: 0xb98a5e };
-  var KIT_HOME = [[0.10, 0.87], [-1.02, 1.00], [-0.48, 0.90], [-0.48, 1.50]], KIT_D1 = [0.92, 0.84, 0.85, 0.80], KIT_YAW = [0.28, -0.32, 0.04, 0.18], KIT_H = 0.62;
+  var KIT_HOME = [[0.10, 0.87], [-1.02, 1.00], [-0.48, 0.90], [-0.48, 1.50]], KIT_D1 = [0.92, 0.84, 0.85, 0.80], KIT_H = 0.62;
+  // Approach offsets relative to the fixed sleep spots. The later arrivals
+  // need room to pass the first two kittens before they cross the porch.
+  var KIT_APPROACH = [
+    { entry: [-.35, .05], bend: [-.245, -.19], lead: .16, yaw: .28 },
+    { entry: [.46, -.15], bend: [.322, -.19], lead: .16, yaw: -.32 },
+    { entry: [-.07, .45], bend: [.18, -.23], lead: .25, yaw: .42 },
+    { entry: [.33, .20], bend: [.32, -.11], lead: .14, yaw: -.33 }
+  ];
   function standIn(parent, color) {
     var g = new T.Group(), m = new T.MeshLambertMaterial({ color: color }), ink = new T.MeshBasicMaterial({ color: 0x2a2230 });
     var sph = new T.SphereGeometry(1, 12, 8), cone = new T.ConeGeometry(0.05, 0.09, 6);
@@ -429,49 +437,52 @@
     function at(d) { var k = 1; while (k < n && cum[k] < d) k++; var f = clamp((d - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]), 0, 1); return [lerp(pts[k - 1][0], pts[k][0], f), lerp(pts[k - 1][1], pts[k][1], f)]; }
     function minLanternDist(p) { var best = 9, li; for (li = 0; li < lants.length; li++) { var lp = lants[li].position, dd = Math.hypot(p[0] - lp.x, p[1] - lp.z); if (dd < best) best = dd; } return best; }
     KITS.forEach(function (id, i) {
-      var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = KIT_D1[i] * total, route = [], m = 18;
-      for (j = 0; j <= m; j++) route.push(at(lerp(d0, d1, j / m)));
+      var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = KIT_D1[i] * total;
       // waiting spot beside the path on the side with lantern clearance
-      var a = route[0], b = route[1], dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1;
+      var a = at(d0), b = at(lerp(d0, d1, 1 / 18)), dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1;
       var pPos = [a[0] - dz / dl * 0.2, a[1] + dx / dl * 0.2], pNeg = [a[0] + dz / dl * 0.2, a[1] - dx / dl * 0.2];
       var pref = i % 2 ? pPos : pNeg, alt = i % 2 ? pNeg : pPos;
-      route.unshift(minLanternDist(pref) >= 0.72 || minLanternDist(pref) >= minLanternDist(alt) ? pref : alt);
-      // gentle quadratic Bezier arc from the path into each kitten's cabin-front spot so paths stay clear
-      var last = route[route.length - 1], mid = [lerp(last[0], home[0], 0.5) + (i === 1 ? -0.18 : i === 2 ? -0.12 : 0), lerp(last[1], home[1], 0.5) + (i === 1 ? 0.14 : 0)];
-      for (j = 1; j <= 6; j++) { var u = j / 6, v = 1 - u; route.push([v * v * last[0] + 2 * v * u * mid[0] + u * u * home[0], v * v * last[1] + 2 * v * u * mid[1] + u * u * home[1]]); }
-      var rc = [0]; for (j = 1; j < route.length; j++) rc.push(rc[j - 1] + Math.hypot(route[j][0] - route[j - 1][0], route[j][1] - route[j - 1][1]));
+      var start = minLanternDist(pref) >= 0.72 || minLanternDist(pref) >= minLanternDist(alt) ? pref : alt;
+      // Leave the waiting spot on a diagonal instead of stepping directly
+      // sideways onto the centreline and then having to turn 90 degrees.
+      var route = [start, at(lerp(d0, d1, 1 / 3)), at(lerp(d0, d1, 2 / 3)), at(d1)];
+      // Follow the apron into a small hook. The last tangent faces away
+      // from the cabin, so all four can plant their feet before curling up.
+      var turn = KIT_APPROACH[i];
+      route.push([home[0] + turn.entry[0], home[1] + turn.entry[1]],
+        [home[0] + turn.bend[0], home[1] + turn.bend[1]],
+        [home[0] - turn.lead * Math.sin(turn.yaw), home[1] - turn.lead * Math.cos(turn.yaw)], home);
       var r = new T.Group(); r.name = 'l6cs-kitten-' + id; r.position.set(route[0][0], set.groundY ? set.groundY(route[0][0], route[0][1]) : top, route[0][1]); st.g.add(r);
       var inner = new T.Group(); r.add(inner);
-      var K = { id: id, i: i, root: r, inner: inner, route: route, cum: rc, len: rc[rc.length - 1], home: home, owner: null, stand: standIn(inner, KIT_COL[id]) };
+      var path = set.walkPath(route);
+      var K = { id: id, i: i, root: r, inner: inner, path: path, lookSide: Math.sign(path.at(.7).yaw - path.at(0).yaw),
+        owner: null, stand: standIn(inner, KIT_COL[id]) };
       st.kits.push(K);
       if (CM && CM.snowCat) CM.snowCat(id, inner, KIT_H, i * 2.39996).then(function (o) { if (o) { K.owner = o; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
     });
   }
-  function posAt(K, d) {
-    d = clamp(d, 0, K.len);
-    var c = K.cum, k = 1; while (k < c.length - 1 && c[k] < d) k++;
-    var a = K.route[k - 1], b = K.route[k], f = clamp((d - c[k - 1]) / Math.max(1e-6, c[k] - c[k - 1]), 0, 1);
-    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
-  }
-  function routeAt(K, d) {
-    var p = posAt(K, d), eps = Math.min(0.18, K.len * 0.12), a = posAt(K, d - eps), b = posAt(K, d + eps);
-    return [p[0], p[1], Math.atan2(b[0] - a[0], b[1] - a[1])];
-  }
-  function turnTo(a, b, u) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * u; }
-  // Every kitten from the frame alone: walk cadence = the distance covered / the clip's stride, so seek(t) repeats it.
+  // Sample by absolute score time. The head looks into the bend ahead of
+  // the shoulders. Neither the waiting pose nor the sleep pose pivots.
   function poseKitten(K, k, top, t) {
-    var d = k.u * K.len, p = routeAt(K, d), r = K.root, o = K.owner, gy = st.set && st.set.groundY ? st.set.groundY(p[0], p[1]) : top;
-    r.position.set(p[0], gy, p[1]);
-    var restYaw = routeAt(K, 0)[2], arriveYaw = routeAt(K, K.len)[2], homeYaw = KIT_YAW[K.i];
-    r.rotation.y = k.walking ? p[2] : k.home ? turnTo(arriveYaw, homeYaw, k.curl) : turnTo(restYaw + 0.8, restYaw, k.look);
+    var clock = k.u * K.path.duration, p = K.path.at(clock), r = K.root, o = K.owner;
+    r.position.set(p.x, st.set.groundY ? st.set.groundY(p.x, p.z) : top, p.z);
+    r.rotation.y = p.yaw;
     // curled up: softly settled without squashing the head; GardenCatPose handles the sleeping head nod and shut eyes
     var curl = k.curl, br = o ? 1 : 1 + 0.018 * k.breath * soft;
     K.inner.scale.set(1 + 0.03 * curl, (1 - 0.05 * curl) * br, 1 + 0.03 * curl);
     if (o && root.GardenCatMotion) {
       o.curl = curl;
       var stride = o.catWalkStride * o.catWalkScale;
-      var stand = ease(ramp(t, k.start - .2, k.start + .2)) * (1 - ease(ramp(t, k.arrive - .2, k.arrive + .2)));
-      root.GardenCatMotion.seek(o, t, stand, K.i * .23 + d / stride, soft);
+      var stand = ease(ramp(t, k.start - .44, k.start + .04)) * (1 - ease(ramp(t, k.arrive, k.arrive + .5)));
+      var look = k.look * (1 - ease(ramp(t, k.start, k.start + .4)));
+      var lead = clamp(K.path.at(clock + .2).yaw - p.yaw, -.38, .38);
+      o.catBank = 1.8 * lead;
+      o.catLookYaw = lerp(lead, .3 * K.lookSide, look);
+      o.catLookPitch = -.16 * look;
+      o.catInterest = look;
+      o.catSettling = k.home;
+      o.catRoute = p;
+      root.GardenCatMotion.seek(o, t, stand, K.i * .23 + p.d / stride, soft);
     }
   }
   /* The film's own lanterns, at the gameplay lanterns' spots (copied on entry): a snow-lantern body (base + dome),

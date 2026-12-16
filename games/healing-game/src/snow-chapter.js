@@ -211,28 +211,108 @@
       var sh=new T.Mesh(new T.PlaneGeometry(.46,.46),new T.MeshBasicMaterial({map:H.glowTex,color:0x101836,transparent:true,opacity:.42,depthWrite:false}));
       sh.rotation.x=-Math.PI/2;sh.position.y=.006;root.add(sh);
       var marker=new T.Sprite(new T.SpriteMaterial({map:tex[0],transparent:true,depthWrite:false,depthTest:false}));marker.position.set(0,1.12,0);marker.scale.set(.5,.5,1);marker.renderOrder=3;root.add(marker);
-      var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,turnTo:null,owner:null,yaw:0,bob:Math.random()*6};
+      var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,notice:0,owner:null,bob:Math.random()*6};
       root.rotation.y=Math.atan2(pa[0]-x,pa[1]-z);cats.push(c);
       var CM=window.GardenCatModels;
       if(CM&&CM.snowCat)CM.snowCat(k.id,root,.66,c.bob).then(function(o){if(o){c.owner=o;var st=progress();if(st.home.indexOf(k.id)>=0&&R.finished(st)&&!c.walk)o.curl=1;}else fallbackCat(root,k.color);});else fallbackCat(root,k.color);
     });
   }
-  // Arc-length walk (equal-distance sampling of the curve, as in zz85/threejs-path-flow; arrive-style easing as in
-  // yuka's FollowPath/Arrive): spot -> path beside its lantern -> along the lit path -> the cabin door -> home spot.
-  function route(c){
-    var L=c.k.lantern>=0?lanterns[c.k.lantern]:null,u=L?L.u:0,j;
-    var pts=spurPoints([c.root.position.x,c.root.position.z],pathAt(u),L);
-    for(j=1;j<=24;j++){var q=pathAt(u+(1-u)*j/24);pts.push(q);}
-    var tail=spurPoints(pathAt(1),c.home,null);
-    for(j=1;j<tail.length;j++)pts.push(tail[j]);
-    var cum=[0];for(j=1;j<pts.length;j++)cum.push(cum[j-1]+Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]));
-    return {pts:pts,cum:cum,len:cum[cum.length-1],d:0};
+  // Round the route once when a kitten sets off. Corner cutting keeps the
+  // path inside its control polygon, including the turn on the narrow porch.
+  // The first and last edges specify the facing of the two seated poses.
+  function walkPath(points){
+    var i,j,a,b;
+    for(j=0;j<6;j++){
+      var smooth=[points[0]];
+      for(i=1;i<points.length;i++){
+        a=points[i-1];b=points[i];
+        smooth.push([.75*a[0]+.25*b[0],.75*a[1]+.25*b[1]],[.25*a[0]+.75*b[0],.25*a[1]+.75*b[1]]);
+      }
+      smooth.push(points[points.length-1]);points=smooth;
+    }
+    // Limit angular speed in the bend and brake *before* reaching it.
+    // Integrate each segment with constant acceleration, including both
+    // zero-speed endpoints. The film rescales this clock to the score.
+    var n=points.length-1,dist=[0],yaw=[],v=[0],time=[0];
+    for(i=0;i<=n;i++){
+      a=points[Math.max(0,i-1)];b=points[Math.min(n,i+1)];
+      var angle=Math.atan2(b[0]-a[0],b[1]-a[1]);
+      if(i){
+        var turn=angle-yaw[i-1];
+        angle=yaw[i-1]+Math.atan2(Math.sin(turn),Math.cos(turn));
+        dist[i]=dist[i-1]+Math.hypot(points[i][0]-a[0],points[i][1]-a[1]);
+      }
+      yaw[i]=angle;
+    }
+    var limit=.75,turnRate=2.6,acceleration=1.5;
+    for(i=1;i<=n;i++){
+      var maxSpeed=turnRate*(dist[i]-dist[i-1])/Math.max(.0001,Math.abs(yaw[i]-yaw[i-1]));
+      v[i-1]=Math.min(v[i-1],maxSpeed);
+      v[i]=Math.min(limit,maxSpeed,Math.sqrt(v[i-1]*v[i-1]+2*acceleration*(dist[i]-dist[i-1])));
+    }
+    v[n]=0;
+    for(i=n-1;i>0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]*v[i+1]+2*acceleration*(dist[i+1]-dist[i])));
+    for(i=1;i<=n;i++)time[i]=time[i-1]+2*(dist[i]-dist[i-1])/Math.max(1e-6,v[i]+v[i-1]);
+    function at(t){
+      var lo=0,hi=n;
+      t=Math.max(0,Math.min(time[n],t));
+      while(hi-lo>1){var mid=(lo+hi)>>1;if(time[mid]<t)lo=mid;else hi=mid;}
+      var dt=t-time[lo],f=dt/Math.max(1e-8,time[hi]-time[lo]);
+      return segment(lo,dist[lo]+dt*(v[lo]+.5*f*(v[hi]-v[lo])));
+    }
+    function atDistance(d){
+      var lo=0,hi=n;
+      while(hi-lo>1){var mid=(lo+hi)>>1;if(dist[mid]<d)lo=mid;else hi=mid;}
+      return segment(lo,d);
+    }
+    function segment(lo,d){
+      var hi=lo+1,p=points[lo],q=points[hi];
+      var u=(d-dist[lo])/Math.max(1e-8,dist[hi]-dist[lo]);
+      // Extrapolate the first/last tangent for a paw straddling an endpoint.
+      return {x:p[0]+(q[0]-p[0])*u,z:p[1]+(q[1]-p[1])*u,
+        yaw:yaw[lo]+(yaw[hi]-yaw[lo])*Math.max(0,Math.min(1,u)),d:d,atDistance:atDistance};
+    }
+    return {duration:time[n],at:at};
   }
-  function along(w,d){var j=1;while(j<w.cum.length-1&&w.cum[j]<d)j++;var a=w.pts[j-1],b=w.pts[j],f=(d-w.cum[j-1])/Math.max(1e-6,w.cum[j]-w.cum[j-1]);f=Math.max(0,Math.min(1,f));return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,Math.atan2(b[0]-a[0],b[1]-a[1])];}
+  function route(c){
+    var L=lanterns[c.k.lantern],u=L.u,j;
+    var pts=spurPoints(c.spot,pathAt(u),L);
+    // Favour the outside edge of the stones beside each lantern.
+    for(j=1;j<pts.length-1;j++){
+      var p=pts[j],dx=p[0]-L.g.position.x,dz=p[1]-L.g.position.z,r=Math.hypot(dx,dz)||1;
+      var push=Math.min(.19,Math.max(0,.42-r));
+      p[0]+=push*dx/r;p[1]+=push*dz/r;
+    }
+    // The kitten first steps along its waiting gaze, then follows the spur.
+    var yaw=c.root.rotation.y;
+    pts.splice(1,0,[c.spot[0]+.09*Math.sin(yaw),c.spot[1]+.09*Math.cos(yaw)]);
+    var h=c.home,face=homeYaw(c),door=pathAt(1),approach=.18;
+    // The last spur already meets the porch. Crossing to the door and back
+    // here would double back across the other returning kittens.
+    if(c.k.lantern!==R.LANTERNS-1){
+      var steps=Math.ceil((.89-u)*20);
+      for(j=1;j<=steps;j++)pts.push(pathAt(u+(.89-u)*j/steps));
+      // Follow the front edge of the porch until the whole kitten clears
+      // the corner of the cabin, then arc into the outer sleeping spots.
+      if(h[0]>door[0]+.7){
+        pts.push(door,[h[0]+.29*(door[0]-h[0]),door[1]],[h[0]-.13,h[1]-.25]);
+        approach=.15;
+      }else if(h[0]<door[0]-.7){
+        pts.push([door[0],door[1]+.05],[h[0]+.30*(door[0]-h[0]),door[1]+.02],[h[0]+.16,h[1]-.25]);
+        approach=.19;
+      }else pts.push(door,[h[0]+.32*(door[0]-h[0]),door[1]]);
+    }else{
+      pts.pop();
+      pts.push([door[0],h[1]-.37],[h[0]+.16,h[1]-.38]);
+    }
+    pts.push([h[0]-approach*Math.sin(face),h[1]-approach*Math.cos(face)],h);
+    c.notice=0;
+    var o=c.owner;
+    return {path:walkPath(pts),time:-.25,d:0,lead:o&&o.catLookYaw||0,pitch:o&&o.catLookPitch||0,interest:o&&o.catInterest||0};
+  }
   function homeYaw(c){return Math.atan2(-.2-c.home[0]*.12,1);}
-  function sitHome(c){c.walk=null;c.turnTo=null;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);c.marker.visible=false;}
-  function arriveHome(c){c.walk=null;c.turnTo=homeYaw(c);c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.marker.visible=false;}
-  function sitWaiting(c){c.walk=null;c.turnTo=null;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);c.marker.visible=true;if(c.owner)c.owner.curl=0;}
+  function sitHome(c){c.walk=null;c.notice=0;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);c.marker.visible=false;}
+  function sitWaiting(c){c.walk=null;c.notice=0;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);c.marker.visible=true;if(c.owner)c.owner.curl=0;}
   function homeCount(){return cats.filter(function(c){return progress().home.indexOf(c.k.id)>=0&&!c.walk;}).length;}
   // Put every lantern and kitten in the state the progress says (on entry, practice replay, reload).
   function sync(){
@@ -241,7 +321,7 @@
     litU=targetU();paintPath();
     cats.forEach(function(c){
       if(s.home.indexOf(c.k.id)>=0){sitHome(c);if(c.owner)c.owner.curl=R.finished(s)?1:0;}else sitWaiting(c);
-      if(c.owner&&window.GardenCatMotion)window.GardenCatMotion.reset(c.owner);
+      if(c.owner&&window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}
     });
   }
   function setLit(l,on){l.lit=on;l.hole.material.color.setHex(on?0xffd67a:0x1f1928);}
@@ -256,8 +336,9 @@
     if(kind==='lantern'){
       var l=lanterns[i];
       if(res.progress){setLit(l,true);l.flash=1;l.g.getWorldPosition(temp);temp.y+=.3;burst(temp,0xffc978);sfx([[0,2],[1,4],[2,4],[2,5],[4,7],[5,9]][i]||[0,4],.16);
-        var ready=R.kittens.filter(function(k,ki){return R.reachable(s,ki)&&k.lantern===i;})[0];
-        H.toast(ready?'第 '+(i+1)+' 盏雪灯亮了 · 「'+ready.name+'」看见光了，点它带它回家':'第 '+(i+1)+' 盏雪灯亮了'+(R.next(s)<0?' · 整条小路都暖起来了':''),2200);}
+        var ready=cats.find(function(c){return c.k.lantern===i&&R.reachable(s,c.i);});
+        if(ready&&!reduced)ready.notice=1.4;
+        H.toast(ready?'第 '+(i+1)+' 盏雪灯亮了 · 「'+ready.k.name+'」看见光了，点它带它回家':'第 '+(i+1)+' 盏雪灯亮了'+(R.next(s)<0?' · 整条小路都暖起来了':''),2200);}
       else if(res.hint==='far')H.toast('先点亮那盏正在轻轻发光的雪灯 ✧ 不着急',1900);
       else if(res.hint==='lit'){l.flash=.6;sfx([4],.1);}
     }else{
@@ -335,7 +416,7 @@
     // From the level-5 card, a gentle way on to level 6.
     var le=$('lotusEnding');if(le){var nb=document.createElement('button');nb.id='snowFromLotus';nb.className='jr-action';nb.textContent='第六关：雪灯归林';nb.onclick=function(){$('lotusStay').click();J.go(6);};le.querySelector('.jr-card').appendChild(nb);}
   }
-  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.turnTo=null;if(c.owner&&window.GardenCatMotion)window.GardenCatMotion.reset(c.owner);});tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
+  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.notice=0;if(c.owner&&window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}});tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
   window.SnowChapter={
     init:function(hooks,bridge){H=hooks;T=hooks.THREE;J=bridge;temp=new T.Vector3();fogColor=new T.Color(0x2d3a68);warm=new T.Color(0xffc76a);cool=new T.Color(0x5d729c);
       reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);buildUI();return this;},
@@ -367,23 +448,36 @@
       var tu=targetU();if(Math.abs(litU-tu)>.002){litU+=(tu-litU)*Math.min(1,dt*(reduced?60:1.6));paintPath();}
       var CM=window.GardenCatModels,finDone=finale>0||R.finished(s);
       cats.forEach(function(c){
-        var speed=0,atHome=s.home.indexOf(c.k.id)>=0&&!c.walk;
-        if(c.walk){var w=c.walk,previous=w.d,standReady=c.owner&&isFinite(c.owner.catStand)?c.owner.catStand*c.owner.catStand:1;
-          var sp=.75*Math.min(1,.35+w.d*1.5)*Math.min(1,.3+(w.len-w.d)*1.6)*standReady;
-          w.d=Math.min(w.len,w.d+sp*dt);var q=along(w,w.d);
-          c.root.position.set(q[0],groundY(q[0],q[1]),q[1]);var dy=q[2]-c.root.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));c.root.rotation.y+=dy*Math.min(1,dt*6);
-          speed=dt>0?(w.d-previous)/dt:0;
-          if(w.d>=w.len){arriveHome(c);arrived(c);}}
-        else{
-          if(c.turnTo!==null){var ty=c.turnTo-c.root.rotation.y;ty=Math.atan2(Math.sin(ty),Math.cos(ty));var step=Math.min(Math.abs(ty),2.6*dt);
-            if(Math.abs(ty)<=.01){c.root.rotation.y=c.turnTo;c.turnTo=null;}else c.root.rotation.y+=(ty>0?1:-1)*step;}
+        var w=c.walk,speed=0,lead=0,pitch=0,notice=0;
+        if(w){
+          w.time+=dt;
+          var q=w.path.at(w.time),ahead=w.path.at(w.time+.2);
+          speed=dt>0?(q.d-w.d)/dt:0;w.d=q.d;
+          c.root.position.set(q.x,groundY(q.x,q.z),q.z);c.root.rotation.y=q.yaw;
+          var listen=1-T.MathUtils.smoothstep(w.time,-.25,.08);
+          lead=Math.max(-.38,Math.min(.38,ahead.yaw-q.yaw))+w.lead*listen;
+          pitch=w.pitch*listen;notice=w.interest*listen;
+          if(w.time>=w.path.duration){sitHome(c);arrived(c);}
+        }else{
+          if(c.notice>0){
+            c.notice=Math.max(0,c.notice-dt);
+            var age=1.4-c.notice,L=lanterns[c.k.lantern].g.position;
+            notice=T.MathUtils.smoothstep(age,0,.2)*T.MathUtils.smoothstep(c.notice,0,.45);
+            var glance=T.MathUtils.smoothstep(age,.36,.85);
+            var toLight=Math.atan2(L.x-c.spot[0],L.z-c.spot[1]),toDoor=Math.atan2(CABIN.x-c.spot[0],CABIN.z-c.spot[1]);
+            lead=notice*((1-glance)*Math.sin(toLight-c.root.rotation.y)+glance*Math.sin(toDoor-c.root.rotation.y))*.38;
+            pitch=notice*(.18-.31*glance);
+          }
           if(c.marker.visible){var ready=R.reachable(s,c.i),bob=Math.sin(t*2+c.bob);c.marker.material.map=c.tex[ready?1:0];c.marker.position.y=1.02+bob*.04;c.marker.scale.setScalar(ready?.62+bob*.05:.5);}
         }
         if(c.owner){
-          var wantCurl=atHome&&finDone&&c.turnTo===null&&!(c.owner.catStand>.05)?1:0;
+          if(w)c.owner.catRoute=q;
+          else if(!c.owner.catStand)c.owner.catRoute=null;
+          c.owner.catLookYaw=lead;c.owner.catLookPitch=pitch;c.owner.catInterest=notice;c.owner.catBank=w?lead*1.8:0;
+          var wantCurl=!w&&s.home.indexOf(c.k.id)>=0&&finDone&&!(c.owner.catStand>.05)?1:0;
           c.owner.curl=(c.owner.curl||0)+(wantCurl-(c.owner.curl||0))*Math.min(1,dt*1.6);
           if(c.owner.curl<.002&&!wantCurl)c.owner.curl=0;
-          if(CM.snowWalk)CM.snowWalk(c.owner,!!c.walk,speed,dt,t);
+          if(CM.snowWalk)CM.snowWalk(c.owner,!!w,speed,dt,t);
         }
       });
       if(finale){elapsed+=dt;finale=Math.max(0,FIN-elapsed);if(!finale)showEnding();}
@@ -404,7 +498,7 @@
       if(!H)return null;
       if(on){buildWorld();if(!active){tint(true);hideFlowers(true);}staging=true;group.visible=true;
         return {group:group,snow:snow,cabin:cabin,patch:patch,patchU:patchU,lanterns:lanterns.map(function(l){return l.g;}),cats:cats.map(function(c){return c.root;}),
-          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,cabinPool:cabinPool,path:pathAt,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
+          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,cabinPool:cabinPool,path:pathAt,walkPath:walkPath,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
           pines:PINES.map(function(p){return p.slice();})};}
       if(!staging)return null;staging=false;if(!active){tint(false);hideFlowers(false);group.visible=false;}return null;},
     isModalOpen:modal,
