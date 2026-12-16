@@ -166,15 +166,10 @@ function checkRestSurfaces(bytes, expected, kind) {
       }
       assert.equal(!!uv, !!baseline.uv, 'approved UV presence retained');
       if (material === 'Cat eyes · runtime' || material === 'Soft eye catchlight') checkEyeShape(material, positions, kind);
-      if (['Muted rose nose', 'Sepia facial detail', 'Warm cream whiskers'].includes(material)) {
-        const expectedCount = {'Muted rose nose':90,'Sepia facial detail':216,'Warm cream whiskers':240}[material];
-        assert.equal(indexValues.length/3, expectedCount);
-        let maxDeviation=0; const point=new T.Vector3(), near=new T.Vector3();
-        const triangles=[];for(let j=0;j<baseline.indices.length;j+=3)triangles.push(new T.Triangle(...baseline.indices.slice(j,j+3).map(k=>new T.Vector3().fromArray(baseline.positions[k]))));
-        for(const xyz of positions){point.fromArray(xyz);let best=Infinity;for(const triangle of triangles)best=Math.min(best,triangle.closestPointToPoint(point,near).distanceTo(point));maxDeviation=Math.max(maxDeviation,best);}
-        assert(maxDeviation < .004, `${kind}/${material}: reduced detail retains the seated surface within 4mm; ${maxDeviation}`);
-        reports.push({material,triangles:expectedCount,originalTriangles:baseline.indices.length/3,maxDeviation});continue;
-      }
+      // The kitten sculpt already contains the final nose, mouth and whiskers.
+      // Check their full topology and winding below, including both sides.
+      const detailCount = { 'Muted rose nose': 90, 'Sepia facial detail': 216, 'Warm cream whiskers': 240 }[material];
+      if (detailCount !== undefined) assert.equal(indexValues.length / 3, detailCount, material);
       const buckets = new Map(), referenceIds = [];
       let nextReference = 0;
       baseline.positions.forEach((position, i) => {
@@ -203,7 +198,7 @@ function checkRestSurfaces(bytes, expected, kind) {
       for (let i = 0; i < baseline.indices.length; i += 3) {
         const key = triangle(baseline.indices.slice(i, i + 3).map(j => referenceIds[j])); remaining.set(key, (remaining.get(key) || 0) + 1);
       }
-      const indices = accessor(p.indices).flat(), extras = [];
+      const indices = indexValues, extras = [];
       for (let i = 0; i < indices.length; i += 3) {
         const face = indices.slice(i, i + 3), choices = face.map(j => ids[j]);
         let key;
@@ -214,7 +209,7 @@ function checkRestSurfaces(bytes, expected, kind) {
         else extras.push({ triangleIndex: i / 3, positions: face.map(j => positions[j]), uv: uv && face.map(j => uv[j]) });
       }
       assert.equal([...remaining.values()].reduce((n, count) => n + count, 0), 0, `${kind}/${material}: every approved external triangle retains world position, winding, normal and UV`);
-      assert.equal(extras.length, 0, 'all fur, eye and catchlight triangles are unchanged within bounded quantization');
+      assert.equal(extras.length, 0, `${kind}/${material}: no extra triangles after quantization`);
       reports.push({ material, triangles: indices.length / 3, originalTriangles: baseline.indices.length / 3, internalCapTriangles: extras.length, internalCapInteriorSamples: extras.length * 7, internalCapTriangleIndices: extras.map(f => f.triangleIndex), internalCapUVBounds: extras.length ? [0, 1].map(axis => [Math.min(...extras.flatMap(f => f.uv.map(v => v[axis]))), Math.max(...extras.flatMap(f => f.uv.map(v => v[axis])))]) : null, maximumPositionError, maximumNormalError, maximumUVError });
     }
   }

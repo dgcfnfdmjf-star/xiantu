@@ -571,7 +571,9 @@ def smooth_walk_seams(doc, raw, parts, names, centers, basis):
         t = np.clip((v - a) / (b - a), 0, 1)
         return t * t * (3 - 2 * t)
 
-    y = pos[ids, 1]
+    # Interior samples are stowed inside the seated torso. Only the Walk
+    # bind tells us where they belong along the actual foreleg.
+    y = np.where(tags[ids] == 'Front', bind[ids, 1], pos[ids, 1])
     neck = np.isin(tags[ids], ['Head', 'Body']) * ramp(0.18, 0.30, y) * (1 - ramp(0.415, 0.47, y))
     arm = (tags[ids] == 'Front') * ramp(0.072, 0.127, y) * (1 - ramp(0.235, 0.31, y))
     tail = (tags[ids] == 'Tail').astype(float)
@@ -583,6 +585,22 @@ def smooth_walk_seams(doc, raw, parts, names, centers, basis):
         mean = np.zeros_like(points)
         np.add.at(mean, i, points[j] * w[:, None])
         points += strength * (mean - points)
+    # Fair the contact patches with their rims fixed to the same closed
+    # mesh as the coat. The backs of both elbows were sculpted against
+    # the seated belly and can otherwise form a projecting point in Walk.
+    forearm = (tags[ids] == 'Front') * ramp(.080, .136, y) * (1 - ramp(.234, .266, y))
+    interior = (ids >= offsets[1]) & (tags[ids] == 'Front')
+    fair = np.maximum(.18 * forearm, .72 * interior * ramp(.066, .110, y))
+    count = np.bincount(i)[:, None]
+    for _ in range(5):
+        mean = np.zeros_like(points)
+        np.add.at(mean, i, points[j])
+        points += fair[:, None] * (mean / count - points)
+    # Round the top of the moving scapula inward. At maximum reach the
+    # arm's front edge should enter the bib before the shoulder pivots.
+    socket = (tags[ids] == 'Front') * ramp(.19, .286, y)
+    points[:, 0] *= 1 - .055 * socket
+    points[:, 2] -= .004 * socket
     # Flesh out the brisket underneath the throat. Project its underside on
     # a smooth oval in posed space, preserving a rounded profile around the
     # moving scapula even at maximum forward reach.
@@ -604,16 +622,32 @@ def smooth_walk_seams(doc, raw, parts, names, centers, basis):
     for k in range(3):
         np.add.at(normals, faces[:, k], fn)
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
+    # Smooth lighting over the welded arm, including the narrow triangles
+    # that switch from the outer coat to the elbow and shoulder closures.
+    limb = (tags[ids] == 'Front') * ramp(.068, .114, y)
+    for _ in range(3):
+        mean = np.zeros_like(normals)
+        np.add.at(mean, i, normals[j])
+        normals += .48 * limb[:, None] * (mean / count - normals)
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
+    # The tail used to cover this side of the thigh at rest. Continue the
+    # same ellipsoid gradient across both halves of the exposed hip, including
+    # the UV splits, so standalone glTF viewers get the rounded flank too.
+    thigh = tags[ids] == 'Haunch'
+    center = np.tile([.137, .157, -.027], (thigh.sum(), 1))
+    center[:, 0] *= np.sign(rest[thigh, 0])
+    gradient = (rest[thigh] - center) / np.square([.096, .143, .127])
+    normals[thigh] = gradient / np.maximum(np.linalg.norm(gradient, axis=1, keepdims=True), 1e-10)
     for k, (p, nj, nw, dp, dn) in enumerate(parts):
         section = slice(offsets[k], offsets[k + 1])
         u = remap[section]
-        active = (strength[u, 0] > 0) | (chest[u] > 0)
+        active = (strength[u, 0] > 0) | (chest[u] > 0) | (limb[u] > 0) | thigh[u]
         # Both endpoints share the exact same quantized walking coordinate.
         dp[active] = (rest[u] - pos[section])[active]
         if k == 0:
             dn[:] = 0
         base = normal[section]
-        w = np.minimum(0.92, strength[u] * 2.75)
+        w = np.maximum((limb + thigh)[u, None], np.minimum(0.92, strength[u] * 2.75))
         dn[active] = ((normals[u] - base) * w)[active]
 
 

@@ -4,7 +4,7 @@
   耳朵、腮红和宽爪已烘焙进模型。小雪团、星光猫及加载失败时的替身由
   src/cat-fallback.js 生成，分值和出现规则不变。
 - 制作与验收命令见 assets/cats/README.txt。各 GLB 为 7,362 个三角面，合计
-  1,158,000 字节。游戏继续按 0.708 的基础高度等比缩放。
+  1,168,436 字节。游戏继续按 0.708 的基础高度等比缩放。
 - python3 games/healing-game/scripts/build.py 重建分包站点及历史 V9.5 结构的
   腾讯压缩包。再运行 python3 games/healing-game/scripts/single-file.py 生成
   site/healing-game-single/index.html。V9.7 单文件包含全部章节及当前表现代码。

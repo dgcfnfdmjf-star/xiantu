@@ -306,6 +306,28 @@ def paint_atlas(body, fur, eye_mat, *, kind, palette, work, tail_points, size=10
 KITTEN_IRIS = {'orange': 'bb713d', 'calico': '9a7948', 'black': 'f5c262', 'tabby': '769953'}
 
 
+def kitten_wash(kind, pixels, forehead=0):
+    """Apply the same coat tint to the exterior and exposed joint charts."""
+    dark = kind == 'black'
+    wash = {
+        'orange': [1, 0.70, 0.43],
+        'black': [0.24, 0.225, 0.288],
+        'calico': [0.99, 0.939, 0.846],
+        'tabby': [0.70, 0.619, 0.543],
+    }[kind]
+    # The review shader tints in approximate gamma-2 colour space.
+    colour = pixels ** 1.1
+    strength = 0.015 if kind == 'calico' else 0.13 if dark else 0.07 + 0.853 * forehead
+    colour = colour + (np.asarray(wash) - colour) * np.asarray(strength)[..., None]
+    colour += [0.024, 0.022, 0.032] if dark else [0.002, 0, 0.009]
+    return colour
+
+
+def finish_kitten_wash(kind, colour):
+    tint = [0.976, 0.951, 0.936] if kind == 'calico' else [0.995, 0.976, 0.965]
+    return np.clip(colour * tint, 0, 1) ** (1 / 1.1)
+
+
 def kitten_atlas(kind, original, uv, faces, source, output):
     """Transfer the watercolour wash and bake the eyes in glTF UVs."""
 
@@ -346,17 +368,8 @@ def kitten_atlas(kind, original, uv, faces, source, output):
     x, y, z = pos[valid].T
     x = np.abs(x)
     dark = kind == 'black'
-    wash = {
-        'orange': [1, 0.70, 0.43],
-        'black': [0.24, 0.225, 0.288],
-        'calico': [0.99, 0.939, 0.846],
-        'tabby': [0.70, 0.619, 0.543],
-    }[kind]
-    # The review shader tints in approximate gamma-2 colour space.
-    colour = atlas[valid, :3] ** 1.1
     forehead = smooth(0.066, 0.122, z) * smooth(0.683, 0.72, y) * (1 - smooth(0.07, 0.102, x))
-    colour = mix(colour, wash, 0.015 if kind == 'calico' else 0.13 if dark else 0.07 + 0.853 * forehead)
-    colour += [0.024, 0.022, 0.032] if dark else [0.002, 0, 0.009]
+    colour = kitten_wash(kind, atlas[valid, :3], forehead)
     muzzle = (1 - smooth(0.63, 1.35, np.hypot((x - 0.032) / 0.059, (y - 0.628) / 0.040))) * smooth(
         0.139, 0.189, z
     )
@@ -394,8 +407,7 @@ def kitten_atlas(kind, original, uv, faces, source, output):
         colour, [0.35, 0.302, 0.373] if dark else [1, 0.902, 0.791], np.maximum(0.29 * bib, 0.45 * toe)
     )
     colour *= 1 - seam[:, None] * [0.034, 0.053, 0.055]
-    colour *= [0.976, 0.951, 0.936] if kind == 'calico' else [0.995, 0.976, 0.965]
-    atlas[valid, :3] = np.clip(colour, 0, 1) ** (1 / 1.1)
+    atlas[valid, :3] = finish_kitten_wash(kind, colour)
     # Carry colours seven texels past the UV borders for mipmaps.
     filled = valid.copy()
     for _ in range(7):

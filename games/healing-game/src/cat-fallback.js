@@ -74,6 +74,18 @@
     disk('#fff2d6', -.31, -.31, .222); disk('#f0dbbd', .28, .31, .079);
   }
 
+  // The halo must stay behind the face. Fade its lower edge before the grass
+  // can clip it, even at the widest pulse (.32 / 1.7 of a sprite below centre).
+  function haloTexture() {
+    return spriteTex(function (g) {
+      g.drawImage(H.glowTex.image, 0, 0, 64, 64);
+      var fade = g.createLinearGradient(0, 32, 0, 43);
+      fade.addColorStop(0, '#fff'); fade.addColorStop(1, 'transparent');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = fade; g.fillRect(0, 0, 64, 64);
+    });
+  }
+
   function matsFor(kind) {
     if (mats[kind.id]) return mats[kind.id];
     var rare = kind.rare, pearl = kind.id === 'white', black = kind.id === 'black';
@@ -85,6 +97,7 @@
       var m = flat(color, rare ? 0x20140b : black ? 0x060408 : 0x120e0d);
       m.vertexColors = !!painted;
       // Keep the pearl and gold distinguishable under the island's bright sun.
+      m.customProgramCacheKey = function () { return 'garden-kitten-wash'; };
       m.onBeforeCompile = function (s) {
         s.fragmentShader = s.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
           'gl_FragColor = vec4( mix( outgoingLight, diffuseColor.rgb, .49 ), diffuseColor.a );');
@@ -133,7 +146,7 @@
       pink: coat(black ? 0xb87583 : 0xf3acb6), left: coat(sky), right: coat(coral), eye: iris,
       nose: new T.MeshBasicMaterial({ color: black ? 0xea999b : 0xc67575 }),
       mouth: new T.MeshBasicMaterial({ color: black ? 0xdba39b : 0x74423f }),
-      halo: rare ? new T.SpriteMaterial({ map: H.glowTex, color: 0xfff0b0, transparent: true, opacity: .28,
+      halo: rare ? new T.SpriteMaterial({ map: haloTexture(), color: 0xfff0b0, transparent: true, opacity: .28,
         blending: T.AdditiveBlending, depthTest: true, depthWrite: false }) : null
     });
   }

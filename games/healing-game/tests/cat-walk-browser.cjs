@@ -145,6 +145,27 @@ function checkRimsAndPaws(kind) {
     GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
     return p.lerp(seat, 1 - k.catStand);
   }
+  // A single pinned boundary cannot detect spikes inside the elbow closure.
+  // Measure each interior point against its surrounding ring in actual poses.
+  const rim = new Set(pairs.map(pair => pair[1])), elbows = new Map(), byIndex = [];
+  const {position, skinIndex} = cap.geometry.attributes;
+  const index = cap.geometry.index.array;
+  for (let i = 0; i < position.count; i++) {
+    const name = cap.skeleton.bones[skinIndex.getX(i)].name;
+    if (!/^Front/.test(name)) continue;
+    const key = a.fromBufferAttribute(position, i).toArray().join(',');
+    byIndex[i] = key;
+    if (!rim.has(i) && /^Front(Upper|Lower)/.test(name)) elbows.set(key, { i, ring: new Map() });
+  }
+  for (let t = 0; t < index.length; t += 3) {
+    const tri = [index[t], index[t + 1], index[t + 2]];
+    for (const i of tri) {
+      const v = elbows.get(byIndex[i]);
+      if (v) for (const j of tri) if (i !== j) v.ring.set(byIndex[j], j);
+    }
+  }
+  let elbowDeviation = 0;
+  const centre = new THREE.Vector3();
   // Even a watertight join can have a lighting seam. Compare the two sets
   // of normal attributes that the shader blends along the shared rim.
   let gap = 0, normalGap = 0, tailClearance = Infinity, tailRadius = 0;
@@ -175,11 +196,17 @@ function checkRimsAndPaws(kind) {
       reach = Math.max(reach, a.x);
       tailRadius = Math.max(tailRadius, Math.hypot(a.x, a.z));
     }
+    for (const {i, ring} of elbows.values()) {
+      centre.set(0, 0, 0);
+      for (const j of ring.values()) centre.add(point(cap, j, b));
+      centre.divideScalar(ring.size);
+      elbowDeviation = Math.max(elbowDeviation, point(cap, i, a).distanceTo(centre));
+    }
     if (stand === .5) tailClearance = Math.min(tailClearance, reach);
     for (const [i, j] of pairs) gap = Math.max(gap, point(fur, i, a).distanceTo(point(cap, j, b)));
   }
   GardenCatMotion.reset(k);
-  return { kind, pairs: pairs.length, rimPairs, gap, normalGap, tailClearance, tailRadius, padCounts };
+  return { kind, pairs: pairs.length, rimPairs, gap, normalGap, elbowInteriors: elbows.size, elbowDeviation, tailClearance, tailRadius, padCounts };
 }
 
 async function checkScene(browser, server, mobile) {
@@ -232,6 +259,8 @@ async function checkScene(browser, server, mobile) {
       assert.equal(result.rimPairs.tail, 64, kind + ': both tail sections match the coat');
       assert(result.gap < 1e-6, kind + ': joined surfaces ' + JSON.stringify(result));
       assert(result.tailClearance > .25 && result.tailRadius <= .71, kind + ': uncoiling tail clears the haunch within Walk radius ' + JSON.stringify(result));
+      assert.equal(result.elbowInteriors, 12, kind + ': covering both elbow closures');
+      assert(result.elbowDeviation < .005, kind + ': no elbow spikes during rise or settling ' + JSON.stringify(result));
       assert(result.normalGap < 1e-6, kind + ': continuous rim normals ' + JSON.stringify(result));
       assert.deepEqual(Object.values(result.padCounts), [5, 5, 5, 5], kind + ': four toes and a central pad on each paw');
       surfaces.push(result);

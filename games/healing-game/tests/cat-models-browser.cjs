@@ -402,6 +402,8 @@ async function rareValues() {
       const other = __l2Stage.build(k.kind), eye = k.eyes[0];
       const tex = eye.material.map.image.getContext('2d');
       const color = (x, y) => Array.from(tex.getImageData(x, y, 1, 1).data);
+      const glow = k.halo && k.halo.material.map.image;
+      const alpha = y => glow.getContext('2d').getImageData(glow.width / 2, y, 1, 1).data[3];
       const soles = k.legs.map(leg => {
         leg.geometry.computeBoundingBox();
         return leg.position.y + leg.geometry.boundingBox.min.y;
@@ -412,7 +414,8 @@ async function rareValues() {
           k.legs[0].geometry === other.legs[0].geometry,
         independent: eye !== other.eyes[0] && k.ears.length === 2 && k.ears[0] !== other.ears[0],
         glint: color(22, 22), pupil: color(32, 32), ring: color(32, 57), soles,
-        halo: k.halo && k.halo.position.z < 0 && k.halo.material.depthTest && !k.halo.material.depthWrite
+        halo: k.halo && k.halo.position.z < 0 && k.halo.material.depthTest && !k.halo.material.depthWrite,
+        haloFade: glow && [alpha(glow.height / 2), alpha(glow.height * (.5 + k.halo.position.y / 1.7))]
       };
     }));
     for (const c of coats) {
@@ -422,6 +425,7 @@ async function rareValues() {
     }
     assert(coats[0].ring[1] > coats[1].ring[1] && coats[1].ring[0] > coats[0].ring[0], 'blue and purple rings remain distinct');
     assert(!coats[0].halo && coats[1].halo, 'only Starlight has a depth-tested halo behind its face');
+    assert(coats[1].haloFade[0] > 220 && coats[1].haloFade[1] === 0, 'halo fades to transparent before reaching the grass at full pulse');
     const glow = await twoTap(test, 'glow');
     await repeatTapNoScore(test, glow);
     assert.equal(glow.second.total, 3, 'rare glow still gives three points');

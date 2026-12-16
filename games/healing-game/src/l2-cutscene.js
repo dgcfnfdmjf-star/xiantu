@@ -400,7 +400,7 @@
     dusk: { top: 0x4d5a9e, mid: 0xc691b6, hor: 0xffb07c, low: 0xd58a7a, lit: 0xffd0a4, shade: 0x8c709e, sun: 0xff9a6a, key: 0xff9c84, keyI: 0.55, hemiA: 0xf0c6dc, hemiB: 0x7c6aa6, hemiI: 0.7, rim: [0.42, 0.22, 0.2], grass: [0.98, 0.84, 0.84], fog: 0xe6a892 },
     night: { top: 0x121c48, mid: 0x29407e, hor: 0x6176b4, low: 0x2c386a, lit: 0xa6b8e4, shade: 0x3c4c88, sun: 0x000000, key: 0x93aaff, keyI: 0.34, hemiA: 0xa4b6ff, hemiB: 0x3c4484, hemiI: 0.74, rim: [0.16, 0.22, 0.42], grass: [0.52, 0.64, 0.94], fog: 0x4c5c9a }
   };
-  var rimU = { value: null }, ramp4 = null, toons = {}, painted = [], hulls = [], hullMat = null, tmpA = null, tmpB = null;
+  var rimU = { value: null }, ramp4 = null, toons = {}, painted = [], hulls = [], hullMat = null, sceneryInk = null, tmpA = null, tmpB = null;
   var RAMP_GLSL = 'vec3 l2d = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse; float l2l = dot(l2d, vec3(0.3333)) / max(dot(diffuseColor.rgb, vec3(0.3333)), 0.02);' +
     ' float l2q = (floor(l2l * 3.0) + smoothstep(0.35, 0.65, fract(l2l * 3.0))) / 3.0 + 0.14; float l2k = l2q / max(l2l, 0.02);' +
     ' reflectedLight.directDiffuse *= l2k; reflectedLight.indirectDiffuse *= l2k; reflectedLight.directSpecular *= 0.25; reflectedLight.indirectSpecular *= 0.25;\n';
@@ -423,7 +423,8 @@
     if (m.isMeshLambertMaterial) {
       out = new T.MeshToonMaterial({ color: m.color, map: m.map, gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity,
         transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
-      patch(out, null, false, rim);
+      // Preserve the kitten coat wash under the stage's brighter toon lights.
+      patch(out, m, false, rim);
     } else { out = m.clone(); patch(out, m, true, true); }
     toons[id] = out;
     return out;
@@ -443,7 +444,7 @@
       // A Blender coat's unskinned parts are its eyes, catchlights, nose and whiskers: a hull as wide as an eye is tall
       // turned them into dark goggles round the muzzle, so those keep no outline (the fur is skinned and never had one).
       if (((cat && !coat) || bush) && o.geometry.attributes.normal) {
-        var hull = new T.Mesh(o.geometry, hullMat);
+        var hull = new T.Mesh(o.geometry, cat ? hullMat : sceneryInk);
         hull.l2cs = true; hull.frustumCulled = false; o.add(hull); hulls.push(hull);
       }
     });
@@ -467,9 +468,14 @@
     ramp4 = new T.DataTexture(new Uint8Array([84, 150, 214, 255]), 4, 1, T.LuminanceFormat);
     ramp4.minFilter = ramp4.magFilter = T.NearestFilter; ramp4.generateMipmaps = false; ramp4.needsUpdate = true;
     rimU.value = new T.Vector3(); tmpA = new T.Color(); tmpB = new T.Color();
-    hullMat = new T.ShaderMaterial({ side: T.BackSide, uniforms: { uW: { value: 0.0027 }, uCol: { value: new T.Color(0x4a3340) } },
+    sceneryInk = new T.ShaderMaterial({ side: T.BackSide, uniforms: { uW: { value: 0.0027 }, uCol: { value: new T.Color(0x4a3340) } },
       vertexShader: 'uniform float uW; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); mv.xyz += normalize(normalMatrix * normal) * min(-mv.z, 13.0) * uW; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform vec3 uCol; void main(){ gl_FragColor = vec4(uCol, 1.0); }' });
+    // Keep the scenery's ink, but use a fine wash on procedural coats so
+    // Snowball and Starlight sit beside the soft-edged Blender actors.
+    hullMat = sceneryInk.clone();
+    hullMat.uniforms.uW.value = 0.0011;
+    hullMat.uniforms.uCol.value.setHex(0x805c66);
     // Gouache sky: washed gradient, crisp-edged cumulus in two tones lit from the sun side, low sun, moon.
     st.skyU = { uTime: { value: 0 }, uNight: { value: 0 }, uDisc: { value: 1 }, uSun: { value: new T.Vector3() }, uMoon: { value: new T.Vector3(0.42, 0.56, -0.71).normalize() } };
     var names = ['Top', 'Mid', 'Hor', 'Low', 'Lit', 'Shade', 'SunCol'];
@@ -558,7 +564,7 @@
     var paper = part(new T.PlaneGeometry(0.075, 0.24), new T.MeshBasicMaterial({ color: 0xfff4dc, side: T.DoubleSide }), strip, 0, -0.12, 0);
     part(new T.PlaneGeometry(0.075, 0.03), new T.MeshBasicMaterial({ color: 0xff9db8, side: T.DoubleSide }), paper, 0, 0.06, 0.001);
     var glint = sprite(H.glowTex, 0xfff6d8, true); glint.scale.set(0.5, 0.5, 1); glint.position.y = -0.2; hang.add(glint);
-    var bh = new T.Mesh(bell.geometry, hullMat); bh.l2cs = true; bell.add(bh);
+    var bh = new T.Mesh(bell.geometry, sceneryInk); bh.l2cs = true; bell.add(bh);
     g.add(cg); st.chime = { g: cg, hang: hang, strip: strip, glint: glint };
     // The game's own sky and lights: borrowed while staged, handed back untouched.
     for (i = 0; i < H.scene.children.length; i++) {
