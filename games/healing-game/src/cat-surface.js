@@ -242,6 +242,7 @@
         if (/Paw/.test(name)) anatomy.setXYZW(i, 0, 0, /^Front/.test(name) ? Math.sign(g.attributes.position.getX(i)) : 0, 0);
       }
     }
+    anatomy.walk = g.attributes.position;
     g.setAttribute('catAnatomy', anatomy);
     surfaces.set(walk, g);
     return g;
@@ -257,6 +258,14 @@
     'vec3 centre = mix(vec3(0.,.29,-.155), vec3(0.,.25,.139), smoothstep(-.11,.04,transformed.z));',
     'vCatSlope = normalMatrix * ((transformed-centre) * vec3(1.,.88,.68));'
   ].join('\n');
+  // A raised arm reveals the recessed bib. Continue the chest normal over
+  // the closure, sampled after the seated deformation, up to the shoulder.
+  var seatVertex = [
+    'if (catStand == 0. && catPaws.x + catPaws.y + catPaws.z > 0.) {',
+    '  vCatWalk = transformed;',
+    '  vCatSlope = normalMatrix * ((transformed-vec3(0.,.235,-.075)) * vec3(1.,1.,.85));',
+    '}'
+  ].join('\n');
   var jointWash = [
     'float contact = 0.;',
     'if (catStand > 0.) {',
@@ -269,6 +278,11 @@
     '  vec3 spot = (p-vec3(.174,.317,-.155)) / vec3(.14,.133,.154);',
     '  vec3 tint = mix(catCoat,catPatch,1. - smoothstep(.69,1.09,length(spot)));',
     '  diffuseColor.rgb = mix(diffuseColor.rgb,tint,contact);',
+    '} else {',
+    '  vec3 p = vCatWalk;',
+    '  contact = smoothstep(0.,.45,catPaws.x+catPaws.y+8.*catPaws.z)',
+    '    *smoothstep(.025,.09,p.y)*(1.-smoothstep(.26,.345,p.y))*(1.-smoothstep(.13,.25,p.z));',
+    '  diffuseColor.rgb = mix(diffuseColor.rgb,catCoat,.08*contact);',
     '}'
   ].join('\n');
 
@@ -280,6 +294,8 @@
       shader.uniforms.catHead = pose.uHeadMatrix;
       shader.uniforms.catMotion = pose.uMotion;
       shader.uniforms.catEars = pose.uEars;
+      shader.uniforms.catPaws = pose.uPaws;
+      shader.uniforms.catTorso = pose.uTorso;
       shader.vertexShader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
         window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
           .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);')
@@ -289,8 +305,9 @@
         shader.uniforms.catCoat = { value: coat };
         shader.uniforms.catPatch = { value: /^Calico/.test(shin.name) ? new T.Color(0xe58f45).convertSRGBToLinear() : coat };
         shader.vertexShader = jointVaryings + shader.vertexShader
-          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + jointVertex);
-        shader.fragmentShader = 'uniform float catStand; uniform vec3 catCoat, catPatch;\n' + jointVaryings + shader.fragmentShader
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + jointVertex)
+          .replace('#include <project_vertex>', seatVertex + '\n#include <project_vertex>');
+        shader.fragmentShader = 'uniform float catStand; uniform vec4 catPaws; uniform vec3 catCoat, catPatch;\n' + jointVaryings + shader.fragmentShader
           .replace('#include <map_fragment>', '#include <map_fragment>\n' + jointWash)
           .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' +
             'if (contact > 0.) normal = normalize(mix(normal, normalize(vCatSlope), contact));');
@@ -316,7 +333,8 @@
     if (!head || !bones.Body || !bones.TailRoot || !bones.FrontPawL || !bones.FrontPawR ||
         !bones.FrontLowerL || !bones.FrontLowerR || !parts.length) return null;
     var pose = { bones: bones, head: head, body: bones.Body, tailRoot: bones.TailRoot, tailMid: bones.TailMid, tailTip: bones.TailTip,
-      stand: { value: 0 }, uMotion: { value: new T.Vector4(0, 0, 0, 0) }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() },
+      stand: { value: 0 }, uPaws: { value: new T.Vector4(0,0,0,0) }, uTorso: { value: new T.Vector4(0,0,0,0) },
+      uMotion: { value: new T.Vector4(0, 0, 0, 0) }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() },
       parts: parts, face: [], eyes: [], materials: [], seatHead: new T.Object3D(), capturedHead: new T.Object3D() };
     head.updateMatrix();
     pose.inverseBindHead = head.matrix.clone().invert();
@@ -377,7 +395,12 @@
 
   function blend(pose, stand) {
     pose.stand.value = stand;
-    for (var i = 0; i < pose.parts.length; i++) pose.parts[i].visible = pose.parts[i].l2seatVisible || stand > 0;
+    var arms = pose.uPaws.value;
+    var open = arms.x + arms.y + arms.z > .0001;
+    for (var i = 0; i < pose.parts.length; i++) {
+      var part = pose.parts[i];
+      part.visible = part.l2seatVisible || stand > 0 || (open && /^Anatomical closures/.test(part.material.name));
+    }
     var face = pose.seatHead, walk = pose.head;
     copyTransform(face, pose.capturedHead);
     face.position.lerp(walk.position, stand); face.scale.lerp(walk.scale, stand); face.quaternion.slerp(walk.quaternion, stand);
@@ -388,8 +411,8 @@
     for (var i = 0; i < pose.eyes.length; i++) {
       var eye = pose.eyes[i], mesh = eye.mesh, open = 1 - .96 * lid;
       mesh.scale.y = eye.sy * open;
-      mesh.position.y = eye.y + (pose.eyeLine - eye.y) * (1 - open);
-      if (eye.shine) mesh.visible = lid < .90;
+      mesh.position.y = eye.y + (pose.eyeLine - .006 - eye.y) * (1 - open);
+      if (eye.shine) mesh.visible = lid < .84;
     }
   }
 

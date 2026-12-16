@@ -241,15 +241,6 @@ bush_start = html.index('  function buildBushes()', cat_start)
 kit_start = html.index('  function buildKitten(kind)', bush_start)
 yarn_start = html.index('  function makeYarn()', kit_start)
 replace(html[cat_start:yarn_start], (ROOT / 'src/cat-fallback.js').read_text() + html[bush_start:kit_start])
-replace('k.head.position.set(c * 0.17, 0.2 - c * 0.2 - k.crouch * 0.09, 0.25 - c * 0.03);',
-        'k.head.position.set(c * 0.17, 0.226 - c * 0.2 - k.crouch * 0.09, 0.142 - c * 0.03);')
-# This tail wraps forwards around the haunch at rest. Lift the tip when it
-# sways, keeping the original play and idle rhythms and the hidden film tail.
-replace('''    k.tail.rotation.x = -0.75 - c * 0.85;
-    k.tail.rotation.z = c * 0.9 + (1 - c) * Math.sin(t * (s === 'play' ? 7 : 2.4) + k.phase) * 0.4;''',
-        '''    var wag = (1 - c) * Math.sin(t * (s === 'play' ? 7 : 2.4) + k.phase);
-    k.tail.rotation.x = -0.05 * (1 + wag);
-    k.tail.rotation.y = 0.06 * wag;''')
 replace('''    g.fillStyle = col(kind.eye);
     g.beginPath(); g.arc(cx - 18, cy - 3, 5.5, 0, 6.283); g.arc(cx + 18, cy - 3, 5.5, 0, 6.283); g.fill();''',
         '''    drawKittenEye(g, kind.id, cx - 18, cy - 2, 9);
@@ -258,6 +249,7 @@ replace('''    g.fillStyle = col(kind.eye);
 # API.ready line that l6-chapter anchors on), then the current player's
 # input, persistence and startup changes apply after all chapters.
 exec((ROOT / 'scripts/l6-chapter-v96.py').read_text())
+exec((ROOT / 'scripts/kitten-motion.py').read_text())
 exec((ROOT / 'scripts/l6-cutscene-v96.py').read_text())
 exec((ROOT / 'scripts/l6-polish-v96.py').read_text())
 for hook in ('audit-saves.py', 'audit-paper.py', 'audit-first-audio.py', 'audit-focus.py', 'audit-targets.py'):

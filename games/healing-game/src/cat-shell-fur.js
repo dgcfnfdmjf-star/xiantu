@@ -340,6 +340,8 @@
       shader.uniforms.catHead = pose.uHeadMatrix;
       shader.uniforms.catMotion = pose.uMotion;
       shader.uniforms.catEars = pose.uEars;
+      shader.uniforms.catPaws = pose.uPaws;
+      shader.uniforms.catTorso = pose.uTorso;
 
       var poseHeader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
         (window.GardenCatPose ? window.GardenCatPose.vertexShader : '');

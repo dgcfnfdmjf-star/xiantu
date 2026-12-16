@@ -183,3 +183,80 @@
     }
     return { root: root, inner: inner, body: body, head: head, legs: legs, tail: tail, eyes: eyes, ears: ears, halo: halo };
   }
+
+  // Lightweight cats keep their shared geometry. Place each paw on a
+  // distance-driven stance/swing curve and support its tilted circular sole.
+  function poseLightKitten(k, t, dt, P, M) {
+    var c = k.curl, soft = M.strength, s = P.sample(t, k.phase);
+    var step = k.moving ? dt/.42 : -dt/.49;
+    k.procRise = Math.min(1, Math.max(0, (k.procRise || 0) + step));
+    var stand = k.catStand = P.smooth(0, 1, k.procRise);
+    var g = M.expression(k, t, s, stand, !k.moving);
+    var d = k.moving && isFinite(k.procX) ? Math.hypot(k.x-k.procX, k.z-k.procZ) : 0;
+    // Steps also cover the arc swept by the hips. A sharp turn needs
+    // shorter steps to keep the planted foot within reach of its shoulder.
+    var yaw = k.moving && isFinite(k.procYaw) ? k.yaw - k.procYaw : 0;
+    var travel = d/k.size + .19*Math.abs(yaw);
+    k.procX = k.x; k.procZ = k.z; k.procYaw = k.yaw;
+    k.procPhase = ((k.procPhase || 0) + travel/.32) % 1;
+    var turn = travel > 1e-6 ? yaw/travel : 0;
+    k.procBend = (k.procBend || 0) + (turn - (k.procBend || 0)) * (1 - Math.exp(-19*dt));
+    var cy = Math.cos(k.yaw), sy = Math.sin(k.yaw);
+    var a = 2*Math.PI*k.procPhase, idle = (1-stand)*(1-c);
+    var lift = g.lift || 0, coil = g.coil || 0, stretch = g.stretch || 0;
+    var wag = .05*s.tailTip*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
+    k.inner.scale.y = 1 - k.crouch*.23 - c*.21;
+    k.body.position.y = .24 - c*.028 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
+    k.body.position.x = .024*(g.wiggle || 0)*soft;
+    k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
+    for (var i = 0; i < 4; i++) {
+      var leg = k.legs[i], ph = (k.procPhase + (i%2 ? .5 : 0) + (i>=2 ? .25 : 0))%1;
+      var u = Math.max(0, (ph-.6)/.4);
+      // Aim for the midpoint of the next support arc, then hold the
+      // footprint in island space until the paw rolls into its next swing.
+      var span = .32*(.30 - ph + u*u*u*(10 + u*(6*u-15)));
+      var angle = span*k.procBend, stride = span*(1 - .19*Math.abs(k.procBend));
+      var x = leg.position.x, z = i < 2 ? .15 : -.15;
+      var px = x*Math.cos(angle) + z*Math.sin(angle) + stride*Math.sin(angle/2);
+      var pz = z*Math.cos(angle) - x*Math.sin(angle) + stride*Math.cos(angle/2);
+      if (stand === 0 || ph > .8 || ph < leg.lastPhase) leg.planted = false;
+      leg.lastPhase = ph;
+      if (stand === 1 && ph < .6 && !leg.planted) {
+        leg.printX = k.x + k.size*(px*cy + pz*sy);
+        leg.printZ = k.z + k.size*(pz*cy - px*sy);
+        leg.planted = true;
+      }
+      if (leg.planted) {
+        var wx = (leg.printX-k.x)/k.size, wz = (leg.printZ-k.z)/k.size;
+        var hold = 1 - P.smooth(.54, .8, ph);
+        px += (wx*cy - wz*sy - px)*hold;
+        pz += (wx*sy + wz*cy - pz)*hold;
+      }
+      // Resolve both lateral and forward reach about the hip. A collision
+      // push-out can displace the actor farther than the length of the leg.
+      var dx = px-x, dz = pz-z, reach = stand*.14/Math.max(.14, Math.hypot(dx, dz));
+      var roll = Math.asin(dx*reach/.16), cr = Math.cos(roll);
+      var swing = stand*.029*Math.pow(Math.sin(Math.PI*u), 2);
+      var bat = soft*(i === 0 ? g.left : i === 1 ? g.right : 0);
+      var pitch = -Math.asin(dz*reach/(.16*cr)) - 1.25*bat;
+      leg.rotation.set(pitch, 0, roll);
+      var vertical = cr*Math.cos(pitch), tilt = Math.sqrt(Math.max(0, 1 - vertical*vertical));
+      leg.position.y = Math.max(.16, .16*vertical + .05*tilt) + swing + .027*bat;
+      leg.position.z = z + (i < 2 ? .043*stretch*soft : 0);
+      leg.scale.y = 1 - c*.68;
+    }
+    var focus = 1 - Math.max(g.play, g.hug || 0);
+    k.head.position.set(c*.17-k.body.position.x, .226 - c*.17 - k.crouch*.09 - .034*stretch, .142 - c*.03 + .044*lift);
+    k.head.rotation.set(c*.45 + soft*(g.pitch + s.pitch*focus - .08*(g.hug || 0)),
+      c + soft*(g.yaw + s.yaw*idle*focus), c*.3 + soft*(idle*s.tilt + .17*(g.hug || 0) + (g.roll || 0)));
+    for (i = 0; i < 2; i++) {
+      k.ears[i].rotation.z = (i ? s.earR*soft+perk : s.earL*soft-perk);
+      k.eyes[i].scale.y = 1 - .95*Math.max(c, g.lid, s.blink);
+    }
+    // Swing the wrapped tail out behind the body before lifting it.
+    var raised = Math.max(stand, g.play*.79, lift);
+    // Counter the chest pitch during the coil so the curled tip stays
+    // above the grass when the shoulders drop.
+    var tip = .13*coil*soft*(1-raised);
+    k.tail.rotation.set(-.055 - wag - tip - 2.26*raised, (1.30+.20*Math.sin(a-.8))*raised + wag, .37*raised, 'YXZ');
+  }
