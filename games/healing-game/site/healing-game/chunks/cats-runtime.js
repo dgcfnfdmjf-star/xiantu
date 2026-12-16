@@ -4054,9 +4054,9 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
         n.set((p.x - side*.137)/(.096*.096), (p.y-.157)/(.143*.143), (p.z+.027)/(.127*.127));
       } else if (/^RearPaw/.test(name)) {
         n.set((p.x - side*.162)/(.065*.065), (p.y-.045)/(.043*.043), (p.z-.054)/(.090*.090));
-      } else if (/^FrontPaw/.test(name) && p.z > .16) {
-        var toe = T.MathUtils.smoothstep(p.z, .16, .21);
-        p.set((p.x - side*.077)/(.057*.057), (p.y-.044)/(.044*.044), (p.z-.165)/(.077*.077)).normalize();
+      } else if (/^FrontPaw/.test(name) && p.z > .17) {
+        var toe = T.MathUtils.smoothstep(p.z, .17, .23);
+        p.set((p.x - side*.094)/(.065*.065), (p.y-.049)/(.049*.049), (p.z-.178)/(.078*.078)).normalize();
         n.lerp(p, toe);
       } else if (name === 'Body' && p.y < .34) {
         p.set(p.x/(.184*.184), (p.y-.235)/(.221*.221), (p.z+.047)/(.145*.145)).normalize();
@@ -4111,10 +4111,10 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       // Use the inverse bind rather than the current pose of this instance.
       p.setFromMatrixPosition(part.skeleton.boneInverses[joint].clone().invert());
       var x = p.x, z = p.z;
-      var width = front ? 1 : 1.10;
+      var width = front ? 1.08 : 1.10;
       var tint = coat.clone().lerp(new T.Color(1, .87, .76), (front ? .27 : .10) * coat.r);
       function vertex(dx, y, dz, color, shade) {
-        positions.push(x + width*dx, y, z + width*dz);
+        positions.push(x + width*dx, y, z + (front ? .93 : width)*dz);
         normals.push(n.x, n.y, n.z);
         colors.push(color.r*shade, color.g*shade, color.b*shade);
         joints.push(joint, 0, 0, 0);
@@ -4180,7 +4180,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (/^(Watercolor fur|Anatomical closures)/.test(part.material.name)) walkingNormals(g, part.skeleton.bones, shin && /^Tabby/.test(shin.name));
     if (/^Watercolor fur/.test(part.material.name)) recessSoles(g, part.skeleton.bones);
     if (part.material.name === 'Sepia facial detail' && shin) shapePaws(g, part, shin.material.color);
-    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition);
+    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition, g.attributes.skinIndex, part.skeleton.bones);
     if (part.material.name === 'Sepia facial detail' && g.attributes.color) {
       // The curled tail grazes the seated right foot. Keep all pads and
       // digits rigidly together even when the tip swishes past them.
@@ -4379,8 +4379,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   // Walk weights. Nearest-segment distance makes the field continuous where the
   // fused sitting mesh was split into separate body parts for the walking pose.
   var tail = [
-    [.155,.137,-.113], [.225,.100,-.105], [.278,.065,-.028], [.292,.044,.092],
-    [.270,.036,.213], [.200,.037,.276], [.132,.044,.273], [.111,.056,.239]
+    [.162,.142,-.115], [.230,.112,-.104], [.283,.082,-.025], [.291,.057,.096],
+    [.273,.047,.217], [.201,.049,.284], [.131,.057,.280], [.111,.065,.242]
   ];
   function tailWeight(x, y, z) {
     if (y > .19 || x < .05) return 0;
@@ -4396,15 +4396,20 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
   // Shared per template. One attribute supplies both the shader and the existing
   // stage's posed-vertex bounds probe. The paws and pelvis stay below the breath.
-  function weights(position) {
+  function weights(position, joints, bones) {
     var data = new Float32Array(position.count * 4);
     for (var i = 0; i < position.count; i++) {
       var x = position.getX(i), y = position.getY(i), z = position.getZ(i), at = i * 4;
       var tailFraction = tailWeight(x, y, z);
-      var fore = (1 - smooth(.12, .32, y)) * smooth(.054, .120, z)
-        * (1 - smooth(.044, .085, Math.abs(Math.abs(x) - .077)));
-      data[at] = smooth(.21, .395, y) * (1 - smooth(.52, .625, y));
-      data[at + 1] = smooth(.754, .841, y) * smooth(.036, .083, Math.abs(x));
+      var fore = (1 - smooth(.11, .26, y)) * smooth(.062, .135, z)
+        * (1 - smooth(.054, .095, Math.abs(Math.abs(x) - .094)));
+      data[at] = smooth(.16, .29, y) * (1 - smooth(.36, .47, y));
+      data[at + 1] = smooth(.732, .844, y) * smooth(.082, .145, Math.abs(x));
+      // Reuse the ear channel for the tail (negative). Only tail bones
+      // sweep around the flank, even where a forepaw touches the curl.
+      if (joints && bones[joints.getX(i)].name.startsWith('Tail')) {
+        data[at + 1] = -smooth(.035, .130, Math.hypot(x - .162, z + .115));
+      }
       data[at + 2] = Math.sign(x) * fore * (1 - smooth(.08, .6, tailFraction));
       data[at + 3] = tailFraction;
     }
@@ -4416,23 +4421,30 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     'uniform vec4 catMotion;', // chest expansion, forepaw lead, tail base, tail tip
     'uniform vec2 catEars; uniform mat4 catHead;',
     'mat2 catEarTurn(vec3 p) {',
-    '  float a = (p.x < 0.0 ? catEars.x : catEars.y) * catAnatomy.y;',
+    '  float a = (p.x < 0.0 ? catEars.x : catEars.y) * max(0.,catAnatomy.y);',
     '  float c = cos(a), s = sin(a); return mat2(c,s,-s,c);',
     '}',
     'vec3 catSeatPoint(vec3 p) {',
-    '  float neck = smoothstep(.49,.612,p.y), chest = catAnatomy.x * catMotion.x;',
-    '  vec2 ear = vec2(sign(p.x)*.094,.747);',
+    '  float neck = smoothstep(.36,.47,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  vec2 ear = vec2(sign(p.x)*.137,.733);',
     '  p.xy = ear + catEarTurn(p) * (p.xy - ear);',
     '  p += chest * vec3(.06*p.x, .009, .09*p.z-.006);',
     '  p.z += max(0.0, catAnatomy.z*catMotion.y);',
+    // The three tail joints turn almost 180 degrees about the same axis.
+    // A linear blend collapses their cross sections into the haunch at
+    // halfway. Add the missing 90-degree rotation term about the socket.
+    // Mixing with Walk supplies the other factor in 4 * t * (1 - t).
+    '  float arc = 4. * catStand * max(0.,-catAnatomy.y);',
+    '  p += arc * cross(vec3(-.61,.78,.14),p-vec3(.162,.142,-.115));',
     '  float f = catAnatomy.w;',
     '  p.x += f * mix(catMotion.z,catMotion.w,f);',
     '  p.y += f*f * (.009+.22*catMotion.w);',
     '  return mix(p,(catHead*vec4(p,1.0)).xyz,neck);',
     '}',
     'vec3 catSeatNormal(vec3 p, vec3 n) {',
-    '  float neck = smoothstep(.49,.612,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float neck = smoothstep(.36,.47,p.y), chest = catAnatomy.x * catMotion.x;',
     '  n.xy = catEarTurn(p) * n.xy;',
+    '  n += 4. * catStand * max(0.,-catAnatomy.y) * cross(vec3(-.61,.78,.14),n);',
     '  n.xz /= 1.0 + vec2(.06,.09) * chest;',
     '  return normalize(mix(n,mat3(catHead)*n,neck));',
     '}'
@@ -4443,13 +4455,20 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   var point = null;
   function seatPoint(pose, p, mask, i) {
     var motion = pose.uMotion.value, ears = pose.uEars.value;
-    var chest = mask.getX(i) * motion.x, neck = smooth(.49,.612,p.y);
-    var pivot = Math.sign(p.x) * .094, angle = (p.x < 0 ? ears.x : ears.y) * mask.getY(i);
-    var c = Math.cos(angle), s = Math.sin(angle), x = p.x - pivot, y = p.y - .747;
-    p.x = pivot + c*x - s*y; p.y = .747 + s*x + c*y;
+    var chest = mask.getX(i) * motion.x, neck = smooth(.36,.47,p.y);
+    var pivot = Math.sign(p.x) * .137, angle = (p.x < 0 ? ears.x : ears.y) * Math.max(0, mask.getY(i));
+    var c = Math.cos(angle), s = Math.sin(angle), x = p.x - pivot, y = p.y - .733;
+    p.x = pivot + c*x - s*y; p.y = .733 + s*x + c*y;
     p.x += chest * .06 * p.x;
     p.y += chest * .009;
     p.z += chest * (.09*p.z-.006) + Math.max(0, mask.getZ(i)*motion.y);
+    var arc = 4 * (pose.stand ? pose.stand.value : 0) * Math.max(0, -mask.getY(i));
+    if (arc) {
+      var dx = p.x - .162, dy = p.y - .142, dz = p.z + .115;
+      p.x += arc * (.78*dz - .14*dy);
+      p.y += arc * (.14*dx + .61*dz);
+      p.z -= arc * (.61*dy + .78*dx);
+    }
     var f = mask.getW(i);
     p.x += f * (motion.z + (motion.w-motion.z)*f);
     p.y += f*f * (.009+.22*motion.w);
@@ -4727,7 +4746,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
       var mask = 0.66, ruff = 0.55;
       if (wHead > 0.2) {
-        var cheek = smoothstep(0.075, 0.125, Math.abs(x)) * (1 - smoothstep(0.68, 0.74, y)) * smoothstep(0.55, 0.60, y);
+        var cheek = smoothstep(0.105, 0.192, Math.abs(x)) * (1 - smoothstep(0.63, 0.735, y)) * smoothstep(0.47, 0.55, y);
         var backH = smoothstep(0.08, -0.04, z) * smoothstep(0.58, 0.68, y);
         var hLen = 0.40 + 0.48 * cheek + 0.18 * backH;
         mask = mask * (1 - wHead) + hLen * wHead;
@@ -4735,15 +4754,15 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       }
       if (y > 0.72) {
         var earT = smoothstep(0.72, 0.76, y);
-        var innerEar = earT * smoothstep(0.30, 0.68, nz) * (1 - smoothstep(0.11, 0.145, Math.abs(x)));
+        var innerEar = earT * smoothstep(0.30, 0.68, nz) * (1 - smoothstep(0.18, 0.225, Math.abs(x)));
         var earTip = smoothstep(0.82, 0.885, y);
         mask = (mask * (1 - earT) + (0.36 + 0.16 * earTip) * earT) * (1 - 0.78 * innerEar);
         ruff = ruff * (1 - earT) + (0.25 + 0.30 * earTip) * earT;
       }
-      var chest = smoothstep(0.03, 0.11, z) * smoothstep(0.18, 0.30, y) * (1 - smoothstep(0.52, 0.60, y)) * (1 - smoothstep(0.09, 0.17, Math.abs(x)));
+      var chest = smoothstep(0.03, 0.11, z) * smoothstep(0.18, 0.30, y) * (1 - smoothstep(0.38, 0.47, y)) * (1 - smoothstep(0.09, 0.17, Math.abs(x)));
       if (0.66 + 0.34 * chest > mask) mask = 0.66 + 0.34 * chest;
       if (0.55 + 0.45 * chest > ruff) ruff = 0.55 + 0.45 * chest;
-      var neck = smoothstep(0.46, 0.53, y) * (1 - smoothstep(0.57, 0.62, y));
+      var neck = smoothstep(0.345, 0.397, y) * (1 - smoothstep(0.435, 0.485, y));
       if (0.66 + 0.22 * neck > mask) mask = 0.66 + 0.22 * neck;
       if (wTail > 0.05) {
         var tLen = 0.84 + 0.16 * Math.min(1, wTailOuter);
@@ -4757,11 +4776,11 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       }
 
       // Exclusions: eyes, nose/mouth, paw soles
-      var eL = Math.hypot((x + 0.068) / 1.28, (y - 0.692) / 0.85, (z - 0.172) / 1.05);
-      var eR = Math.hypot((x - 0.068) / 1.28, (y - 0.692) / 0.85, (z - 0.172) / 1.05);
-      mask *= smoothstep(0.030, 0.072, eL) * smoothstep(0.030, 0.072, eR);
-      var nd = Math.hypot(x / 1.15, y - 0.630, z - 0.218);
-      mask *= smoothstep(0.025, 0.060, nd);
+      var eL = Math.hypot((x + 0.095) / 1.12, y - 0.624, (z - 0.242) / 1.35);
+      var eR = Math.hypot((x - 0.095) / 1.12, y - 0.624, (z - 0.242) / 1.35);
+      mask *= smoothstep(0.064, 0.095, eL) * smoothstep(0.064, 0.095, eR);
+      var nd = Math.hypot(x / 1.15, y - 0.548, z - 0.266);
+      mask *= smoothstep(0.038, 0.072, nd);
       if (y < 0.048) {
         var soleY = smoothstep(0.014, 0.038, y);
         var downN = smoothstep(-0.25, -0.65, ny);
@@ -5450,7 +5469,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   var T = window.THREE, cache = {}, loader = null, active = false, generation = 0, ambient = null;
   var COATS = { orange: true, calico: true, black: true, tabby: true };
   // The procedural cats were about .708 units tall before their existing 1.2–1.4 size.
-  // Normalize the .885m asset once, keeping the same final .85–.99 island height.
+  // Normalize the measured seated asset once, keeping the same final .85–.99 island height.
   var KITTEN_HEIGHT = .708, AMBIENT_HEIGHT = .9;
 
   function displayMaterial(material) {
@@ -5499,7 +5518,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
               }
             });
             // Geometry.boundingBox includes the corrective morph extremes in r128.
-            // Normalize the actual seated vertices, including the unchanged paws.
+            // Normalize the actual seated vertices, including the paws.
             var height = box.max.y - box.min.y;
             if (!(height > 0) || !isFinite(height)) { failed(); return; }
             // A stale/static or incomplete asset must not bring back seated sliding.
@@ -5711,7 +5730,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     },
     ambientHead: function (cat, out) {
       if (!cat.catVisual) { cat.head.getWorldPosition(out); return; }
-      out.set(0, AMBIENT_HEIGHT * .77 * cat.catVisual.scale.y, 0);
+      out.set(0, AMBIENT_HEIGHT * .71 * cat.catVisual.scale.y, 0);
       cat.root.localToWorld(out);
     }
   };
