@@ -1,7 +1,7 @@
 'use strict';
 
-// The animated exports retain the approved V9.5 seated surfaces and baked atlases.
-// Snapshot values were measured from main 8812ff5, not regenerated from the candidate.
+// Compare the compressed Walk export to the kitten sculpt *before* position / UV
+// quantization. Only scripts/cat-walk/snapshot-rest.cjs updates the fixtures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -64,7 +64,7 @@ function restFingerprint(bytes) {
 }
 function decodeSurfaceFixture() {
   const value = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'cat-seated-surfaces.json.gz'))));
-  assert.equal(value.baseline, '8812ff565b29a0f57bdcb80698f6c8b950ca3965');
+  assert.equal(value.baseline, 'kitten-sculpt-v1');
   function decode(text, count, width, type) {
     const buffer = Buffer.from(text, 'base64'), bytes = type === 'readUInt16LE' ? 2 : 4;
     return Array.from({ length: count }, (_, i) => Array.from({ length: width }, (_, j) => buffer[type]((i * width + j) * bytes)));
@@ -75,11 +75,18 @@ function decodeSurfaceFixture() {
   const shared = decodeMeshes(value.meshes);
   return Object.fromEntries(kinds.map(kind => { const override = new Map(decodeMeshes(value.coatOverrides?.[kind] || []).map(m => [m.material, m])); return [kind, shared.map(m => override.get(m.material) || m)]; }));
 }
-const approvedSurfaces = decodeSurfaceFixture();
-const approvedFur = approvedSurfaces.orange.find(s => s.material === 'Watercolor fur · runtime atlas');
-const furTriangles = [];
-for (let i = 0; i < approvedFur.indices.length; i += 3) furTriangles.push(new T.Triangle(...approvedFur.indices.slice(i, i + 3).map(j => new T.Vector3().fromArray(approvedFur.positions[j]))));
-const furBox = new T.Box3().setFromPoints(approvedFur.positions.map(v => new T.Vector3().fromArray(v))).expandByScalar(1e-6);
+// Defer fixture I/O so the authoring tool can reuse the GLB readers even
+// when generating the first snapshot in an empty output directory.
+let approvedSurfaces, furTriangles, furBox;
+function prepareReference() {
+  if (approvedSurfaces) return;
+  approvedSurfaces = decodeSurfaceFixture();
+  const fur = approvedSurfaces.orange.find(s => s.material === 'Watercolor fur · runtime atlas');
+  const points = fur.positions.map(v => new T.Vector3().fromArray(v));
+  furTriangles = [];
+  for (let i = 0; i < fur.indices.length; i += 3) furTriangles.push(new T.Triangle(...fur.indices.slice(i, i + 3).map(j => points[j])));
+  furBox = new T.Box3().setFromPoints(points).expandByScalar(1e-6);
+}
 const interiorCache = new Map();
 function insideApprovedFur(coordinate) {
   const key = coordinate.map(v => v.toFixed(7)).join(',');
@@ -103,16 +110,37 @@ function insideApprovedFur(coordinate) {
 }
 function assertInternalCap(face, label) {
   // Region bounds alone cannot prove a newly closed cut stays hidden. These
-  // samples must remain inside/on the immutable main fur's closed rest volume.
+  // samples must remain inside/on the kitten sculpt's closed rest volume.
   const barycentrics = [[1/3, 1/3, 1/3], [.5, .5, 0], [.5, 0, .5], [0, .5, .5], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]];
   for (const bary of barycentrics) {
     const point = [0, 1, 2].map(axis => bary.reduce((sum, weight, i) => sum + weight * face.positions[i][axis], 0));
     assert(insideApprovedFur(point), `${label}: new closing face protrudes outside approved rest volume at ${point.join(',')}`);
   }
 }
+// Guard the approved front view independently of snapshot regeneration.
+function checkEyeShape(material, positions, kind) {
+  const iris = material === 'Cat eyes · runtime';
+  for (const side of [-1, 1]) {
+    const points = positions.filter(v => v[0] * side > 0);
+    const x = points.map(v => v[0]), y = points.map(v => v[1]);
+    const w = Math.max(...x) - Math.min(...x), h = Math.max(...y) - Math.min(...y);
+    const cx = Math.min(...x) + w / 2, cy = Math.min(...y) + h / 2;
+    const label = `${kind}/${material}/${side}`;
+    if (iris) {
+      assert(Math.abs(w - .110) < .0001 && Math.abs(h - .098) < .0001, `${label}: broad round iris`);
+      assert(Math.abs(cx - side * .095) < .0001 && points.some(v =>
+        Math.abs(v[0] - cx) < .0001 && Math.abs(v[1] - .624) < .0001), `${label}: lowered centre`);
+    } else {
+      assert(Math.abs(w - .02343) < .0001 && Math.abs(h - .0211) < .0006, `${label}: large glint`);
+      assert(Math.abs(cx - (side * .095 - .0172)) < .0001 && Math.abs(cy - .639) < .0015,
+        `${label}: both catchlights face the same upper-left light`);
+    }
+  }
+}
 function checkRestSurfaces(bytes, expected, kind) {
+  prepareReference();
   const { gltf, accessor, worlds } = readGLB(bytes), fingerprints = restFingerprint(bytes);
-  assert.deepEqual(fingerprints.images.slice(0, 1), expected.images, `${kind}: approved baked atlas bytes unchanged`);
+  assert.deepEqual(fingerprints.images, expected.images, `${kind}: all baked textures match the approved kitten atlases`);
   assert.deepEqual(fingerprints.surfaces.filter(s => expected.surfaces.some(e => e.material === s.material)).map(s => [s.material, s.materialHash]), expected.surfaces.map(s => [s.material, s.materialHash]), `${kind}: approved material colours and roughness unchanged`);
   const source = new Map(approvedSurfaces[kind].map(s => [s.material, s]));
   const reports = [], vertexTolerance = 1.526e-5 + 1e-7, normalTolerance = 1 / 32767 + 1e-6;
@@ -137,8 +165,9 @@ function checkRestSurfaces(bytes, expected, kind) {
         reports.push({material, triangles:expectedCount, hiddenRestSamples:expectedCount*7}); continue;
       }
       assert.equal(!!uv, !!baseline.uv, 'approved UV presence retained');
+      if (material === 'Cat eyes · runtime' || material === 'Soft eye catchlight') checkEyeShape(material, positions, kind);
       if (['Muted rose nose', 'Sepia facial detail', 'Warm cream whiskers'].includes(material)) {
-        const expectedCount = {'Muted rose nose':78,'Sepia facial detail':200,'Warm cream whiskers':248}[material];
+        const expectedCount = {'Muted rose nose':90,'Sepia facial detail':216,'Warm cream whiskers':240}[material];
         assert.equal(indexValues.length/3, expectedCount);
         let maxDeviation=0; const point=new T.Vector3(), near=new T.Vector3();
         const triangles=[];for(let j=0;j<baseline.indices.length;j+=3)triangles.push(new T.Triangle(...baseline.indices.slice(j,j+3).map(k=>new T.Vector3().fromArray(baseline.positions[k]))));
@@ -195,7 +224,7 @@ function checkRestSurfaces(bytes, expected, kind) {
 function check(bytes, expected, kind) {
   const asset = readGLB(bytes), { gltf, accessor, worlds } = asset;
   const rest = checkRestSurfaces(bytes, expected, kind);
-  assert.equal(rest.triangles, 7430, `${kind}: preserved fur/eyes plus bounded inner closures and reduced small details`);
+  assert.equal(rest.triangles, 7362, `${kind}: kitten fur, refitted face and internal closures`);
   assert((gltf.extensionsRequired || []).every(name => ['KHR_mesh_quantization','EXT_meshopt_compression'].includes(name)), 'only the bundled compression and standard quantization extensions');
   assert(gltf.skins?.length, `${kind}: real skin rig`);
   assert.equal(gltf.animations?.length, 1, `${kind}: one exported walk clip`);

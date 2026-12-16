@@ -1,73 +1,75 @@
 {
-  "baseline": "main 8812ff565b29a0f57bdcb80698f6c8b950ca3965 (approved V9.5 static cats)",
+  "baseline": "kitten-sculpt-v1",
   "cats": {
     "orange": {
       "surfaces": [
         {
           "material": "Cat eyes · runtime",
           "attributes": {
-            "POSITION": "07ac206c61469d4b7490d114b34fbb6f3b7589167de5f1e0dc8a703ef4da8297",
-            "NORMAL": "64b57b31620c66fcc7652c07091c41db5d9b6a259738cac433a0123fc4fe2212"
+            "POSITION": "d747a777ff208addde8214e0161898cf0e1f75309361eafc55f1fbf6edadb43f",
+            "NORMAL": "98c7bd58d5d98f2aba7de188c149c45359e295c2d44c59096e55ce49ad25392b",
+            "TEXCOORD_0": "d0ae59011b8bb85f7aa4fa403f0cf71463e3f352f5cfb956953923edfeab33dc"
           },
-          "topology": "488fd214db063cac9f760c78b9379ee10ae5bc1ce8b926f7093ebd065b9eed81",
-          "triangles": 564,
-          "materialHash": "4e913aa304f818fb1dfda354322f4cc27d3d90f4023622a0f34cda113bbe73a8"
+          "topology": "8b41cf96ba4c135192addef4940fecd15f30c56e343a6190fb8dcb4d923cf759",
+          "triangles": 576,
+          "materialHash": "64f6306eee512d4a5c6aea42ce2bd0dd8e3fcbd15408d57e339661462caf273d"
         },
         {
           "material": "Muted rose nose",
           "attributes": {
-            "POSITION": "e68f907223c3dfabeedfa7c9481f0203c3a71c1c40c924240d7387e5e4dea73c",
-            "NORMAL": "45dee1afff6fc0fbb9df3d9454bf932d67e8012a7c6732547db22681443bb151"
+            "POSITION": "b64fd0d1dfecc635b1c9f37b99df40ba3ff324ce342152f9aa4449da6fa077d6",
+            "NORMAL": "dbce11af9d9d5a3abe1405c7a6d4aba4353fbd8147cdec6ca673157e625d568c"
           },
-          "topology": "ceedd696059fbea6a8c2d867f21f98b6a45f20f997b3da0648ecd9bd9229416f",
-          "triangles": 98,
-          "materialHash": "ac1d6f38e9a740404c1607eaf96a4dcea2da3757e36fdc91fd7f786e0ba89272"
+          "topology": "e2ee64abe0094fc95d9f2b4dea28acc9c0915604dde7cee0c832ce2259b93a0e",
+          "triangles": 90,
+          "materialHash": "367414aea41717658d8c78fd471478e7a40e75f78b7254fdc4141af9f02dd259"
         },
         {
           "material": "Sepia facial detail",
           "attributes": {
-            "POSITION": "ae772fe397ae83d0c42d28e16c563bbd4066c6372a608443bd216eeef3fd8efb",
-            "NORMAL": "49c909fe22d39e0ecafaa2f4f1567f7d4aea156ae1c849faea26b4f7b3924a25"
+            "POSITION": "82d6c26ecc8bd51ae5b33b8eb1ba028d9d95774034c53e0f546fd15c44738e16",
+            "NORMAL": "1297c6151131abd93c81562a3e3b27069187beaca58849e861d90a7f45e24180"
           },
-          "topology": "6154d0e6704b89c6bd6e2e64674298eca297370dc248a6db5b0e5b9ae28e9a83",
-          "triangles": 336,
-          "materialHash": "543e61a90b886530e796327c27fdf62da5ddbe61531d5f79745df202fac2b625"
+          "topology": "87fcec559d22e84237725fc1a616f8fb4c8417c3a82216acb94944d74f487e6c",
+          "triangles": 216,
+          "materialHash": "a362d065198f10511820a7eeb029ca84c243321377672a181f635b26b2676c12"
         },
         {
           "material": "Soft eye catchlight",
           "attributes": {
-            "POSITION": "f709034f94266581897e17d1a2dc04b81571a69e13a7c66be9ca552556a57b7b",
-            "NORMAL": "b14a03ec3b26686df2f6734693ed3293439214b1539d6a690176e5840ff42fb6",
-            "TEXCOORD_0": "d4536aafb4e9910ecd64a9037a7fd613787375ab6902806f22deb8f205c51c9a"
+            "POSITION": "050a581110e219bbfcf5ce18341b78ae200af18577a110ba6aac26ea2c577824",
+            "NORMAL": "53d0c136173a91110c31444bc57384f84f696d9617f23645d2a4855a9a88e92d"
           },
-          "topology": "93e7edaec550ec5ebafdbc0952b5f0750530a7d3ec218a38fb04d11d53131a52",
-          "triangles": 220,
-          "materialHash": "d661af1f866145adc1f3164fd93024f7df685bba6102164a47403016e3a3680c"
+          "topology": "710da41d013ec52a537533bde9616638723ec83a0fbcb129651b13ee31ab4137",
+          "triangles": 120,
+          "materialHash": "912a904de1ee4cc675dd6b3cc85df5e8880f5f7842fb05d4d2423dd8716ffd5e"
         },
         {
           "material": "Warm cream whiskers",
           "attributes": {
-            "POSITION": "3496d0265e3335da5c9de18ac49db59e67d9baf5274f08e27ac78fddae84d15f",
-            "NORMAL": "757ff7d90779fd59f31e801956f2db3a86b556f11b7fbaaf3d6b3cb2788a0ff4"
+            "POSITION": "ab51c6c86ad969708c956c6768cbd1fce985b4b475dd5dd85f9489307fecc0b8",
+            "NORMAL": "935c978f5dbd953dde7353edcf0d045a3ed1502d83c02eaad5b07d396e47ab05"
           },
-          "topology": "3a3cfa3e5e2cfa7652f5214a130cf0b8e236ec541efa46b3136e69e2af9a5b84",
-          "triangles": 414,
-          "materialHash": "0ddfd291a865847a71df8bd6c3a7fb0e9f39798e356f623eea8e23fd17c1f1f1"
+          "topology": "cd04e224f5960484df0c9f37053b13e788db07ed5a217fd349c98de6b5c62e38",
+          "triangles": 240,
+          "materialHash": "8e1d538cf0837ec6328959682199718c40ff35d8260139ee920cf65944eb7ea4"
         },
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "2cf06630eb9886e4b3a46aefab2f896435eaaea0ea59ee4893a69e7a44c06a77",
-            "NORMAL": "1f887422972de5caf29f83e5401c87649889ba24f96fc5e32f3be71b7a5c635d",
-            "TEXCOORD_0": "8208ead9dc7c432033d1579e891605deb29535bb9f65f437fa1f97da1809d29d"
+            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
+            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
-          "topology": "096fed5268b03c55da595dd8faeffdb00af110602a001c3defe0bbac0e66a23b",
+          "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
           "triangles": 5254,
           "materialHash": "6537d7f12ca22062a19dd8d96188c5c7c0373afd966dfae5988a1e208a2b5d0b"
         }
       ],
       "images": [
-        "6d256c0c897b152799fea77e29656cd3e2b4d4b2af9be7980ee94ec44b8f365e"
+        "448f8479769ac8115e40f934d254a97af2b59245e00f71a3efbe181b5c3336c4",
+        "86d9d1c03bb4c4edc33784bafb1f3fd0752550b48551fea5866e68b568d64554",
+        "c4b485ba339b8c8ade593728c5f70d981b3f286ed6c0917508174855af8c75d5"
       ]
     },
     "calico": {
@@ -75,68 +77,70 @@
         {
           "material": "Cat eyes · runtime",
           "attributes": {
-            "POSITION": "07ac206c61469d4b7490d114b34fbb6f3b7589167de5f1e0dc8a703ef4da8297",
-            "NORMAL": "64b57b31620c66fcc7652c07091c41db5d9b6a259738cac433a0123fc4fe2212"
+            "POSITION": "d747a777ff208addde8214e0161898cf0e1f75309361eafc55f1fbf6edadb43f",
+            "NORMAL": "98c7bd58d5d98f2aba7de188c149c45359e295c2d44c59096e55ce49ad25392b",
+            "TEXCOORD_0": "d0ae59011b8bb85f7aa4fa403f0cf71463e3f352f5cfb956953923edfeab33dc"
           },
-          "topology": "488fd214db063cac9f760c78b9379ee10ae5bc1ce8b926f7093ebd065b9eed81",
-          "triangles": 564,
-          "materialHash": "4e913aa304f818fb1dfda354322f4cc27d3d90f4023622a0f34cda113bbe73a8"
+          "topology": "8b41cf96ba4c135192addef4940fecd15f30c56e343a6190fb8dcb4d923cf759",
+          "triangles": 576,
+          "materialHash": "64f6306eee512d4a5c6aea42ce2bd0dd8e3fcbd15408d57e339661462caf273d"
         },
         {
           "material": "Muted rose nose",
           "attributes": {
-            "POSITION": "e68f907223c3dfabeedfa7c9481f0203c3a71c1c40c924240d7387e5e4dea73c",
-            "NORMAL": "45dee1afff6fc0fbb9df3d9454bf932d67e8012a7c6732547db22681443bb151"
+            "POSITION": "b64fd0d1dfecc635b1c9f37b99df40ba3ff324ce342152f9aa4449da6fa077d6",
+            "NORMAL": "dbce11af9d9d5a3abe1405c7a6d4aba4353fbd8147cdec6ca673157e625d568c"
           },
-          "topology": "ceedd696059fbea6a8c2d867f21f98b6a45f20f997b3da0648ecd9bd9229416f",
-          "triangles": 98,
-          "materialHash": "ac1d6f38e9a740404c1607eaf96a4dcea2da3757e36fdc91fd7f786e0ba89272"
+          "topology": "e2ee64abe0094fc95d9f2b4dea28acc9c0915604dde7cee0c832ce2259b93a0e",
+          "triangles": 90,
+          "materialHash": "367414aea41717658d8c78fd471478e7a40e75f78b7254fdc4141af9f02dd259"
         },
         {
           "material": "Sepia facial detail",
           "attributes": {
-            "POSITION": "ae772fe397ae83d0c42d28e16c563bbd4066c6372a608443bd216eeef3fd8efb",
-            "NORMAL": "49c909fe22d39e0ecafaa2f4f1567f7d4aea156ae1c849faea26b4f7b3924a25"
+            "POSITION": "82d6c26ecc8bd51ae5b33b8eb1ba028d9d95774034c53e0f546fd15c44738e16",
+            "NORMAL": "1297c6151131abd93c81562a3e3b27069187beaca58849e861d90a7f45e24180"
           },
-          "topology": "6154d0e6704b89c6bd6e2e64674298eca297370dc248a6db5b0e5b9ae28e9a83",
-          "triangles": 336,
-          "materialHash": "543e61a90b886530e796327c27fdf62da5ddbe61531d5f79745df202fac2b625"
+          "topology": "87fcec559d22e84237725fc1a616f8fb4c8417c3a82216acb94944d74f487e6c",
+          "triangles": 216,
+          "materialHash": "a362d065198f10511820a7eeb029ca84c243321377672a181f635b26b2676c12"
         },
         {
           "material": "Soft eye catchlight",
           "attributes": {
-            "POSITION": "3f18fb49ae341044abec85f22197d1f08faf357fcf6d01668ae0c6d294d543b1",
-            "NORMAL": "816ae3272e050dc699187e3551837560784f48629211964729d923e58430428f",
-            "TEXCOORD_0": "baa39c814b6d692029a7762c6632eb05c91b499fb35ea2e6321f14f9ffa95eac"
+            "POSITION": "050a581110e219bbfcf5ce18341b78ae200af18577a110ba6aac26ea2c577824",
+            "NORMAL": "53d0c136173a91110c31444bc57384f84f696d9617f23645d2a4855a9a88e92d"
           },
-          "topology": "5d2404dcbca7d2259206a7a1543cef20a328e37c444f69b5817aaa35900802b3",
-          "triangles": 220,
-          "materialHash": "d661af1f866145adc1f3164fd93024f7df685bba6102164a47403016e3a3680c"
+          "topology": "710da41d013ec52a537533bde9616638723ec83a0fbcb129651b13ee31ab4137",
+          "triangles": 120,
+          "materialHash": "912a904de1ee4cc675dd6b3cc85df5e8880f5f7842fb05d4d2423dd8716ffd5e"
         },
         {
           "material": "Warm cream whiskers",
           "attributes": {
-            "POSITION": "3496d0265e3335da5c9de18ac49db59e67d9baf5274f08e27ac78fddae84d15f",
-            "NORMAL": "757ff7d90779fd59f31e801956f2db3a86b556f11b7fbaaf3d6b3cb2788a0ff4"
+            "POSITION": "ab51c6c86ad969708c956c6768cbd1fce985b4b475dd5dd85f9489307fecc0b8",
+            "NORMAL": "935c978f5dbd953dde7353edcf0d045a3ed1502d83c02eaad5b07d396e47ab05"
           },
-          "topology": "3a3cfa3e5e2cfa7652f5214a130cf0b8e236ec541efa46b3136e69e2af9a5b84",
-          "triangles": 414,
-          "materialHash": "0ddfd291a865847a71df8bd6c3a7fb0e9f39798e356f623eea8e23fd17c1f1f1"
+          "topology": "cd04e224f5960484df0c9f37053b13e788db07ed5a217fd349c98de6b5c62e38",
+          "triangles": 240,
+          "materialHash": "8e1d538cf0837ec6328959682199718c40ff35d8260139ee920cf65944eb7ea4"
         },
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "2cf06630eb9886e4b3a46aefab2f896435eaaea0ea59ee4893a69e7a44c06a77",
-            "NORMAL": "1f887422972de5caf29f83e5401c87649889ba24f96fc5e32f3be71b7a5c635d",
-            "TEXCOORD_0": "8208ead9dc7c432033d1579e891605deb29535bb9f65f437fa1f97da1809d29d"
+            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
+            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
-          "topology": "096fed5268b03c55da595dd8faeffdb00af110602a001c3defe0bbac0e66a23b",
+          "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
           "triangles": 5254,
           "materialHash": "6537d7f12ca22062a19dd8d96188c5c7c0373afd966dfae5988a1e208a2b5d0b"
         }
       ],
       "images": [
-        "2e1eff12603ecf47b3b5ab68fa5448641615a5b5c32f9faa68a9509bc7cf9641"
+        "733ec3eb78e73c38234119314abf6513c4fab3f132e0f4a3d11afa4deea311e5",
+        "a8e63234098b351cafbce40efba26dce9062fc93e5122eb590d86265c67f7f08",
+        "806ce142df059dcae601537c3d301629d4aea174a579315025e3b5ec90ec2ffb"
       ]
     },
     "black": {
@@ -144,69 +148,70 @@
         {
           "material": "Cat eyes · runtime",
           "attributes": {
-            "POSITION": "07ac206c61469d4b7490d114b34fbb6f3b7589167de5f1e0dc8a703ef4da8297",
-            "NORMAL": "64b57b31620c66fcc7652c07091c41db5d9b6a259738cac433a0123fc4fe2212",
-            "TEXCOORD_0": "355be3627e8c9cbbf9c96981f51dd40aeecb3f949484d147a308425bda390b7f"
+            "POSITION": "d747a777ff208addde8214e0161898cf0e1f75309361eafc55f1fbf6edadb43f",
+            "NORMAL": "98c7bd58d5d98f2aba7de188c149c45359e295c2d44c59096e55ce49ad25392b",
+            "TEXCOORD_0": "d0ae59011b8bb85f7aa4fa403f0cf71463e3f352f5cfb956953923edfeab33dc"
           },
-          "topology": "488fd214db063cac9f760c78b9379ee10ae5bc1ce8b926f7093ebd065b9eed81",
-          "triangles": 564,
-          "materialHash": "9e73c66f66fdbbd2e17950d6f9004bdca735578048316373171b6b513d74a693"
+          "topology": "8b41cf96ba4c135192addef4940fecd15f30c56e343a6190fb8dcb4d923cf759",
+          "triangles": 576,
+          "materialHash": "ab33523f944557db5a623aaca27bf6f043cd4b6ac5c4bc90c89fb99552fb71ab"
         },
         {
           "material": "Muted rose nose",
           "attributes": {
-            "POSITION": "e68f907223c3dfabeedfa7c9481f0203c3a71c1c40c924240d7387e5e4dea73c",
-            "NORMAL": "45dee1afff6fc0fbb9df3d9454bf932d67e8012a7c6732547db22681443bb151"
+            "POSITION": "b64fd0d1dfecc635b1c9f37b99df40ba3ff324ce342152f9aa4449da6fa077d6",
+            "NORMAL": "dbce11af9d9d5a3abe1405c7a6d4aba4353fbd8147cdec6ca673157e625d568c"
           },
-          "topology": "ceedd696059fbea6a8c2d867f21f98b6a45f20f997b3da0648ecd9bd9229416f",
-          "triangles": 98,
-          "materialHash": "ac1d6f38e9a740404c1607eaf96a4dcea2da3757e36fdc91fd7f786e0ba89272"
+          "topology": "e2ee64abe0094fc95d9f2b4dea28acc9c0915604dde7cee0c832ce2259b93a0e",
+          "triangles": 90,
+          "materialHash": "95a72b38a31536f0425e711696888f2f5dde82fcff9673e5b4501078df1515f2"
         },
         {
           "material": "Sepia facial detail",
           "attributes": {
-            "POSITION": "ae772fe397ae83d0c42d28e16c563bbd4066c6372a608443bd216eeef3fd8efb",
-            "NORMAL": "49c909fe22d39e0ecafaa2f4f1567f7d4aea156ae1c849faea26b4f7b3924a25"
+            "POSITION": "82d6c26ecc8bd51ae5b33b8eb1ba028d9d95774034c53e0f546fd15c44738e16",
+            "NORMAL": "1297c6151131abd93c81562a3e3b27069187beaca58849e861d90a7f45e24180"
           },
-          "topology": "6154d0e6704b89c6bd6e2e64674298eca297370dc248a6db5b0e5b9ae28e9a83",
-          "triangles": 336,
-          "materialHash": "543e61a90b886530e796327c27fdf62da5ddbe61531d5f79745df202fac2b625"
+          "topology": "87fcec559d22e84237725fc1a616f8fb4c8417c3a82216acb94944d74f487e6c",
+          "triangles": 216,
+          "materialHash": "2fd55e65f34334e58032615a2f6ab57ef8733980f9cbe9976e8ec20dc3131b7d"
         },
         {
           "material": "Soft eye catchlight",
           "attributes": {
-            "POSITION": "73ef8d58b334cc2201ddadfe90f8ebe22954c09e3056dfaa732395421318dede",
-            "NORMAL": "02ab42ef0f5f74c105b46fdcc5adc7a1d67618571efd9b4ff921371b6553353d",
-            "TEXCOORD_0": "e95befca7331579a04bac1a50416c1db69ee63449714cf3a3f60cb4d39b91992"
+            "POSITION": "050a581110e219bbfcf5ce18341b78ae200af18577a110ba6aac26ea2c577824",
+            "NORMAL": "53d0c136173a91110c31444bc57384f84f696d9617f23645d2a4855a9a88e92d"
           },
-          "topology": "5ac69681c7a979e1a6b2b8bd1d792609654e4433b567cf364e211e4b29f5f9d0",
-          "triangles": 220,
-          "materialHash": "d661af1f866145adc1f3164fd93024f7df685bba6102164a47403016e3a3680c"
+          "topology": "710da41d013ec52a537533bde9616638723ec83a0fbcb129651b13ee31ab4137",
+          "triangles": 120,
+          "materialHash": "912a904de1ee4cc675dd6b3cc85df5e8880f5f7842fb05d4d2423dd8716ffd5e"
         },
         {
           "material": "Warm cream whiskers",
           "attributes": {
-            "POSITION": "3496d0265e3335da5c9de18ac49db59e67d9baf5274f08e27ac78fddae84d15f",
-            "NORMAL": "757ff7d90779fd59f31e801956f2db3a86b556f11b7fbaaf3d6b3cb2788a0ff4"
+            "POSITION": "ab51c6c86ad969708c956c6768cbd1fce985b4b475dd5dd85f9489307fecc0b8",
+            "NORMAL": "935c978f5dbd953dde7353edcf0d045a3ed1502d83c02eaad5b07d396e47ab05"
           },
-          "topology": "3a3cfa3e5e2cfa7652f5214a130cf0b8e236ec541efa46b3136e69e2af9a5b84",
-          "triangles": 414,
-          "materialHash": "0ddfd291a865847a71df8bd6c3a7fb0e9f39798e356f623eea8e23fd17c1f1f1"
+          "topology": "cd04e224f5960484df0c9f37053b13e788db07ed5a217fd349c98de6b5c62e38",
+          "triangles": 240,
+          "materialHash": "8e1d538cf0837ec6328959682199718c40ff35d8260139ee920cf65944eb7ea4"
         },
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "2cf06630eb9886e4b3a46aefab2f896435eaaea0ea59ee4893a69e7a44c06a77",
-            "NORMAL": "1f887422972de5caf29f83e5401c87649889ba24f96fc5e32f3be71b7a5c635d",
-            "TEXCOORD_0": "8208ead9dc7c432033d1579e891605deb29535bb9f65f437fa1f97da1809d29d"
+            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
+            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
-          "topology": "096fed5268b03c55da595dd8faeffdb00af110602a001c3defe0bbac0e66a23b",
+          "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
           "triangles": 5254,
           "materialHash": "6537d7f12ca22062a19dd8d96188c5c7c0373afd966dfae5988a1e208a2b5d0b"
         }
       ],
       "images": [
-        "efa81fa9603c766d17c8e50e32e7b6ebc9b872741c9e6122c5e519b12ff5e6e8"
+        "4f91721e635c79438134faa8d2fce8d9c64d307c84a2defac96457d5800d062f",
+        "1bbd91a40181a03b31a32fccc6e935e5e45140a44e1250b49881fa3a00156a0f",
+        "c42146337c7b9760731f7f0b827b78bcc0182d51127ebf2299b2d0395e9e53cc"
       ]
     },
     "tabby": {
@@ -214,69 +219,70 @@
         {
           "material": "Cat eyes · runtime",
           "attributes": {
-            "POSITION": "07ac206c61469d4b7490d114b34fbb6f3b7589167de5f1e0dc8a703ef4da8297",
-            "NORMAL": "64b57b31620c66fcc7652c07091c41db5d9b6a259738cac433a0123fc4fe2212",
-            "TEXCOORD_0": "355be3627e8c9cbbf9c96981f51dd40aeecb3f949484d147a308425bda390b7f"
+            "POSITION": "d747a777ff208addde8214e0161898cf0e1f75309361eafc55f1fbf6edadb43f",
+            "NORMAL": "98c7bd58d5d98f2aba7de188c149c45359e295c2d44c59096e55ce49ad25392b",
+            "TEXCOORD_0": "d0ae59011b8bb85f7aa4fa403f0cf71463e3f352f5cfb956953923edfeab33dc"
           },
-          "topology": "488fd214db063cac9f760c78b9379ee10ae5bc1ce8b926f7093ebd065b9eed81",
-          "triangles": 564,
-          "materialHash": "9e73c66f66fdbbd2e17950d6f9004bdca735578048316373171b6b513d74a693"
+          "topology": "8b41cf96ba4c135192addef4940fecd15f30c56e343a6190fb8dcb4d923cf759",
+          "triangles": 576,
+          "materialHash": "ab33523f944557db5a623aaca27bf6f043cd4b6ac5c4bc90c89fb99552fb71ab"
         },
         {
           "material": "Muted rose nose",
           "attributes": {
-            "POSITION": "e68f907223c3dfabeedfa7c9481f0203c3a71c1c40c924240d7387e5e4dea73c",
-            "NORMAL": "45dee1afff6fc0fbb9df3d9454bf932d67e8012a7c6732547db22681443bb151"
+            "POSITION": "b64fd0d1dfecc635b1c9f37b99df40ba3ff324ce342152f9aa4449da6fa077d6",
+            "NORMAL": "dbce11af9d9d5a3abe1405c7a6d4aba4353fbd8147cdec6ca673157e625d568c"
           },
-          "topology": "ceedd696059fbea6a8c2d867f21f98b6a45f20f997b3da0648ecd9bd9229416f",
-          "triangles": 98,
-          "materialHash": "ac1d6f38e9a740404c1607eaf96a4dcea2da3757e36fdc91fd7f786e0ba89272"
+          "topology": "e2ee64abe0094fc95d9f2b4dea28acc9c0915604dde7cee0c832ce2259b93a0e",
+          "triangles": 90,
+          "materialHash": "367414aea41717658d8c78fd471478e7a40e75f78b7254fdc4141af9f02dd259"
         },
         {
           "material": "Sepia facial detail",
           "attributes": {
-            "POSITION": "ae772fe397ae83d0c42d28e16c563bbd4066c6372a608443bd216eeef3fd8efb",
-            "NORMAL": "49c909fe22d39e0ecafaa2f4f1567f7d4aea156ae1c849faea26b4f7b3924a25"
+            "POSITION": "82d6c26ecc8bd51ae5b33b8eb1ba028d9d95774034c53e0f546fd15c44738e16",
+            "NORMAL": "1297c6151131abd93c81562a3e3b27069187beaca58849e861d90a7f45e24180"
           },
-          "topology": "6154d0e6704b89c6bd6e2e64674298eca297370dc248a6db5b0e5b9ae28e9a83",
-          "triangles": 336,
-          "materialHash": "543e61a90b886530e796327c27fdf62da5ddbe61531d5f79745df202fac2b625"
+          "topology": "87fcec559d22e84237725fc1a616f8fb4c8417c3a82216acb94944d74f487e6c",
+          "triangles": 216,
+          "materialHash": "a362d065198f10511820a7eeb029ca84c243321377672a181f635b26b2676c12"
         },
         {
           "material": "Soft eye catchlight",
           "attributes": {
-            "POSITION": "4ff71e6c033bcf8ef2995f7d08c4bcbce90e03344a05df51c29e6e46e5823b29",
-            "NORMAL": "afc0389239d6dba25e2d3fea0e04205a4efd44e4470498bffb48af880447cd7d",
-            "TEXCOORD_0": "5ca979c2b658916d33d9af68878e0bcbd42ec11e5a3fb68bf96509a27cbda7a9"
+            "POSITION": "050a581110e219bbfcf5ce18341b78ae200af18577a110ba6aac26ea2c577824",
+            "NORMAL": "53d0c136173a91110c31444bc57384f84f696d9617f23645d2a4855a9a88e92d"
           },
-          "topology": "ca43a40e5a60145b7cc0ae6318122bd25b8e5d02cf5bdba64cee83bd6c0d9d06",
-          "triangles": 220,
-          "materialHash": "d661af1f866145adc1f3164fd93024f7df685bba6102164a47403016e3a3680c"
+          "topology": "710da41d013ec52a537533bde9616638723ec83a0fbcb129651b13ee31ab4137",
+          "triangles": 120,
+          "materialHash": "912a904de1ee4cc675dd6b3cc85df5e8880f5f7842fb05d4d2423dd8716ffd5e"
         },
         {
           "material": "Warm cream whiskers",
           "attributes": {
-            "POSITION": "3496d0265e3335da5c9de18ac49db59e67d9baf5274f08e27ac78fddae84d15f",
-            "NORMAL": "757ff7d90779fd59f31e801956f2db3a86b556f11b7fbaaf3d6b3cb2788a0ff4"
+            "POSITION": "ab51c6c86ad969708c956c6768cbd1fce985b4b475dd5dd85f9489307fecc0b8",
+            "NORMAL": "935c978f5dbd953dde7353edcf0d045a3ed1502d83c02eaad5b07d396e47ab05"
           },
-          "topology": "3a3cfa3e5e2cfa7652f5214a130cf0b8e236ec541efa46b3136e69e2af9a5b84",
-          "triangles": 414,
-          "materialHash": "0ddfd291a865847a71df8bd6c3a7fb0e9f39798e356f623eea8e23fd17c1f1f1"
+          "topology": "cd04e224f5960484df0c9f37053b13e788db07ed5a217fd349c98de6b5c62e38",
+          "triangles": 240,
+          "materialHash": "8e1d538cf0837ec6328959682199718c40ff35d8260139ee920cf65944eb7ea4"
         },
         {
           "material": "Watercolor fur · runtime atlas",
           "attributes": {
-            "POSITION": "2cf06630eb9886e4b3a46aefab2f896435eaaea0ea59ee4893a69e7a44c06a77",
-            "NORMAL": "1f887422972de5caf29f83e5401c87649889ba24f96fc5e32f3be71b7a5c635d",
-            "TEXCOORD_0": "8208ead9dc7c432033d1579e891605deb29535bb9f65f437fa1f97da1809d29d"
+            "POSITION": "87b25f9187a43f732023b7de10dabc4403bc0f43a591267ea33febd085e7b2f6",
+            "NORMAL": "c9657a8db431aeb116aca11103deb382a23599848a965b2d86c4646c9a7b24c8",
+            "TEXCOORD_0": "e51577921680d198a0b6866bcd70b21d3bafe77835d888dc15ff23fe9e098c3e"
           },
-          "topology": "096fed5268b03c55da595dd8faeffdb00af110602a001c3defe0bbac0e66a23b",
+          "topology": "29eed1097d00da89388a28781fccb418330b2e14444cf76e2441f7f9bd9184ef",
           "triangles": 5254,
           "materialHash": "6537d7f12ca22062a19dd8d96188c5c7c0373afd966dfae5988a1e208a2b5d0b"
         }
       ],
       "images": [
-        "b6ca771312586efee7976782d7f6533ce1fecce234b58d3d97eb3c578d85ca9a"
+        "47f74a14666e9025d1749b6f0ea133a176cc8019c3af89abe2eee4e32cd4c370",
+        "b8dd09adfbc8647ba68d04f9e41d214f42af5c7a4f93a63c4553f05aaa17c916",
+        "103b520dcad71f64f68eaf526d0d081fac5961ff079dde3ed639b65218620b29"
       ]
     }
   }

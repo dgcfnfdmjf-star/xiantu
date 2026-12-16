@@ -299,3 +299,133 @@ def paint_atlas(body, fur, eye_mat, *, kind, palette, work, tail_points, size=10
     bake_report["atlasSha256"]=hashlib.sha256(Path(image.filepath_raw).read_bytes()).hexdigest()
     if not bake_report["geometryAndCornerNormalsUnchanged"]:raise RuntimeError("Atlas bake changed geometry or normals")
     return {"image":image,"eye_tile":eye_tile,"audit":bake_report,"layout":layout_report}
+
+
+# The Walk builder splits the *old* welded shell before sculpting. Paint in
+# that reference frame so both copies of each split keep the same markings.
+KITTEN_IRIS = {'orange': 'bb713d', 'calico': '9a7948', 'black': 'f5c262', 'tabby': '769953'}
+
+
+def kitten_atlas(kind, original, uv, faces, source, output):
+    """Transfer the watercolour wash and bake the eyes in glTF UVs."""
+
+    def smooth(a, b, v):
+        t = np.clip((v - a) / (b - a), 0, 1)
+        return t * t * (3 - 2 * t)
+
+    def mix(a, b, t):
+        return a + (np.asarray(b) - a) * np.asarray(t)[..., None]
+
+    size = 1024
+    image = bpy.data.images.load(str(source), check_existing=False)
+    assert tuple(image.size) == (size, size)
+    atlas = np.array(image.pixels[:], dtype=np.float32).reshape(size, size, 4)[::-1].copy()
+    bpy.data.images.remove(image)
+    pos = np.zeros((size, size, 3), dtype=np.float32)
+    valid = np.zeros((size, size), dtype=bool)
+    for face in faces:
+        tri = uv[face] * size
+        x0, y0 = np.floor(tri.min(0)).astype(int)
+        x1, y1 = np.ceil(tri.max(0)).astype(int)
+        a, b, c = tri
+        xx, yy = np.meshgrid(np.arange(x0, x1) + 0.5 - c[0], np.arange(y0, y1) + 0.5 - c[1])
+        ax, ay = a - c
+        bx, by = b - c
+        det = ax * by - bx * ay
+        assert abs(det) >= 2, 'Fur chart smaller than one texel'
+        u, v = (by * xx - bx * yy) / det, (ax * yy - ay * xx) / det
+        inside = (u >= -0.0001) & (v >= -0.0001) & (u + v <= 1.0001)
+        section = np.s_[y0:y1, x0:x1]
+        points = np.stack([u, v, 1 - u - v], axis=-1) @ original[face]
+        overlap = valid[section] & inside
+        if overlap.any():
+            assert np.max(np.linalg.norm(pos[section][overlap] - points[overlap], axis=1)) < 1e-4
+        pos[section][inside] = points[inside]
+        valid[section] |= inside
+    assert valid.mean() >= 0.25
+    x, y, z = pos[valid].T
+    x = np.abs(x)
+    dark = kind == 'black'
+    wash = {
+        'orange': [1, 0.70, 0.43],
+        'black': [0.24, 0.225, 0.288],
+        'calico': [0.99, 0.939, 0.846],
+        'tabby': [0.70, 0.619, 0.543],
+    }[kind]
+    # The review shader tints in approximate gamma-2 colour space.
+    colour = atlas[valid, :3] ** 1.1
+    forehead = smooth(0.066, 0.122, z) * smooth(0.683, 0.72, y) * (1 - smooth(0.07, 0.102, x))
+    colour = mix(colour, wash, 0.015 if kind == 'calico' else 0.13 if dark else 0.07 + 0.853 * forehead)
+    colour += [0.024, 0.022, 0.032] if dark else [0.002, 0, 0.009]
+    muzzle = (1 - smooth(0.63, 1.35, np.hypot((x - 0.032) / 0.059, (y - 0.628) / 0.040))) * smooth(
+        0.139, 0.189, z
+    )
+    colour = mix(colour, [0.36, 0.325, 0.39] if dark else [1, 0.902, 0.786], 0.68 * muzzle)
+    blush = np.exp(-(((x - 0.0965) / 0.034) ** 2) - ((y - 0.64) / 0.019) ** 2) * smooth(0.085, 0.14, z)
+    colour = mix(
+        colour, [0.64, 0.38, 0.40] if dark else [0.99, 0.486, 0.411], blush * (0.27 if dark else 0.35)
+    )
+    t = np.clip((y - 0.715) / 0.171, 0, 1)
+    inside = 1 - smooth(0.54, 1, abs(x - 0.094 - 0.033 * t) / (0.046 * (1 - t) ** 0.73 + 0.001))
+    inside *= (
+        smooth(0.741, 0.791, y)
+        * (1 - smooth(0.847, 0.876, y))
+        * smooth(0.034, 0.051, z)
+        * (1 - smooth(0.072, 0.122, z))
+    )
+    colour = mix(colour, [0.67, 0.395, 0.44] if dark else [0.972, 0.563, 0.51], 0.76 * inside)
+    if kind in ('orange', 'tabby'):
+        h = smooth(0.705, 0.78, y)
+        line = (x + 0.002 * np.sin(y * 123)) / (0.009 + 0.006 * h)
+        brush = np.exp(-(line**2)) * smooth(0.704, 0.747, y) * (1 - smooth(0.782, 0.822, y))
+        line = (x - 0.020 - 0.048 * smooth(0.724, 0.810, y)) / (0.007 + 0.007 * h)
+        brush += np.exp(-(line**2)) * smooth(0.719, 0.758, y) * (1 - smooth(0.777, 0.812, y))
+        ink = [0.327, 0.248, 0.196] if kind == 'tabby' else [0.81, 0.375, 0.151]
+        colour = mix(colour, ink, brush * smooth(0.075, 0.127, z) * 0.45)
+    bib = (
+        smooth(0.076, 0.141, z)
+        * (1 - smooth(0.05, 0.102, x))
+        * (1 - smooth(0.418, 0.565, y))
+        * smooth(0.115, 0.213, y)
+    )
+    toe = smooth(0.181, 0.223, z) * (1 - smooth(0.063, 0.094, y)) * (1 - smooth(0.121, 0.156, x))
+    seam = (1 - smooth(0.012, 0.053, abs(x - 0.027))) * smooth(0.106, 0.16, z) * (1 - smooth(0.235, 0.35, y))
+    colour = mix(
+        colour, [0.35, 0.302, 0.373] if dark else [1, 0.902, 0.791], np.maximum(0.29 * bib, 0.45 * toe)
+    )
+    colour *= 1 - seam[:, None] * [0.034, 0.053, 0.055]
+    colour *= [0.976, 0.951, 0.936] if kind == 'calico' else [0.995, 0.976, 0.965]
+    atlas[valid, :3] = np.clip(colour, 0, 1) ** (1 / 1.1)
+    # Carry colours seven texels past the UV borders for mipmaps.
+    filled = valid.copy()
+    for _ in range(7):
+        for axis, shift in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            take = ~filled & np.roll(valid, shift, axis)
+            atlas[take] = np.roll(atlas, shift, axis)[take]
+            filled |= take
+        valid[:] = filled
+    # Only a 32 px island fits inside the old fur packing. A small separate
+    # map keeps the lower crescent crisp in close-ups, with no fur bleeding
+    # into it at the 40 px in-game scale. Both pupils share one sampler.
+    edge = 128
+    axis = (np.arange(edge) + 0.5 - edge / 2) / (edge / 2 - 4)
+    u, v = np.meshgrid(axis, -axis)
+    iris = (np.array(list(bytes.fromhex(KITTEN_IRIS[kind]))) / 255) ** 2.2
+    eye = mix(iris * 0.38, iris * 0.91, smooth(0.22, 0.93, -v))
+    eye = mix(eye, [0.022, 0.013, 0.022], 1 - smooth(0.95, 1.03, np.hypot(u / 0.756, (v - 0.075) / 0.818)))
+    eye = mix(eye, [0.044, 0.021, 0.030], smooth(0.829, 0.971, np.hypot(u, v) + 0.036 * v))
+    eye = mix(eye, [0.016, 0.009, 0.014], 0.6 * smooth(0.52, 0.97, v))
+    eye += np.exp(-6 * ((u + 0.28) ** 2 + (v - 0.43) ** 2))[..., None] * [0.029, 0.024, 0.036]
+    eye = mix(eye, [0.78, 0.67, 0.48], 1 - smooth(0.055, 0.086, np.hypot(u - 0.28, v + 0.31)))
+    iris_map = np.ones((edge, edge, 4), dtype=np.float32)
+    iris_map[:, :, :3] = eye ** (1 / 2.2)
+    for pixels, filename, quality in ((atlas, output, 77), (iris_map, output.with_suffix('.iris.jpg'), 95)):
+        side = len(pixels)
+        image = bpy.data.images.new(filename.stem, width=side, height=side, alpha=False)
+        image.colorspace_settings.name = 'sRGB'
+        image.pixels.foreach_set(pixels[::-1].ravel())
+        image.filepath_raw = str(filename)
+        image.file_format = 'JPEG'
+        image.save(quality=quality)
+        bpy.data.images.remove(image)
+    return 0.5 - 4 / edge

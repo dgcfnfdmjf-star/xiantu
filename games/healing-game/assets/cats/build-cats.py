@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Original seated cats, generated entirely with Blender Python.
 
+For the current kittens use scripts/cat-walk/build.py. This legacy entry
+produces the unrigged V9.5 source and overwrites the output files.
+
 Run with Blender 4.3+: blender --background --factory-startup --python
 games/healing-game/assets/cats/build-cats.py -- --kind orange
 Supported kinds: orange, calico, black and tabby. Their posed surfaces are shared.
