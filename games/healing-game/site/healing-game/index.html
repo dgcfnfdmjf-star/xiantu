@@ -4563,7 +4563,7 @@
 </script>
 <script>
 /* V9.7 asset content hashes + lazy chunk loader */
-window.__assetHashes = {"cats/black-cat.glb": "638961b6", "cats/calico-cat.glb": "06519cc9", "cats/orange-cat.glb": "2e8dda25", "cats/tabby-cat.glb": "847cb3fe", "chunks/cats-runtime.js": "428519e4", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "b4cfbfab", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "8bde9f58", "chunks/l6-cutscene.js": "aa95daec", "chunks/l7-chapter.js": "72ea70c0", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
+window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb": "7e04cafd", "cats/orange-cat.glb": "90816650", "cats/tabby-cat.glb": "f8283f86", "chunks/cats-runtime.js": "5f44e687", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "61c8cdad", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "8bde9f58", "chunks/l6-cutscene.js": "aa95daec", "chunks/l7-chapter.js": "72ea70c0", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
  * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L7 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
@@ -4943,6 +4943,18 @@ window.__assetHashes = {"cats/black-cat.glb": "638961b6", "cats/calico-cat.glb":
     disk('#fff2d6', -.31, -.31, .222); disk('#f0dbbd', .28, .31, .079);
   }
 
+  // The halo must stay behind the face. Fade its lower edge before the grass
+  // can clip it, even at the widest pulse (.32 / 1.7 of a sprite below centre).
+  function haloTexture() {
+    return spriteTex(function (g) {
+      g.drawImage(H.glowTex.image, 0, 0, 64, 64);
+      var fade = g.createLinearGradient(0, 32, 0, 43);
+      fade.addColorStop(0, '#fff'); fade.addColorStop(1, 'transparent');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = fade; g.fillRect(0, 0, 64, 64);
+    });
+  }
+
   function matsFor(kind) {
     if (mats[kind.id]) return mats[kind.id];
     var rare = kind.rare, pearl = kind.id === 'white', black = kind.id === 'black';
@@ -4954,6 +4966,7 @@ window.__assetHashes = {"cats/black-cat.glb": "638961b6", "cats/calico-cat.glb":
       var m = flat(color, rare ? 0x20140b : black ? 0x060408 : 0x120e0d);
       m.vertexColors = !!painted;
       // Keep the pearl and gold distinguishable under the island's bright sun.
+      m.customProgramCacheKey = function () { return 'garden-kitten-wash'; };
       m.onBeforeCompile = function (s) {
         s.fragmentShader = s.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
           'gl_FragColor = vec4( mix( outgoingLight, diffuseColor.rgb, .49 ), diffuseColor.a );');
@@ -5002,7 +5015,7 @@ window.__assetHashes = {"cats/black-cat.glb": "638961b6", "cats/calico-cat.glb":
       pink: coat(black ? 0xb87583 : 0xf3acb6), left: coat(sky), right: coat(coral), eye: iris,
       nose: new T.MeshBasicMaterial({ color: black ? 0xea999b : 0xc67575 }),
       mouth: new T.MeshBasicMaterial({ color: black ? 0xdba39b : 0x74423f }),
-      halo: rare ? new T.SpriteMaterial({ map: H.glowTex, color: 0xfff0b0, transparent: true, opacity: .28,
+      halo: rare ? new T.SpriteMaterial({ map: haloTexture(), color: 0xfff0b0, transparent: true, opacity: .28,
         blending: T.AdditiveBlending, depthTest: true, depthWrite: false }) : null
     });
   }
