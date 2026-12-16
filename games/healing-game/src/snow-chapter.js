@@ -139,6 +139,12 @@
     }
     var segs=Math.max(2,Math.ceil(dl/.24));
     for(var s=1;s<segs;s++){var u=s/segs,v=1-u;pts.push([v*v*from[0]+2*v*u*mx+u*u*to[0],v*v*from[1]+2*v*u*mz+u*u*to[1]]);}
+    // Put the stones and the walk on the same arc around each lantern.
+    if(lantern)for(var j=1;j<pts.length;j++){
+      var point=pts[j],vx=point[0]-lx,vz=point[1]-lz,r=Math.hypot(vx,vz)||1;
+      var push=Math.max(0,.46-r);
+      point[0]+=push*vx/r;point[1]+=push*vz/r;
+    }
     pts.push(to);
     return pts;
   }
@@ -269,38 +275,36 @@
       var hi=lo+1,p=points[lo],q=points[hi];
       var u=(d-dist[lo])/Math.max(1e-8,dist[hi]-dist[lo]);
       // Extrapolate the first/last tangent for a paw straddling an endpoint.
-      return {x:p[0]+(q[0]-p[0])*u,z:p[1]+(q[1]-p[1])*u,
-        yaw:yaw[lo]+(yaw[hi]-yaw[lo])*Math.max(0,Math.min(1,u)),d:d,atDistance:atDistance};
+      // Lift the tail as the apron narrows. The remaining distance also
+      // reconstructs this cue exactly on a backwards seek in the film.
+      var z=p[1]+(q[1]-p[1])*u;
+      return {x:p[0]+(q[0]-p[0])*u,z:z,
+        yaw:yaw[lo]+(yaw[hi]-yaw[lo])*Math.max(0,Math.min(1,u)),d:d,atDistance:atDistance,
+        tuck:1-Math.min(T.MathUtils.smoothstep(dist[n]-d,.42,1.05),T.MathUtils.smoothstep(z,-2.06,-1.6))};
     }
     return {duration:time[n],at:at};
   }
   function route(c){
     var L=lanterns[c.k.lantern],u=L.u,j;
     var pts=spurPoints(c.spot,pathAt(u),L);
-    // Favour the outside edge of the stones beside each lantern.
-    for(j=1;j<pts.length-1;j++){
-      var p=pts[j],dx=p[0]-L.g.position.x,dz=p[1]-L.g.position.z,r=Math.hypot(dx,dz)||1;
-      var push=Math.min(.19,Math.max(0,.42-r));
-      p[0]+=push*dx/r;p[1]+=push*dz/r;
-    }
     // The kitten first steps along its waiting gaze, then follows the spur.
     var yaw=c.root.rotation.y;
     pts.splice(1,0,[c.spot[0]+.09*Math.sin(yaw),c.spot[1]+.09*Math.cos(yaw)]);
-    var h=c.home,face=homeYaw(c),door=pathAt(1),approach=.18;
+    var h=c.home,face=homeYaw(c),door=pathAt(1),approach=.14;
     // The last spur already meets the porch. Crossing to the door and back
     // here would double back across the other returning kittens.
     if(c.k.lantern!==R.LANTERNS-1){
-      var steps=Math.ceil((.89-u)*20);
-      for(j=1;j<=steps;j++)pts.push(pathAt(u+(.89-u)*j/steps));
+      var steps=Math.ceil((.84-u)*20);
+      for(j=1;j<=steps;j++)pts.push(pathAt(u+(.84-u)*j/steps));
       // Follow the front edge of the porch until the whole kitten clears
       // the corner of the cabin, then arc into the outer sleeping spots.
       if(h[0]>door[0]+.7){
-        pts.push(door,[h[0]+.29*(door[0]-h[0]),door[1]],[h[0]-.13,h[1]-.25]);
-        approach=.15;
+        pts.push([door[0],-2.18],[.11,-2.23],[h[0]-.18,h[1]+.01]);
+        approach=.11;
       }else if(h[0]<door[0]-.7){
-        pts.push([door[0],door[1]+.05],[h[0]+.30*(door[0]-h[0]),door[1]+.02],[h[0]+.16,h[1]-.25]);
-        approach=.19;
-      }else pts.push(door,[h[0]+.32*(door[0]-h[0]),door[1]]);
+        pts.push([door[0],-2.16],[-.92,-2.2],[h[0]+.22,h[1]-.03]);
+        approach=.10;
+      }else pts.push([door[0],-2.16],[h[0]+.19,-2.18]);
     }else{
       pts.pop();
       pts.push([door[0],h[1]-.37],[h[0]+.16,h[1]-.38]);
@@ -310,7 +314,13 @@
     var o=c.owner;
     return {path:walkPath(pts),time:-.25,d:0,lead:o&&o.catLookYaw||0,pitch:o&&o.catLookPitch||0,interest:o&&o.catInterest||0};
   }
-  function homeYaw(c){return Math.atan2(-.2-c.home[0]*.12,1);}
+  // Outer spots are too close to the corners for a full turn. Sit in
+  // profile there, watching the path over the near shoulder.
+  function homeYaw(c){
+    if(c.home[0]>CABIN.x+.7)return 1.48;
+    if(c.home[0]<CABIN.x-.7)return -1.24;
+    return Math.atan2(-.2-c.home[0]*.12,1);
+  }
   function sitHome(c){c.walk=null;c.notice=0;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);c.marker.visible=false;}
   function sitWaiting(c){c.walk=null;c.notice=0;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);c.marker.visible=true;if(c.owner)c.owner.curl=0;}
   function homeCount(){return cats.filter(function(c){return progress().home.indexOf(c.k.id)>=0&&!c.walk;}).length;}
@@ -473,7 +483,9 @@
         if(c.owner){
           if(w)c.owner.catRoute=q;
           else if(!c.owner.catStand)c.owner.catRoute=null;
-          c.owner.catLookYaw=lead;c.owner.catLookPitch=pitch;c.owner.catInterest=notice;c.owner.catBank=w?lead*1.8:0;
+          var homeLook=w?T.MathUtils.smoothstep(w.time-w.path.duration,-.38,0):c.marker.visible?0:1;
+          c.owner.catLookYaw=lead-.42*homeLook*Math.sin(homeYaw(c));
+          c.owner.catLookPitch=pitch;c.owner.catInterest=notice;c.owner.catBank=w?lead*1.8:0;
           var wantCurl=!w&&s.home.indexOf(c.k.id)>=0&&finDone&&!(c.owner.catStand>.05)?1:0;
           c.owner.curl=(c.owner.curl||0)+(wantCurl-(c.owner.curl||0))*Math.min(1,dt*1.6);
           if(c.owner.curl<.002&&!wantCurl)c.owner.curl=0;

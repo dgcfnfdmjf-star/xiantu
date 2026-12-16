@@ -27,8 +27,10 @@ function checkPaws(samples, label) {
     }
   }
   const contact = f.summarize(slip);
-  console.log(label, { contact, min, cadence });
+  const peakSlip = Math.max(...slip);
+  console.log(label, { contact, peakSlip, min, cadence });
   assert(contact.n > 100 && contact.p95 < .035, label + ' planted soles');
+  assert(peakSlip < .035, label + ' no isolated skating during support');
   assert(min > -.003 && cadence < 1e-5, label + ' floor and cadence');
 }
 
@@ -58,6 +60,41 @@ function snowTracks(film) {
   const tracks = {}, cs = window.__l6Cutscene;
   const api = film ? GardenCatMotion : GardenCatModels, key = film ? 'seek' : 'snowWalk';
   const apply = api[key];
+  // Project the actual skinned fur onto twelve horizontal axes. A positive
+  // interval gap on any one axis separates every triangle of the two skins,
+  // even where the ordinary axis-aligned boxes overlap at a corner.
+  const axes = Array.from({length:12}, (_, i) => [Math.cos(i*Math.PI/12), Math.sin(i*Math.PI/12)]);
+  const point = new THREE.Vector3(), seat = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  function footprint(owner) {
+    owner.root.updateWorldMatrix(true, true);
+    owner.catModel.updateMatrixWorld(true);
+    const bounds = Array(2*axes.length).fill(-Infinity);
+    owner.catModel.traverse(mesh => {
+      if (!mesh.isSkinnedMesh || !mesh.visible || mesh.material.name !== 'Watercolor fur · runtime atlas') return;
+      mesh.skeleton.update();
+      matrix.copy(owner.gaitRoot.parent.matrixWorld).invert().multiply(mesh.matrixWorld);
+      const {position, l2SeatPosition, catAnatomy} = mesh.geometry.attributes;
+      const stand = owner.catPose.stand.value;
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i);
+        __catTestSkinVertex(mesh, i, point);
+        if (stand < 1) {
+          seat.fromBufferAttribute(l2SeatPosition, i);
+          GardenCatPose.seatPoint(owner.catPose, seat, catAnatomy, i);
+          const weight = GardenCatPose.standAt ? GardenCatPose.standAt(stand, l2SeatPosition, catAnatomy, i) : stand;
+          point.lerp(seat, 1-weight);
+        }
+        point.applyMatrix4(matrix);
+        for (let a = 0; a < axes.length; a++) {
+          const projection = point.x*axes[a][0] + point.z*axes[a][1];
+          bounds[2*a] = Math.max(bounds[2*a], projection);
+          bounds[2*a+1] = Math.max(bounds[2*a+1], -projection);
+        }
+      }
+    });
+    if (!bounds.every(Number.isFinite)) throw Error('Missing or invalid kitten skin');
+    return bounds;
+  }
   if (film) cs.pause();
   api[key] = function (owner, ...args) {
     const result = apply.call(this, owner, ...args);
@@ -65,7 +102,7 @@ function snowTracks(film) {
     const action = owner.catWalkAction, {x, y, z} = root.position;
     owner.gaitRoot = root;
     const paws = owner.catStand === 1 ? stageProbe(owner, false, true) : null;
-    (tracks[id] ||= []).push({x, y, z, paws, yaw:root.rotation.y, lead:owner.catLookYaw,
+    (tracks[id] ||= []).push({x, y, z, paws, skin:footprint(owner), yaw:root.rotation.y, lead:owner.catLookYaw,
       phase:action.time / action.getClip().duration, stride:owner.catWalkStride * owner.catWalkScale,
       stand:owner.catStand, interest:owner.catInterest});
     return result;
@@ -90,11 +127,17 @@ function snowTracks(film) {
       for (const k of SnowChapter.debug().kittens) tap('snow-kitten-' + k.id);
       for (let i = 30; i < 18 * 60; i++) SnowChapter.update(1 / 60, i / 60);
     }
-    return tracks;
+    const cabin = axes.flatMap(([x,z]) => {
+      const center = -.5*x - 3.05*z, radius = .65*Math.abs(x) + .5*Math.abs(z);
+      return [center+radius, -center+radius];
+    });
+    return {tracks, cabin};
   } finally { api[key] = apply; }
 }
 
-function checkRoutes(tracks, label) {
+function checkRoutes({tracks, cabin}, label) {
+  const gap = (a,b) => Math.max(...a.map((max,i) => -b[i^1] - max));
+  let skinWall = Infinity, skinPair = Infinity;
   const angle = x => Math.abs(Math.atan2(Math.sin(x), Math.cos(x))) * 180 / Math.PI;
   // Measure the centre against the actual 1.3 x 1 cabin footprint and
   // the other actors at the same tick, including cats already asleep.
@@ -104,9 +147,11 @@ function checkRoutes(tracks, label) {
     let still = 0, peak = 0, cadence = 0, speed = 0, delta = 0;
     for (let i = 1; i < samples.length; i++) {
       const a = samples[i - 1], b = samples[i];
+      skinWall = Math.min(skinWall, gap(b.skin, cabin));
       wall = Math.min(wall, Math.hypot(Math.max(0, Math.abs(b.x+.5)-.65), Math.max(0, Math.abs(b.z+3.05)-.5)));
       for (const other of f.kinds) if (other !== id) {
         const p = tracks[other][i];
+        skinPair = Math.min(skinPair, gap(b.skin, p.skin));
         pair = Math.min(pair, Math.hypot(p.x-b.x, p.z-b.z));
       }
       const step = angle(b.yaw - a.yaw), d = Math.hypot(b.x - a.x, b.z - a.z);
@@ -132,7 +177,8 @@ function checkRoutes(tracks, label) {
     assert(samples.some(k => k.stand === 1 && Math.abs(k.lead) > .2), id + ' looks into bends');
     assert.equal(samples.at(-1).stand, 0, id + ' settles after arriving');
   }
-  console.log({label, wall, pair});
+  console.log({label, wall, pair, skinWall, skinPair});
+  assert(skinWall > 0 && skinPair > 0, label + ' leaves a separating plane between the moving coats and cabin');
   assert(wall > .16 && pair > .46, label + ' approaches leave room beside the wall and sleeping cats');
 }
 
