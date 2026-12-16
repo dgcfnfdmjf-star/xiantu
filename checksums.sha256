@@ -1605,7 +1605,7 @@ bc5264bc7b2ec9a3ea628eea84eacb5d675de16c4b84eb4131ad69ab1c9484b5  games/healing-
 c6cf8370619ab394d4db0446d2990ab3adc405d3ed170da13de524af5e0d4711  games/healing-game/tests/cat-gait-browser.cjs
 fa34955eda39df752da8fc62aeee5dbb2e28025d9d60dc593ed5d268182399c3  games/healing-game/tests/cat-gesture-browser.cjs
 8c088c050bb5377fc30672ad34b3bb761b9cccbcf2680957e796fb63fadfe6d5  games/healing-game/tests/cat-lure-browser.cjs
-b168ebeb6ceb1a3a7351c8ae20f14dc8af2694534447063e72f4d700e28ac8bc  games/healing-game/tests/cat-models-browser.cjs
+1d7661e67439acf654b09d29b1c0644c8f271e53d9cc02417e423239667554fe  games/healing-game/tests/cat-models-browser.cjs
 d0cfa5af4e937c2169662e34c0aab9c1e6a0b92de926271aba2114b274759e76  games/healing-game/tests/cat-models-fixture.cjs
 4cc2a690f4b49b7350e5ab9151882a9e715c260106fd76403b02a8b894e38214  games/healing-game/tests/cat-models-performance.cjs
 3a9e355519084793b4d887515e49235b29fb7ec7a2881d6c15bcd14410db2610  games/healing-game/tests/cat-posture-browser.cjs

@@ -396,28 +396,37 @@ async function rareValues() {
   const server = await f.server({ spawnSequence: ['glow', 'white', 'orange', 'calico', 'black', 'tabby'] });
   const test = await f.fresh(browser, { save: { level: 2, total: 0, ended: false, caught: { glow: 70, white: 50 }, companions: {} } });
   try {
-    await f.start(test, server.url); await ready(test.page); await test.page.waitForTimeout(1000);
-    const coats = await test.page.evaluate(() => ['white', 'glow'].map(id => {
-      const k = __kittens.list.find(cat => cat.kind.id === id);
-      const other = __l2Stage.build(k.kind), eye = k.eyes[0];
-      const tex = eye.material.map.image.getContext('2d');
-      const color = (x, y) => Array.from(tex.getImageData(x, y, 1, 1).data);
-      const glow = k.halo && k.halo.material.map.image;
-      const alpha = y => glow.getContext('2d').getImageData(glow.width / 2, y, 1, 1).data[3];
-      const soles = k.legs.map(leg => {
-        leg.geometry.computeBoundingBox();
-        return leg.position.y + leg.geometry.boundingBox.min.y;
+    await f.start(test, server.url);
+    // A spawn can start walking or hopping after only half a second.
+    // The unrotated sole bound is valid at rest. Read both actors in
+    // the same browser tick as the state check, before another step.
+    const resting = await test.page.waitForFunction(() => {
+      const cats = ['white', 'glow'].map(id => __kittens.list.find(cat => cat.kind.id === id));
+      if (!cats.every(k => k && k.state === 'idle' && !k.moving && k.catStand === 0)) return false;
+      return cats.map(k => {
+        const other = __l2Stage.build(k.kind), eye = k.eyes[0];
+        const tex = eye.material.map.image.getContext('2d');
+        const color = (x, y) => Array.from(tex.getImageData(x, y, 1, 1).data);
+        const glow = k.halo && k.halo.material.map.image;
+        const alpha = y => glow.getContext('2d').getImageData(glow.width / 2, y, 1, 1).data[3];
+        const soles = k.legs.map(leg => {
+          leg.geometry.computeBoundingBox();
+          return leg.position.y + leg.geometry.boundingBox.min.y;
+        });
+        return {
+          procedural: !k.catModel && k.inner.visible,
+          shared: eye.geometry === other.eyes[0].geometry && eye.material === other.eyes[0].material &&
+            k.legs[0].geometry === other.legs[0].geometry,
+          independent: eye !== other.eyes[0] && k.ears.length === 2 && k.ears[0] !== other.ears[0],
+          glint: color(22, 22), pupil: color(32, 32), ring: color(32, 57), soles,
+          halo: k.halo && k.halo.position.z < 0 && k.halo.material.depthTest && !k.halo.material.depthWrite,
+          haloFade: glow && [alpha(glow.height / 2), alpha(glow.height * (.5 + k.halo.position.y / 1.7))]
+        };
       });
-      return {
-        procedural: !k.catModel && k.inner.visible,
-        shared: eye.geometry === other.eyes[0].geometry && eye.material === other.eyes[0].material &&
-          k.legs[0].geometry === other.legs[0].geometry,
-        independent: eye !== other.eyes[0] && k.ears.length === 2 && k.ears[0] !== other.ears[0],
-        glint: color(22, 22), pupil: color(32, 32), ring: color(32, 57), soles,
-        halo: k.halo && k.halo.position.z < 0 && k.halo.material.depthTest && !k.halo.material.depthWrite,
-        haloFade: glow && [alpha(glow.height / 2), alpha(glow.height * (.5 + k.halo.position.y / 1.7))]
-      };
-    }));
+    });
+    const coats = await resting.jsonValue();
+    await resting.dispose();
+    await ready(test.page); await test.page.waitForTimeout(1000);
     for (const c of coats) {
       assert(c.procedural && c.shared && c.independent, 'visible procedural actors share resources and keep separate blink and ear pivots');
       assert(c.glint[0] > 235 && c.pupil[0] < 65 && c.ring[2] > c.pupil[2] + 60, 'catchlight and cool iris surround a dark pupil');
