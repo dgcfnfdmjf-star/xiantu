@@ -898,10 +898,10 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
   // Approach offsets relative to the fixed sleep spots. The later arrivals
   // need room to pass the first two kittens before they cross the porch.
   var KIT_APPROACH = [
-    { entry: [-.35, .05], bend: [-.245, -.19], lead: .16, yaw: .28 },
+    { entry: [-.35, .24], bend: [-.24, -.06], lead: .09, yaw: 1.10 },
     { entry: [.46, -.15], bend: [.322, -.19], lead: .16, yaw: -.32 },
-    { entry: [-.07, .45], bend: [.18, -.23], lead: .25, yaw: .42 },
-    { entry: [.33, .20], bend: [.32, -.11], lead: .14, yaw: -.33 }
+    { entry: [.06, .27], bend: [.11, .06], lead: .04, yaw: -1.40 },
+    { entry: [.36, .12], bend: [.22, .01], lead: .11, yaw: -.99 }
   ];
   function standIn(parent, color) {
     var g = new T.Group(), m = new T.MeshLambertMaterial({ color: color }), ink = new T.MeshBasicMaterial({ color: 0x2a2230 });
@@ -930,8 +930,8 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
       // Leave the waiting spot on a diagonal instead of stepping directly
       // sideways onto the centreline and then having to turn 90 degrees.
       var route = [start, at(lerp(d0, d1, 1 / 3)), at(lerp(d0, d1, 2 / 3)), at(d1)];
-      // Follow the apron into a small hook. The last tangent faces away
-      // from the cabin, so all four can plant their feet before curling up.
+      // Fan out on the apron. The last tangent of each route leaves
+      // space for the full tail beside the wall and already sleeping cats.
       var turn = KIT_APPROACH[i];
       route.push([home[0] + turn.entry[0], home[1] + turn.entry[1]],
         [home[0] + turn.bend[0], home[1] + turn.bend[1]],
@@ -961,7 +961,8 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
       var look = k.look * (1 - ease(ramp(t, k.start, k.start + .4)));
       var lead = clamp(K.path.at(clock + .2).yaw - p.yaw, -.38, .38);
       o.catBank = 1.8 * lead;
-      o.catLookYaw = lerp(lead, .3 * K.lookSide, look);
+      var homeLook = ease(ramp(t, k.arrive - .38, k.arrive + .15));
+      o.catLookYaw = lerp(lead, .3 * K.lookSide, look) - .44 * homeLook * Math.sin(KIT_APPROACH[K.i].yaw);
       o.catLookPitch = -.16 * look;
       o.catInterest = look;
       o.catSettling = k.home;

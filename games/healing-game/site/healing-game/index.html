@@ -4563,7 +4563,7 @@
 </script>
 <script>
 /* V9.7 asset content hashes + lazy chunk loader */
-window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb": "7e04cafd", "cats/orange-cat.glb": "90816650", "cats/tabby-cat.glb": "f8283f86", "chunks/cats-runtime.js": "7072eec6", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "aeedfd4e", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "4f177b89", "chunks/l6-cutscene.js": "d3f101c0", "chunks/l7-chapter.js": "96c20efa", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
+window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb": "7e04cafd", "cats/orange-cat.glb": "90816650", "cats/tabby-cat.glb": "f8283f86", "chunks/cats-runtime.js": "51b461e0", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "f7172670", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "35c44e0b", "chunks/l6-cutscene.js": "cb203da4", "chunks/l7-chapter.js": "96c20efa", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
  * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L7 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
@@ -4869,7 +4869,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
 
   /* Procedural kittens in kittens.js. Snowball and Starlight always use these
    * meshes. The four Blender coats use them while loading or on a failed load.
-   * All geometry, vertex washes and eye textures are shared across instances. */
+   * Geometry, vertex washes and eye textures are shared except the moving tail tube. */
   var G = null, group = null, mats = {}, bushSpots = [], yarnMat = null, yarnMat2 = null;
   var tmp = null, tmp2 = null;
   function flat(col, em) { return new T.MeshLambertMaterial({ color: col, emissive: em || 0x000000 }); }
@@ -4895,10 +4895,13 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     // Frontal projection keeps both catchlights circular on the domed lenses.
     for (var i = 0; i < p.count; i++) eye.attributes.uv.setXY(i, .5 + .5 * p.getX(i), .5 + .5 * p.getY(i));
     eye.scale(.046, .044, .030);
-    function curve(points, segments, radius) {
-      return new T.TubeGeometry(new T.CatmullRomCurve3(points.map(function (a) {
+    function spline(points) {
+      return new T.CatmullRomCurve3(points.map(function (a) {
         return new T.Vector3(a[0], a[1], a[2]);
-      })), segments, radius, 8, false);
+      }));
+    }
+    function curve(points, segments, radius) {
+      return new T.TubeGeometry(spline(points), segments, radius, 8, false);
     }
     G = {
       ball: new T.SphereGeometry(1, 12, 8), head: new T.SphereGeometry(1, 32, 24),
@@ -4910,6 +4913,18 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
         [.262, -.216, .324], [.245, -.22, .41], [.203, -.226, .452], [.164, -.225, .461]], 24, .034),
       bush: new T.IcosahedronGeometry(.34, 1), yarn: new T.IcosahedronGeometry(.11, 1), wrap: new T.TorusGeometry(.108, .012, 4, 12)
     };
+    // Three guides for the same 25 rings. The middle one keeps the bend
+    // outside the thigh as the tip uncurls from beside the front foot.
+    G.wrapped = G.tail.parameters.path.getSpacedPoints(24);
+    G.flank = spline([[0, 0, 0], [.14, -.064, -.05], [.27, -.118, -.11], [.41, -.17, -.13],
+      [.48, -.195, -.10], [.503, -.182, -.026], [.491, -.105, .031], [.455, -.055, .057]]).getSpacedPoints(24);
+    G.perk = spline([[0, 0, 0], [0, -.018, -.09], [.005, -.002, -.202], [.014, .057, -.295],
+      [.013, .13, -.347], [-.01, .171, -.339], [-.015, .18, -.283], [.003, .145, -.249]]).getSpacedPoints(24);
+    G.rings = G.wrapped.map(function () { return new T.Vector3(); });
+    G.rim = Array.from({length: 9}, function (_, j) {
+      return [-Math.cos(j*Math.PI/4), Math.sin(j*Math.PI/4)];
+    });
+    G.frame = { q: new T.Quaternion(), t: new T.Vector3(), n: new T.Vector3(), b: new T.Vector3(), r: new T.Vector3() };
     // Round the lower cheeks and the two muzzle pads. Leave the rear
     // half of the torso unchanged for the stage actor's tail attachment.
     p = G.head.attributes.position;
@@ -5010,6 +5025,12 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     var iris = new T.MeshBasicMaterial({ map: spriteTex(function (g) {
       g.fillStyle = '#382734'; g.fillRect(0, 0, 64, 64); drawKittenEye(g, kind.id, 32, 32, 32);
     }) });
+    // A closed eye reads as a dark line. Sample the pupil alone once the
+    // eyelid has compressed the lens, without editing the shared texture.
+    iris.onBeforeCompile = function (shader) {
+      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\nif (length(modelMatrix[1].xyz) < .62 * length(modelMatrix[0].xyz)) vUv = vec2(.5);');
+    };
     return (mats[kind.id] = {
       body: body, head: head, leg: leg, fur: coat(fur), painted: coat(0xffffff, true),
       pink: coat(black ? 0xb87583 : 0xf3acb6), left: coat(sky), right: coat(coral), eye: iris,
@@ -5053,8 +5074,46 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     return { root: root, inner: inner, body: body, head: head, legs: legs, tail: tail, eyes: eyes, ears: ears, halo: halo };
   }
 
-  // Lightweight cats keep their shared geometry. Place each paw on a
-  // distance-driven stance/swing curve and support its tilted circular sole.
+  function releaseTail(k) {
+    // The actor survives level changes. Three uploads its buffers again
+    // on the next visible frame, retaining the exact curl across a pause.
+    if (k.tail.geometry !== G.tail) k.tail.geometry.dispose();
+  }
+
+  // Transport a circular cross-section along the bent centreline. Blending
+  // tube vertices directly would flatten or twist the rings as they turn.
+  // Reuse the shared rest mesh until this kitten actually begins to move.
+  function unfoldTail(tail, u) {
+    if (u === (tail.raised || 0)) return;
+    tail.raised = u;
+    if (tail.geometry === G.tail) {
+      tail.geometry = new T.BufferGeometry().copy(G.tail);
+      tail.frustumCulled = false;
+    }
+    var v = 1-u, frame = G.frame, rings = G.rings, data = tail.geometry.attributes;
+    var q = frame.q, t = frame.t, n = frame.n, b = frame.b, r = frame.r;
+    var i, j;
+    for (i = 0; i <= 24; i++) {
+      rings[i].copy(G.wrapped[i]).multiplyScalar(v*v).addScaledVector(G.flank[i], 2*u*v).addScaledVector(G.perk[i], u*u);
+    }
+    t.copy(G.tail.tangents[0]); n.copy(G.tail.normals[0]);
+    for (i = 0; i <= 24; i++) {
+      r.subVectors(rings[Math.min(24,i+1)], rings[Math.max(0,i-1)]).normalize();
+      n.applyQuaternion(q.setFromUnitVectors(t, r));
+      t.copy(r); b.crossVectors(t, n);
+      for (j = 0; j <= 8; j++) {
+        r.copy(n).multiplyScalar(G.rim[j][0]).addScaledVector(b, G.rim[j][1]);
+        data.normal.setXYZ(9*i+j, r.x, r.y, r.z);
+        r.multiplyScalar(.034).add(rings[i]);
+        data.position.setXYZ(9*i+j, r.x, r.y, r.z);
+      }
+    }
+    data.position.needsUpdate = data.normal.needsUpdate = true;
+    tail.children[0].position.copy(rings[24]);
+  }
+
+  // Place each paw on a distance-driven stance/swing curve and support
+  // its tilted circular sole.
   function poseLightKitten(k, t, dt, P, M) {
     var c = k.curl, soft = M.strength, s = P.sample(t, k.phase);
     var step = k.moving ? dt/.42 : -dt/.49;
@@ -5076,7 +5135,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     var wag = .05*s.tailTip*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
     k.inner.scale.y = 1 - k.crouch*.23 - c*.21;
     k.body.position.y = .24 - c*.028 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
-    k.body.position.x = .024*(g.wiggle || 0)*soft;
+    k.body.position.x = .042*(g.wiggle || 0)*soft;
     k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
     for (var i = 0; i < 4; i++) {
       var leg = k.legs[i], ph = (k.procPhase + (i%2 ? .5 : 0) + (i>=2 ? .25 : 0))%1;
@@ -5122,12 +5181,15 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
       k.ears[i].rotation.z = (i ? s.earR*soft+perk : s.earL*soft-perk);
       k.eyes[i].scale.y = 1 - .95*Math.max(c, g.lid, s.blink);
     }
-    // Swing the wrapped tail out behind the body before lifting it.
-    var raised = Math.max(stand, g.play*.79, lift);
+    // Kneading and interrupted swats can change the goal in a single tick.
+    var target = Math.max(stand, g.play*.76, lift), old = k.tail.raised || 0;
+    var raised = old + Math.max(-4*dt, Math.min(4*dt, target-old));
+    unfoldTail(k.tail, raised);
     // Counter the chest pitch during the coil so the curled tip stays
     // above the grass when the shoulders drop.
     var tip = .13*coil*soft*(1-raised);
-    k.tail.rotation.set(-.055 - wag - tip - 2.26*raised, (1.30+.20*Math.sin(a-.8))*raised + wag, .37*raised, 'YXZ');
+    k.tail.rotation.set(-.055 - wag - tip + raised*(.1+.05*Math.sin(a-.8))*soft,
+      wag, -.15*raised*Math.sin(2.7*t+k.phase)*soft, 'YXZ');
   }
   function buildBushes() {
     var greens = [flat(0x6fae6a, 0x0c1a0c), flat(0x86c07a, 0x0c1a0c), flat(0x5c9c68, 0x0c1a0c)];
@@ -5249,6 +5311,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     k.dead = true;
     if (window.GardenCatModels) window.GardenCatModels.remove(k);
     if (k.yarn) dropYarn(k);
+    releaseTail(k);
     group.remove(k.root);
     var i = kittens.indexOf(k); if (i >= 0) kittens.splice(i, 1);
   }
@@ -5316,11 +5379,15 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     lookAt(k, .55*bearing(k, c.x, c.z), 0, dt);
   }
   function stepTo(k, speed, dt) {
-    var d = Math.hypot(k.tx - k.x, k.tz - k.z);
-    if (d < .05) return true;
-    var error = bearing(k, k.tx, k.tz);
-    if (k.yarn) watchToy(k, dt);
-    else lookAt(k, .72*error, 0, dt);
+    // Chase the ball itself, stopping on a circle around it. Steering to
+    // the *original* near side instead can put the ball behind a turning cat.
+    var toy = k.state === 'lure' && k.yarn && k.yarn.position;
+    var x = toy ? toy.x : k.tx, z = toy ? toy.z : k.tz;
+    var d = Math.max(0, Math.hypot(x-k.x, z-k.z) - (toy ? .55 : 0));
+    var error = bearing(k, x, z), aligned = !toy || Math.abs(error) < .16;
+    if (toy) watchToy(k, dt);
+    if (aligned && (d < (toy ? .022 : .05) || (toy && k.timer <= 0))) return true;
+    if (!toy) lookAt(k, .72*error, 0, dt);
     var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(k.catStand || 0, .23, .94) : 1;
     var steering = Math.max(-2.15, Math.min(2.15, error * 5.8));
     var yawStep = steering * ready * dt;
@@ -5330,9 +5397,16 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     // approach radius must fit inside the remaining distance to avoid orbiting.
     var bend = T.MathUtils.smoothstep(Math.abs(error), .14, 1.24);
     var cruise = speed * (1 - bend) + Math.min(speed*.91, d*.86) * bend;
-    var target = Math.min(cruise, Math.sqrt(3.4 * Math.max(0, d-.049)), (d - .041) * 4.6);
+    // A quick trot for the last few tenths, braking just short of the
+    // yarn. Taper speed on a tight bend to leave room for the final step.
+    var target;
+    if (toy) {
+      // Include this tick's travel in the stopping distance, even at 24 Hz.
+      var remaining = Math.max(0, d-.018), brake = 3.2*dt;
+      target = Math.min(cruise, Math.sqrt(6.4*remaining + brake*brake) - brake, remaining*12);
+    } else target = Math.min(cruise, Math.sqrt(3.4 * Math.max(0, d-.049)), (d - .041) * 4.6);
     if (k.state === 'roam') target = Math.min(target, 2.2*Math.max(0,k.timer));
-    var drive = k.catDrive || 0, limit = (speed + 1.65)*dt;
+    var drive = k.catDrive || 0, limit = (speed + (toy ? 2.6 : 1.65))*dt;
     k.catDrive = drive + Math.max(-limit, Math.min(limit, target*ready - drive));
     var m = Math.min(d, k.catDrive*dt), heading = k.yaw - yawStep*.5;
     var wx = k.x + Math.sin(heading)*m, wz = k.z + Math.cos(heading)*m;
@@ -5341,9 +5415,53 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     resolve(k);
     k.moving = true;
     k.catWalkSpeed = speed;
-    k.catStarting = ready < 1;
-    // The target is inside an obstacle. Keep the original close-enough rule.
-    return Math.abs(k.x-wx) + Math.abs(k.z-wz) > 1e-4 && Math.hypot(k.tx-k.x, k.tz-k.z) < .5;
+    k.catStarting = ready < 1 || !aligned;
+    // The target is inside an obstacle. Allow a moment to get around it,
+    // then let the yarn roll to the paws once the kitten is facing it.
+    if (Math.abs(k.x-wx) + Math.abs(k.z-wz) <= 1e-4) return false;
+    return toy ? (Math.hypot(x-k.x, z-k.z) < 1.05 || k.timer < 15) && Math.abs(bearing(k,x,z)) < .16
+      : Math.hypot(k.tx-k.x, k.tz-k.z) < .5;
+  }
+
+  // The ten ordinary tosses can all be obstructed in a planted garden.
+  // Look closer, starting in front of the kitten, without consuming random
+  // draws. In a completely full ring, toss toward the middle of the island.
+  function nearbyToss(k) {
+    for (var i = 0; i < 24; i++) {
+      var a = Math.PI/2 - k.yaw + i*Math.PI/12;
+      var x = k.x + .6*Math.cos(a), z = k.z + .6*Math.sin(a);
+      if (freeSpot(x, z)) return a;
+    }
+    return Math.atan2(-k.z, -k.x);
+  }
+
+  function beginPlay(k) {
+    k.state = 'play'; k.playT = 0; k.timer = Infinity; k.y = 0; k.moving = false;
+    if (!k.yarn) return;
+    var p = k.yarn.position, gap = Math.hypot(p.x-k.x, p.z-k.z);
+    if (gap < .53 || gap > .61) k.yarn.rollFrom = {x:p.x, z:p.z};
+  }
+  function playWithYarn(k, dt) {
+    k.playT = (k.playT || 0) + dt;
+    if (!k.yarn) return;
+    if (k.yarn.rollFrom) {
+      var p = k.yarn.position, start = k.yarn.rollFrom;
+      var roll = T.MathUtils.smoothstep(k.playT, 0, .52);
+      p.x = start.x + (k.x + .57*Math.sin(k.yaw) - start.x)*roll;
+      p.z = start.z + (k.z + .57*Math.cos(k.yaw) - start.z)*roll;
+      if (roll === 1) k.yarn.rollFrom = null;
+    }
+    watchToy(k, dt);
+  }
+  function finishPlay(k) {
+    if (invitedKitten === k) invitedKitten = null;
+    dropYarn(k);
+    k.y = 0; k.playT = 0; k.moving = false;
+    k.state = 'idle'; k.timer = 1;
+  }
+  function restCoat(k) {
+    finishPlay(k);
+    k.hugFrom = 0; k.state = 'hug'; k.hugT = .9;
   }
 
   function springHop(k, dt) {
@@ -5401,7 +5519,10 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
       if (freeSpot(x, z)) break;
       a += 0.7;
     }
-    if (!freeSpot(x, z)) { x = k.x; z = k.z; }
+    if (!freeSpot(x, z)) {
+      a = nearbyToss(k);
+      x = k.x + .6*Math.cos(a); z = k.z + .6*Math.sin(a);
+    }
     if (k.yarn) dropYarn(k);
     var y = makeYarn();
     y.position.set(x, H.TOP_Y + 1.4, z);
@@ -5414,7 +5535,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
   }
   function hug(k) {
     if (k.dead || k.state === 'hug') return;
-    if (coatResting(k.kind)) { k.state = 'hug'; k.hugT = .9; H.toast(k.kind.name + '已陪玩4次，换一种毛色认识新朋友吧 ♡', 3000); return; }
+    if (coatResting(k.kind)) { restCoat(k); H.toast(k.kind.name + '已陪玩4次，换一种毛色认识新朋友吧 ♡', 3000); return; }
     if (invitedKitten === k) invitedKitten = null;
     S.companions[k.kind.id] = Math.min(4, (S.companions[k.kind.id] || 0) + 1);
     k.hugFrom = k.y; k.state = 'hug'; k.hugT = 0; k.moving = false;
@@ -5436,7 +5557,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
   }
   // Tapped-kitten logic: first tap tosses the yarn, second tap hugs
   function tapKitten(k) {
-    if (coatResting(k.kind)) { k.state = 'hug'; k.hugT = .9; H.toast(k.kind.name + '已陪玩4次，休息一下，别的朋友会来 ♡', 2800); return; }
+    if (coatResting(k.kind)) { restCoat(k); H.toast(k.kind.name + '已陪玩4次，休息一下，别的朋友会来 ♡', 2800); return; }
     if (invitedKitten && invitedKitten !== k && !invitedKitten.dead) {
       H.toast(invitedKitten.kind.name + '还在等你，点它头上的「再点抱抱」提示下方 ♡', 3000); kittenGuide(); return;
     }
@@ -5491,11 +5612,10 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
       }
     } else if (s === 'lure') {
       if (k.y > 0) k.y = Math.max(0, k.y - dt * 1.2);
-      if (stepTo(k, 1.1, dt) || k.timer <= 0) { k.state = 'play'; k.playT = 0; k.timer = Infinity; } // Ready until hugged; there is no hidden timing window.
+      if (stepTo(k, 1.1, dt)) beginPlay(k); // Ready until hugged; there is no hidden timing window.
     } else if (s === 'play') {
-      k.playT = (k.playT || 0) + dt;
-      if (k.yarn) watchToy(k, dt);
-      if (k.timer <= 0) { dropYarn(k); k.state = 'idle'; k.timer = 1; }
+      playWithYarn(k, dt);
+      if (k.timer <= 0) finishPlay(k);
     } else if (s === 'gather') {
       if (stepTo(k, 1.0, dt) || k.timer <= 0) { k.state = 'sleep'; k.moving = false; }
     } else if (s === 'sleep') {
@@ -5515,7 +5635,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     if (!k.moving) {
       k.catDrive = 0; k.catStarting = false;
       k.catBank = (k.catBank || 0) * Math.exp(-dt*8);
-      if (s !== 'idle' && s !== 'play' && s !== 'hide' && s !== 'hop') lookAt(k, 0, 0, dt);
+      if (s !== 'idle' && s !== 'play' && s !== 'lure' && s !== 'hide' && s !== 'hop') lookAt(k, 0, 0, dt);
     }
     var sc = k.size * Math.max(.01, k.fade), sy = 1;
     var soft = M ? M.strength : 1;
@@ -5526,9 +5646,12 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
         - .046*P.pulse(h, .32, .49, .56, .74) - .077*P.pulse(h, .79, .88, .88, 1.04));
     } else if (P && s === 'hop') {
       sy += soft * (.07*P.pulse(u, .15, .33, .51, .72) - .08*(P.pulse(u, 0, .13, .13, .23) + P.pulse(u, .74, .84, .84, 1)));
-    } else if (P && s === 'play') {
+    } else if (P && k.state === 'play') {
+      // Load the haunches and spring through the chest. Let the rear feet
+      // support the swat throughout, including the brief rebound.
       var beat = k.playT % (3.45 + .54*Math.sin(k.phase));
-      k.y = soft*.077*P.pulse(beat, .75, .905, .915, 1.085);
+      sy += soft * (-.069*P.pulse(beat, .18, .53, .72, .88)
+        + .048*P.pulse(beat, .74, .9, .94, 1.12) - .025*P.pulse(beat, 1, 1.13, 1.17, 1.4));
     }
     k.root.position.set(k.x, H.TOP_Y + k.y, k.z);
     k.root.rotation.y = k.yaw;
@@ -5805,7 +5928,7 @@ window.__assetHashes = {"cats/black-cat.glb": "7157dc9d", "cats/calico-cat.glb":
     var two = n === 2, bh = $('bfHud'), kh = $('kitHud'), nb = netButton();
     if (window.GardenPlay.setAmbientLevel) window.GardenPlay.setAmbientLevel(n);
     invitedKitten = null;
-    kittens.forEach(function (k) { if (k.state === 'lure' || k.state === 'play') { dropYarn(k); k.state = 'idle'; k.timer = 1; } });
+    kittens.forEach(function (k) { if (k.state === 'lure' || k.state === 'play') finishPlay(k); if (!two) releaseTail(k); });
     kittenGuide();
     hideButterflies(n !== 1);
     group.visible = two;
