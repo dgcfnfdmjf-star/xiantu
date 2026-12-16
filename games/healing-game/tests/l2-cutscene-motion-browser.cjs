@@ -306,8 +306,11 @@ function inspectIris(mesh) {
             assert.equal(s.face, 3, 'one set of eyes, nose and whiskers, ' + at);
             assert.equal(s.detailTriangles, 2072, 'one batched set of paw pads and facial details, ' + at);
             // The stage hides the 120 glint triangles and replaces the 216 baked
-            // details with the batch above. Only the walking anatomy adds 650+216.
-            assert.equal(s.triangles, 7362 - 120 - 216 + 2072 - (s.surface ? 0 : 866),
+            // details with the batch above. Opening the fused seated foreleg
+            // needs the 650 closure triangles. Only Walk adds the 216 shins.
+            const closures = s.surface || s.pawAction > .0001 ? 650 : 0;
+            const shins = s.surface ? 216 : 0;
+            assert.equal(s.triangles, 7362 - 120 - 216 + 2072 - 866 + closures + shins,
               'transition draws each surface exactly once, ' + at);
           } else assert(s.legs <= 0.65 * c.stand + 0.3 * c.bat + 1e-3 || c.bat > 0.5, 'procedural stride follows the stand ramp, ' + at);
           if (!n) continue;

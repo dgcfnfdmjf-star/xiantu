@@ -20,10 +20,14 @@ const MAX_JOINT_GAP = 0.015;
 // endpoints inside Haunch/Body (proximal ring 0) and RearPaw (distal ring 6).
 const MAX_SOCKET_EXPOSURE = 0.0;
 
-function measure(kind) {
-  const k = __kittens.list.find(k=>k.kind.id===kind && k.catModel);
+function measure(kind, gestures = false, pawsOnly = false) {
+  const k = typeof kind === 'string' ? __kittens.list.find(k=>k.kind.id===kind && k.catModel) : kind;
+  const frame = k.gaitRoot || k.root;
   k.root.updateWorldMatrix(true,true);
-  const inverse = new THREE.Matrix4().copy(k.root.parent.matrixWorld).invert();
+  // SkinnedMesh updates the inverse bind in updateMatrixWorld, even when
+  // diagnostic stepping runs between displayed frames.
+  k.catModel.updateMatrixWorld(true);
+  const inverse = new THREE.Matrix4().copy(frame.parent.matrixWorld).invert();
   const modelInverse = new THREE.Matrix4().copy(k.catModel.matrixWorld).invert();
   const point = new THREE.Vector3(), seated = new THREE.Vector3();
   const normBone = name => (name || '').replace(/[^a-zA-Z]/g, '');
@@ -163,6 +167,22 @@ function measure(kind) {
       if (!shoulder[s].length || !hip[s].length || !tailRoot.length || !edgeSets['elbow'+s].length || !edgeSets['wrist'+s].length) throw Error('Missing anatomical landmarks: '+s);
     }
     k.jointRig = { fur, cap, shin, grpTris, capTris, shoulder, hip, tailRoot, edgeSets, shinSide };
+    if (gestures && !pawsOnly) {
+      // Match physical rim copies by their shared Walk bind, never proximity
+      // in the presented frame. A detached cap must remain detectable.
+      const keys = new Map(), pairs = [];
+      for (const mesh of [fur, cap]) {
+        const { position, skinIndex } = mesh.geometry.attributes;
+        for (const v of new Set(mesh.geometry.index.array)) {
+          const name = mesh.skeleton.bones[skinIndex.getX(v)].name;
+          if (!/^(Body|Haunch|RearPaw|Front|Tail)/.test(name)) continue;
+          const key = [name, position.getX(v), position.getY(v), position.getZ(v)].join(',');
+          if (mesh === fur) keys.set(key, v);
+          else if (keys.has(key)) pairs.push([keys.get(key), v]);
+        }
+      }
+      k.jointRig.pairs = pairs;
+    }
   }
   k.catModel.traverse(n=>{if(n.isSkinnedMesh)n.skeleton.update();});
   const paws={};
@@ -178,10 +198,11 @@ function measure(kind) {
         point.lerp(seated, 1 - m.node.l2stand.value);
       }
       point.applyMatrix4(m.node.matrixWorld).applyMatrix4(inverse);
-      sum.add(point);min=Math.min(min,point.y-k.root.position.y);
+      sum.add(point);min=Math.min(min,point.y-frame.position.y);
     }
     paws[name]={p:sum.divideScalar(markers.length).toArray(),min,vertices:markers.length};
   }
+  if (pawsOnly) return paws;
   // Skin all vertices of Fur, Closures, and HindShins into catModel space (glTF model units)
   const skinMeshToModel = node => {
     const pos = node.geometry.attributes.position, attrs = node.geometry.attributes;
@@ -205,6 +226,16 @@ function measure(kind) {
   const furP = skinMeshToModel(jr.fur);
   const capP = jr.cap ? skinMeshToModel(jr.cap) : null;
   const shinP = jr.shin ? skinMeshToModel(jr.shin) : null;
+
+  let rimGap = 0;
+  if (gestures) {
+    for (const [f, c] of jr.pairs) {
+      rimGap = Math.max(rimGap, Math.hypot(furP[3*f]-capP[3*c], furP[3*f+1]-capP[3*c+1], furP[3*f+2]-capP[3*c+2]));
+    }
+    // The detached-shin socket estimator is defined only on the fully
+    // standing bind. The approved seated shape has a fused haunch instead.
+    if (k.catPose.stand.value !== 1) return { paws, rimGap, rimPairs: jr.pairs.length };
+  }
 
   // Build flat triangle buffer + AABBs for a closed part (Fur + Closure cap)
   const buildSurface = g => {
@@ -368,12 +399,14 @@ function measure(kind) {
   }
   joints.tailRoot = Math.max(0, maxOutside(jr.tailRoot, furP, bodySurf));
 
+  if (gestures) return { paws, rimGap, rimPairs: jr.pairs.length, joints };
   return {kind,x:k.x,z:k.z,yaw:k.yaw,phase:k.catWalkAction.time/k.catWalkAction.getClip().duration,
     stand:k.catStand ?? (k.catWalkActive ? 1 : 0),active:k.catWalkActive,moving:k.moving,speed:k.catWalkSpeed,actual:k.catWalkActualSpeed,
     hz:k.catWalkAction.getEffectiveTimeScale()/k.catWalkAction.getClip().duration,
     stride:k.catWalkStride*k.catWalkScale*k.size,paws,joints};
 }
-(async()=>{
+module.exports = { measure, MAX_JOINT_GAP, MAX_SOCKET_EXPOSURE };
+if (require.main === module) (async()=>{
   const server=await f.server({root:process.env.CAT_GAIT_SITE,spawnSequence:[...f.kinds,...f.kinds]});
   const browser=await f.browser();const result={diagnosticOnly:evidenceOnly,jointThreshold:MAX_JOINT_GAP,cats:[]};
   try {
@@ -402,7 +435,7 @@ function measure(kind) {
           __kittens.list.forEach((k,i)=>{
             k.state='idle';k.timer=1000;k.fade=1;k.y=0;k.crouch=k.curl=0;
             k.x=k.tx=i%2?-3.6:3.6;k.z=k.tz=-3+i*.4;
-            k.moving=false;GardenCatModels.pose(k,0,0);
+            k.moving=false;GardenCatMotion.reset(k);GardenCatModels.pose(k,0,0);
           });
           const k=__kittens.list.find(k=>k.kind.id===kind);k.x=0;k.z=.8;k.tx=0;k.tz=2.9;k.yaw=0;k.phase=0;
           k.catWalkX=k.x;k.catWalkZ=k.z;k.state='roam';k.timer=1000;
