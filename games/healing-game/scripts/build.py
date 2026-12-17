@@ -234,10 +234,22 @@ exec((ROOT / 'scripts/l5-cutscene-v96.py').read_text())
 # the audit hooks and the level-6 hooks, so tests/l2-cutscene.cjs can compare
 # the film layer against the frozen V9.5 release.
 cutscene_html = html
+# Keep the V5 upload and the historical film layer intact. The working
+# kitten builder still shares the island's bush placement and mesh helper.
+cat_start = html.index('  /* ------------------------------ Meshes', html.index('<script>/* kittens.js'))
+bush_start = html.index('  function buildBushes()', cat_start)
+kit_start = html.index('  function buildKitten(kind)', bush_start)
+yarn_start = html.index('  function makeYarn()', kit_start)
+replace(html[cat_start:yarn_start], (ROOT / 'src/cat-fallback.js').read_text() + html[bush_start:kit_start])
+replace('''    g.fillStyle = col(kind.eye);
+    g.beginPath(); g.arc(cx - 18, cy - 3, 5.5, 0, 6.283); g.arc(cx + 18, cy - 3, 5.5, 0, 6.283); g.fill();''',
+        '''    drawKittenEye(g, kind.id, cx - 18, cy - 2, 9);
+    drawKittenEye(g, kind.id, cx + 18, cy - 2, 9);''')
 # Level 6 first: its hooks match the pre-audit HTML (audit-saves rewrites the
 # API.ready line that l6-chapter anchors on), then the current player's
 # input, persistence and startup changes apply after all chapters.
 exec((ROOT / 'scripts/l6-chapter-v96.py').read_text())
+exec((ROOT / 'scripts/kitten-motion.py').read_text())
 exec((ROOT / 'scripts/l6-cutscene-v96.py').read_text())
 exec((ROOT / 'scripts/l6-polish-v96.py').read_text())
 for hook in ('audit-saves.py', 'audit-paper.py', 'audit-first-audio.py', 'audit-focus.py', 'audit-targets.py'):

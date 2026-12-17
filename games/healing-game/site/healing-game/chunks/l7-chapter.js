@@ -428,12 +428,32 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
     var seeds = new T.Points(seedGeo, new T.PointsMaterial({ color: 0xfff3c0, map: H.glowTex, size: .19,
       transparent: true, opacity: .88, depthWrite: false, blending: T.AdditiveBlending }));
     seeds.frustumCulled = false; group.add(seeds);
-    function breeze(t, wind, helping) {
-      // The same front-paw, ear and tail pose used when playing with yarn.
+    function breeze(t, wind, helping, film) {
+      // Both kittens follow the kite. Use their local right vector for
+      // azimuth, so crossing behind them never flips a neck by 180 degrees.
       cats.forEach(function (c, i) {
-        if (!c.owner) return;
-        c.owner.state = !reduced && i === helping ? 'play' : 'idle';
-        window.GardenCatMotion.step(c.owner, false, 0, 0, t);
+        var o = c.owner;
+        if (!o) return;
+        var yaw = 0, pitch = 0, interest = 0;
+        if (kite.visible && !reduced) {
+          var d = tmp.copy(kite.position).sub(c.root.position), a = c.root.rotation.y;
+          var side = d.x * Math.cos(a) - d.z * Math.sin(a), range = Math.hypot(d.x, d.z);
+          yaw = .48 * Math.atan2(side, .4 + .6 * range);
+          pitch = -Math.min(.4, Math.max(0, Math.atan2(d.y - .68, range) * .52));
+          if (film) {
+            // The hand-off is sampled from the score, including backward seeks.
+            var start = 16 + i * 5, ease = T.MathUtils.smoothstep;
+            interest = ease(t, start - .3, start + .3) * (1 - ease(t, start + 4.7, start + 5.3));
+          } else interest = i === helping ? 1 : 0;
+        }
+        // Gameplay targets can change on every pointer event.
+        var follow = film || c.lastTime == null || t < c.lastTime ? 1 : 1 - Math.exp(-9 * (t - c.lastTime));
+        c.lastTime = film ? null : t;
+        o.catLookYaw = T.MathUtils.lerp(o.catLookYaw || 0, yaw, follow);
+        o.catLookPitch = T.MathUtils.lerp(o.catLookPitch || 0, pitch, follow);
+        o.catInterest = T.MathUtils.lerp(o.catInterest || 0, interest, follow);
+        o.state = 'idle';
+        window.GardenCatMotion.step(o, false, 0, 0, t);
       });
       seeds.visible = !reduced;
       if (reduced) return;
@@ -528,7 +548,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
         tmp.y -= .46 * Math.sin(u * Math.PI); tmp.toArray(coords, 3 * i);
       }
       path.attributes.position.needsUpdate = true;
-      breeze(t, t * .6, t >= 16 && t < 26 ? (t < 21 ? 0 : 1) : -1);
+      breeze(t, t * .6, -1, true);
     }
     function burst(obj) {
       obj.getWorldPosition(tmp);

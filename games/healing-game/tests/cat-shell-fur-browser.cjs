@@ -112,6 +112,31 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     assert.equal(matType.insideCatModel, false, 'shell mesh does not pollute catModel hierarchy');
     assert.equal(matType.siblingOfCatModel, true, 'shell mesh attaches as sibling of catModel');
 
+    // Read the first layer of the actual multi-layer mesh. Elevated chest and
+    // neck weights used to give even the pink ear lining a full coat of fur.
+    const masks = await page.evaluate(() => ['orange', 'calico', 'black', 'tabby'].map(kind => {
+      const k = __kittens.list.find(k => k.kind.id === kind);
+      const { l2SeatPosition: p, l2SeatNormal: n, aShellFur: fur } = k.catPose.shellFur.mesh.geometry.attributes;
+      const normal = new THREE.Vector3(), ear = [], rim = [], cheek = [], eye = [];
+      for (let i = 0; i < p.count && fur.getY(i) === 1; i++) {
+        const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i), length = fur.getX(i);
+        if (y > .76 && x < .18) {
+          const facing = normal.fromBufferAttribute(n, i).normalize().z;
+          if (facing > .7) ear.push(length);
+          if (facing > .02 && facing < .34) rim.push(length);
+        }
+        if (x > .196 && y > .55 && y < .63 && z > .05) cheek.push(length);
+        if (Math.hypot((x - .095) / 1.12, y - .624, (z - .242) / 1.35) < .055) eye.push(length);
+      }
+      return { kind, counts: [ear.length, rim.length, cheek.length, eye.length],
+        maxEar: Math.max(...ear), minRim: Math.min(...rim), minCheek: Math.min(...cheek), maxEye: Math.max(...eye) };
+    }));
+    for (const m of masks) {
+      assert(m.counts.every(n => n > 0), m.kind + ': sampled all four face regions');
+      assert(m.maxEar < .15 && m.minRim > .30, m.kind + ': short inner-ear fur and a distinct rim');
+      assert(m.minCheek > .8 && m.maxEye === 0, m.kind + ': fluffy cheeks and unobstructed eyes');
+    }
+
     // 2. Verify runtime FPS adaptive auto-downgrade: high -> mid -> low
     const downgrade = await page.evaluate(() => {
       window.GardenCatFur.setTier('high', { auto: true, layers: 5, persist: false });
@@ -134,7 +159,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
     await context.close();
 
     assert.deepEqual(errors, [], 'no console/page errors: ' + errors.join('; '));
-    const report = { autoSt, tiersReport, matType, downgrade, qHigh };
+    const report = { autoSt, tiersReport, matType, masks, downgrade, qHigh };
     fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
     console.log('cat-shell-fur-browser: PASS');

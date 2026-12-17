@@ -33,9 +33,14 @@ for kind in kinds:
                     '--baseline-dir', str(baseline), '--output-dir', str(work)], check=True)
     current = work / f'{kind}-walk-raw.glb'
     for script, stage in [('repair_surfaces.py', 'surfaces'), ('flatten_bind.py', 'bind'),
-                          ('tuck_seated_caps.py', 'seated'), ('pack_skin.py', 'packed'), ('quantize.py', 'quant')]:
+                          ('tuck_seated_caps.py', 'seated'), ('pack_skin.py', 'packed'),
+                          ('kitten.py', 'kitten'), ('quantize.py', 'quant'),
+                          ('refine_walk_glb.py', 'refined')]:
         output = work / f'{kind}-walk-{stage}.glb'
         command = [sys.executable, str(ROOT / script), str(current), str(output)]
+        if stage == 'kitten':
+            command = [args.blender, '-b', '-t', '3', '--python-exit-code', '1', '--python',
+                       str(ROOT / script), '--', kind, str(current), str(output)]
         if stage == 'surfaces': command.append(str(baseline / f'{kind}-cat.glb'))
         subprocess.run(command, check=True)
         current = output

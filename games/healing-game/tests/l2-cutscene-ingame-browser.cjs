@@ -21,7 +21,9 @@ async function checkStroll(page, reduced) {
   const { rows, revisits } = await page.evaluate(() => {
     const cs = __l2Cutscene, island = GardenClip.world.island, actors = [];
     island.traverse(o => { if (o.l2cat) actors.push(o); });
-    const glow = actors[6], legs = glow.children[0].children.filter(o => o.geometry?.type === 'CylinderGeometry');
+    // The four legs are direct meshes under the stance pivot, alongside the
+    // torso group. Painting their shaped toes clones them as BufferGeometry.
+    const glow = actors[6], legs = glow.children[0].children.filter(o => o.isMesh);
     if (legs.length !== 4) throw Error('Expected four procedural legs on the glow cat');
     const origin = performance.now(), v = new THREE.Vector3();
     const sample = () => {

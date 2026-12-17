@@ -7,7 +7,7 @@
   var T = window.THREE, cache = {}, loader = null, active = false, generation = 0, ambient = null;
   var COATS = { orange: true, calico: true, black: true, tabby: true };
   // The procedural cats were about .708 units tall before their existing 1.2–1.4 size.
-  // Normalize the .885m asset once, keeping the same final .85–.99 island height.
+  // Normalize the measured seated asset once, keeping the same final .85–.99 island height.
   var KITTEN_HEIGHT = .708, AMBIENT_HEIGHT = .9;
 
   function displayMaterial(material) {
@@ -56,7 +56,7 @@
               }
             });
             // Geometry.boundingBox includes the corrective morph extremes in r128.
-            // Normalize the actual seated vertices, including the unchanged paws.
+            // Normalize the actual seated vertices, including the paws.
             var height = box.max.y - box.min.y;
             if (!(height > 0) || !isFinite(height)) { failed(); return; }
             // A stale/static or incomplete asset must not bring back seated sliding.
@@ -250,7 +250,7 @@
     },
     ambientHead: function (cat, out) {
       if (!cat.catVisual) { cat.head.getWorldPosition(out); return; }
-      out.set(0, AMBIENT_HEIGHT * .77 * cat.catVisual.scale.y, 0);
+      out.set(0, AMBIENT_HEIGHT * .71 * cat.catVisual.scale.y, 0);
       cat.root.localToWorld(out);
     }
   };

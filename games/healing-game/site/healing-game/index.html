@@ -4563,7 +4563,7 @@
 </script>
 <script>
 /* V9.7 asset content hashes + lazy chunk loader */
-window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb": "f817ae4d", "cats/orange-cat.glb": "5340f5f3", "cats/tabby-cat.glb": "4466f986", "chunks/cats-runtime.js": "e68640c9", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "8ad5b957", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "8bde9f58", "chunks/l6-cutscene.js": "aa95daec", "chunks/l7-chapter.js": "72ea70c0", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
+window.__assetHashes = {"cats/black-cat.glb": "c02e4332", "cats/calico-cat.glb": "bd0a0aae", "cats/orange-cat.glb": "0a7085ac", "cats/tabby-cat.glb": "512e6c99", "chunks/cats-runtime.js": "06195afa", "chunks/l1-cutscene.js": "87af4b78", "chunks/l2-cutscene.js": "f7172670", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "5b61c14f", "chunks/l4-chapter.js": "2ffb039a", "chunks/l4-cutscene.js": "89215ca2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "84c557e9", "chunks/l6-chapter.js": "35c44e0b", "chunks/l6-cutscene.js": "cb203da4", "chunks/l7-chapter.js": "96c20efa", "chunks/l7-cutscene.js": "18c7d9df", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
  * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L7 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
@@ -4867,42 +4867,329 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     o.onended = function () { env.disconnect(); chop.disconnect(); lp.disconnect(); depth.disconnect(); };
   }
 
-  /* ------------------------------ Meshes ------------------------------
-   * Low-poly: flat-shaded icosahedrons, cones and cylinders; geometry and materials shared per kind. */
+  /* Procedural kittens in kittens.js. Snowball and Starlight always use these
+   * meshes. The four Blender coats use them while loading or on a failed load.
+   * Geometry, vertex washes and eye textures are shared except the moving tail tube. */
   var G = null, group = null, mats = {}, bushSpots = [], yarnMat = null, yarnMat2 = null;
   var tmp = null, tmp2 = null;
   function flat(col, em) { return new T.MeshLambertMaterial({ color: col, emissive: em || 0x000000 }); }
+
+  // The four legs still pivot .16 above the ground. Keep the .05 sole radius
+  // used by the film's planted-step solver, widening just above it into toes.
+  function legShape() {
+    // Height relative to hip, half-width, half-depth.
+    var profile = [[.062, .016, .018], [.044, .046, .050], [.008, .060, .066],
+      [-.068, .052, .058], [-.094, .054, .063], [-.116, .064, .078],
+      [-.139, .062, .070], [-.154, .056, .057], [-.16, .05, .05]];
+    var around = 16, last = profile.length - 1;
+    var g = new T.CylinderGeometry(1, 1, 1, around, last), p = g.attributes.position;
+    for (var i = 0; i < p.count; i++) {
+      var row = Math.round((.5 - p.getY(i)) * last), r = profile[row];
+      p.setXYZ(i, p.getX(i) * r[1], r[0], p.getZ(i) * r[2]);
+    }
+    g.computeVertexNormals();
+    return g;
+  }
   function buildShared() {
+    var eye = new T.SphereGeometry(1, 20, 14), p = eye.attributes.position;
+    // Frontal projection keeps both catchlights circular on the domed lenses.
+    for (var i = 0; i < p.count; i++) eye.attributes.uv.setXY(i, .5 + .5 * p.getX(i), .5 + .5 * p.getY(i));
+    eye.scale(.046, .044, .030);
+    function spline(points) {
+      return new T.CatmullRomCurve3(points.map(function (a) {
+        return new T.Vector3(a[0], a[1], a[2]);
+      }));
+    }
+    function curve(points, segments, radius) {
+      return new T.TubeGeometry(spline(points), segments, radius, 8, false);
+    }
     G = {
-      body: new T.IcosahedronGeometry(0.24, 1), head: new T.IcosahedronGeometry(0.2, 1), blob: new T.IcosahedronGeometry(0.1, 0),
-      ear: new T.ConeGeometry(0.075, 0.14, 4), eye: new T.SphereGeometry(0.03, 6, 4), nose: new T.SphereGeometry(0.018, 5, 3),
-      leg: new T.CylinderGeometry(0.045, 0.05, 0.16, 5), tail: new T.CylinderGeometry(0.028, 0.046, 0.34, 5),
-      stripe: new T.TorusGeometry(0.2, 0.02, 4, 10, Math.PI), bush: new T.IcosahedronGeometry(0.34, 1),
-      yarn: new T.IcosahedronGeometry(0.11, 1), wrap: new T.TorusGeometry(0.108, 0.012, 4, 12)
+      ball: new T.SphereGeometry(1, 12, 8), head: new T.SphereGeometry(1, 32, 24),
+      body: new T.SphereGeometry(1, 20, 16), ear: new T.CylinderGeometry(.009, .084, .166, 14, 1),
+      eye: eye, leg: legShape(),
+      mouth: curve([[-.024, -.064, .172], [-.012, -.069, .173], [0, -.063, .175],
+        [.012, -.069, .173], [.024, -.064, .172]], 12, .0019),
+      tail: curve([[0, 0, 0], [.139, -.085, .027], [.223, -.14, .111], [.254, -.206, .216],
+        [.262, -.216, .324], [.245, -.22, .41], [.203, -.226, .452], [.164, -.225, .461]], 24, .034),
+      bush: new T.IcosahedronGeometry(.34, 1), yarn: new T.IcosahedronGeometry(.11, 1), wrap: new T.TorusGeometry(.108, .012, 4, 12)
     };
-    // r128 Lambert has no flatShading; these geometries are non-indexed, so recomputed normals give facets
-    [G.body, G.head, G.blob, G.bush, G.yarn].forEach(function (g) { g.computeVertexNormals(); });
-    G.tail.translate(0, 0.17, 0); // pivot at the base so it can wag
-    G.leg.translate(0, -0.08, 0); // pivot at the hip
+    // Three guides for the same 25 rings. The middle one keeps the bend
+    // outside the thigh as the tip uncurls from beside the front foot.
+    G.wrapped = G.tail.parameters.path.getSpacedPoints(24);
+    G.flank = spline([[0, 0, 0], [.14, -.064, -.05], [.27, -.118, -.11], [.41, -.17, -.13],
+      [.48, -.195, -.10], [.503, -.182, -.026], [.491, -.105, .031], [.455, -.055, .057]]).getSpacedPoints(24);
+    G.perk = spline([[0, 0, 0], [0, -.018, -.09], [.005, -.002, -.202], [.014, .057, -.295],
+      [.013, .13, -.347], [-.01, .171, -.339], [-.015, .18, -.283], [.003, .145, -.249]]).getSpacedPoints(24);
+    G.rings = G.wrapped.map(function () { return new T.Vector3(); });
+    G.rim = Array.from({length: 9}, function (_, j) {
+      return [-Math.cos(j*Math.PI/4), Math.sin(j*Math.PI/4)];
+    });
+    G.frame = { q: new T.Quaternion(), t: new T.Vector3(), n: new T.Vector3(), b: new T.Vector3(), r: new T.Vector3() };
+    // Round the lower cheeks and the two muzzle pads. Leave the rear
+    // half of the torso unchanged for the stage actor's tail attachment.
+    p = G.head.attributes.position;
+    for (i = 0; i < p.count; i++) {
+      var x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      var cheek = Math.exp(-Math.pow((y + .31) / .36, 2));
+      p.setX(i, x * (1 + .053 * cheek));
+      if (z > 0) p.setZ(i, z + .055 * cheek * Math.exp(-Math.pow((Math.abs(x) - .16) / .28, 2)));
+    }
+    G.head.computeVertexNormals();
+    p = G.body.attributes.position;
+    for (i = 0; i < p.count; i++) {
+      if (p.getZ(i) > 0) p.setZ(i, .79 * p.getZ(i));
+    }
+    G.body.computeVertexNormals();
+    G.bush.computeVertexNormals(); G.yarn.computeVertexNormals();
     yarnMat = flat(0xff9db8, 0x301018); yarnMat2 = new T.MeshBasicMaterial({ color: 0xffd3e0 });
     group = new T.Group(); group.visible = false; H.island.add(group);
     buildBushes();
   }
+
+  // Same iris palette and two glints on the meshes and the illustrated book.
+  function drawKittenEye(g, id, x, y, r) {
+    var hue = { orange: '#bb713d', calico: '#9a7948', black: '#f5c262', tabby: '#769953', white: '#50719b', glow: '#7951ac' };
+    function disk(color, u, v, radius) {
+      g.fillStyle = color; g.beginPath(); g.arc(x + u * r, y + v * r, radius * r, 0, Math.PI * 2); g.fill();
+    }
+    var iris = g.createLinearGradient(0, y - r, 0, y + r);
+    iris.addColorStop(0, '#291e29'); iris.addColorStop(1, hue[id]);
+    disk('#382734', 0, 0, 1); disk(iris, 0, 0, .89); disk('#241b2d', 0, -.06, .745);
+    disk('#fff2d6', -.31, -.31, .222); disk('#f0dbbd', .28, .31, .079);
+  }
+
+  // The halo must stay behind the face. Fade its lower edge before the grass
+  // can clip it, even at the widest pulse (.32 / 1.7 of a sprite below centre).
+  function haloTexture() {
+    return spriteTex(function (g) {
+      g.drawImage(H.glowTex.image, 0, 0, 64, 64);
+      var fade = g.createLinearGradient(0, 32, 0, 43);
+      fade.addColorStop(0, '#fff'); fade.addColorStop(1, 'transparent');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = fade; g.fillRect(0, 0, 64, 64);
+    });
+  }
+
   function matsFor(kind) {
     if (mats[kind.id]) return mats[kind.id];
-    var em = kind.rare ? 0x5a4418 : 0x1c1410;
-    var m = {
-      fur: flat(kind.fur, em), belly: flat(kind.belly, em), mark: flat(kind.mark, kind.rare ? 0x583850 : 0x140e0c),
-      mark2: flat(kind.mark2 || kind.mark, kind.rare ? 0x284c58 : 0x0c0a0c),
-      eye: new T.MeshBasicMaterial({ color: kind.eye }), nose: new T.MeshBasicMaterial({ color: kind.id === 'black' ? 0xc27a8a : 0xff9fb0 }),
-      halo: null
-    };
-    if (kind.rare) {
-      m.halo = new T.SpriteMaterial({ map: H.glowTex, color: 0xfff0b0, transparent: true, opacity: 0.38,
-        blending: T.AdditiveBlending, depthTest: false, depthWrite: false });
+    var rare = kind.rare, pearl = kind.id === 'white', black = kind.id === 'black';
+    var fur = new T.Color(rare ? 0xffedaa : pearl ? 0xf7edee : kind.fur);
+    var bib = new T.Color(rare ? 0xfff3cd : pearl ? 0xfff7f2 : kind.belly);
+    var coral = new T.Color(rare ? 0xf4adbd : kind.mark), sky = new T.Color(rare ? 0x98d7ee : kind.mark2 || kind.mark);
+    var blush = new T.Color(black ? 0x95616d : 0xf1919c);
+    function coat(color, painted) {
+      var m = flat(color, rare ? 0x20140b : black ? 0x060408 : 0x120e0d);
+      m.vertexColors = !!painted;
+      // Keep the pearl and gold distinguishable under the island's bright sun.
+      m.customProgramCacheKey = function () { return 'garden-kitten-wash'; };
+      m.onBeforeCompile = function (s) {
+        s.fragmentShader = s.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+          'gl_FragColor = vec4( mix( outgoingLight, diffuseColor.rgb, .49 ), diffuseColor.a );');
+      };
+      return m;
     }
-    mats[kind.id] = m;
-    return m;
+    // Wash the cheek colour, bib, socks and markings into the continuous skin.
+    function tint(source, paint) {
+      var geo = source.clone(), p = geo.attributes.position, colors = [], c = new T.Color();
+      for (var i = 0; i < p.count; i++) {
+        paint(c.copy(fur), p.getX(i), p.getY(i), p.getZ(i));
+        colors.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+      return geo;
+    }
+    var smooth = T.MathUtils.smoothstep;
+    function markings(c, x, y, z) {
+      if (kind.pat === 'patches') {
+        c.lerp(sky, smooth(-x + .51 * y + .07 * Math.sin(x * 10 + y * 4), .73, 1.01));
+        c.lerp(coral, smooth(x + .38 * y, .92, 1.08));
+      }
+    }
+    var head = tint(G.head, function (c, x, y, z) {
+      markings(c, x, y, z);
+      x = Math.abs(x);
+      if (kind.pat === 'stripes' && z > 0) {
+        var d = Math.min(x, Math.abs(x - .12 - .34 * y));
+        c.lerp(coral, .74 * (1 - smooth(d, .016, .12)) * smooth(y, .28 + .3 * x, .68));
+      }
+      if (z <= 0) return;
+      c.lerp(bib, 1 - smooth(Math.hypot((x - .16) / .32, (y + .36) / .27), .62, 1.4));
+      c.lerp(blush, .52 * (1 - smooth(Math.hypot((x - .59) / .2, (y + .31) / .12), .21, 1.37)));
+    });
+    var body = tint(G.body, function (c, x, y, z) {
+      markings(c, x, y, z);
+      if (kind.pat === 'stripes') c.lerp(coral, smooth(y, -.18, .64) * smooth(Math.cos(13 * z), .18, .92));
+      c.lerp(bib, smooth(z, .49, .66));
+    });
+    var leg = tint(G.leg, function (c, x, y) { c.lerp(bib, 1 - smooth(y, -.115, -.08)); });
+    var iris = new T.MeshBasicMaterial({ map: spriteTex(function (g) {
+      g.fillStyle = '#382734'; g.fillRect(0, 0, 64, 64); drawKittenEye(g, kind.id, 32, 32, 32);
+    }) });
+    // A closed eye reads as a dark line. Sample the pupil alone once the
+    // eyelid has compressed the lens, without editing the shared texture.
+    iris.onBeforeCompile = function (shader) {
+      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\nif (length(modelMatrix[1].xyz) < .62 * length(modelMatrix[0].xyz)) vUv = vec2(.5);');
+    };
+    return (mats[kind.id] = {
+      body: body, head: head, leg: leg, fur: coat(fur), painted: coat(0xffffff, true),
+      pink: coat(black ? 0xb87583 : 0xf3acb6), left: coat(sky), right: coat(coral), eye: iris,
+      nose: new T.MeshBasicMaterial({ color: black ? 0xea999b : 0xc67575 }),
+      mouth: new T.MeshBasicMaterial({ color: black ? 0xdba39b : 0x74423f }),
+      halo: rare ? new T.SpriteMaterial({ map: haloTexture(), color: 0xfff0b0, transparent: true, opacity: .28,
+        blending: T.AdditiveBlending, depthTest: true, depthWrite: false }) : null
+    });
+  }
+  function buildKitten(kind) {
+    var m = matsFor(kind), root = new T.Group(), inner = new T.Group(); root.add(inner);
+    var body = new T.Group(); body.position.y = .24; inner.add(body);
+    mesh(m.body, m.painted, body, 0, 0, 0).scale.set(.204, .192, .288);
+    var head = new T.Group(); head.position.set(0, .226, .142); body.add(head);
+    mesh(m.head, m.painted, head, 0, 0, 0).scale.set(.214, .171, .173);
+    mesh(G.ball, m.nose, head, 0, -.054, .176).scale.set(.016, .010, .009);
+    mesh(G.mouth, m.mouth, head, 0, 0, 0);
+    var ears = [], eyes = [], legs = [];
+    for (var s = -1; s <= 1; s += 2) {
+      // The outer pivot flicks independently of the permanent outward tilt.
+      var ear = new T.Group(); ear.position.set(s * .134, .160, 0); head.add(ear); ears.push(ear);
+      var outer = kind.pat === 'patches' ? (s < 0 ? m.left : m.right) : m.fur;
+      var pinna = mesh(G.ear, outer, ear, 0, 0, 0);
+      pinna.scale.z = .71; pinna.rotation.z = -.29 * s;
+      mesh(G.ear, m.pink, pinna, 0, .007, .034).scale.set(.65, .63, .47);
+      var eye = mesh(G.eye, m.eye, head, s * .082, -.009, .158);
+      eye.rotation.y = s * .318; eye.scale.z = .6; eyes.push(eye);
+    }
+    for (var i = 0; i < 4; i++) {
+      var leg = mesh(m.leg, m.painted, inner, i % 2 ? .1 : -.1, .16, i < 2 ? .15 : -.15);
+      if (i >= 2) mesh(G.ball, m.fur, leg, i % 2 ? .025 : -.025, .003, .034).scale.set(.096, .126, .129);
+      legs.push(leg);
+    }
+    var tailMat = kind.rare ? m.left : kind.pat === 'stripes' ? m.right : m.fur;
+    var tail = mesh(G.tail, tailMat, body, 0, .04, -.26);
+    mesh(G.ball, tailMat, tail, .164, -.225, .461).scale.setScalar(.034);
+    var halo = null;
+    if (m.halo) {
+      halo = new T.Sprite(m.halo); halo.position.set(0, .32, -.14); halo.scale.setScalar(1.5); root.add(halo);
+    }
+    return { root: root, inner: inner, body: body, head: head, legs: legs, tail: tail, eyes: eyes, ears: ears, halo: halo };
+  }
+
+  function releaseTail(k) {
+    // The actor survives level changes. Three uploads its buffers again
+    // on the next visible frame, retaining the exact curl across a pause.
+    if (k.tail.geometry !== G.tail) k.tail.geometry.dispose();
+  }
+
+  // Transport a circular cross-section along the bent centreline. Blending
+  // tube vertices directly would flatten or twist the rings as they turn.
+  // Reuse the shared rest mesh until this kitten actually begins to move.
+  function unfoldTail(tail, u) {
+    if (u === (tail.raised || 0)) return;
+    tail.raised = u;
+    if (tail.geometry === G.tail) {
+      tail.geometry = new T.BufferGeometry().copy(G.tail);
+      tail.frustumCulled = false;
+    }
+    var v = 1-u, frame = G.frame, rings = G.rings, data = tail.geometry.attributes;
+    var q = frame.q, t = frame.t, n = frame.n, b = frame.b, r = frame.r;
+    var i, j;
+    for (i = 0; i <= 24; i++) {
+      rings[i].copy(G.wrapped[i]).multiplyScalar(v*v).addScaledVector(G.flank[i], 2*u*v).addScaledVector(G.perk[i], u*u);
+    }
+    t.copy(G.tail.tangents[0]); n.copy(G.tail.normals[0]);
+    for (i = 0; i <= 24; i++) {
+      r.subVectors(rings[Math.min(24,i+1)], rings[Math.max(0,i-1)]).normalize();
+      n.applyQuaternion(q.setFromUnitVectors(t, r));
+      t.copy(r); b.crossVectors(t, n);
+      for (j = 0; j <= 8; j++) {
+        r.copy(n).multiplyScalar(G.rim[j][0]).addScaledVector(b, G.rim[j][1]);
+        data.normal.setXYZ(9*i+j, r.x, r.y, r.z);
+        r.multiplyScalar(.034).add(rings[i]);
+        data.position.setXYZ(9*i+j, r.x, r.y, r.z);
+      }
+    }
+    data.position.needsUpdate = data.normal.needsUpdate = true;
+    tail.children[0].position.copy(rings[24]);
+  }
+
+  // Place each paw on a distance-driven stance/swing curve and support
+  // its tilted circular sole.
+  function poseLightKitten(k, t, dt, P, M) {
+    var c = k.curl, soft = M.strength, s = P.sample(t, k.phase);
+    var step = k.moving ? dt/.42 : -dt/.49;
+    k.procRise = Math.min(1, Math.max(0, (k.procRise || 0) + step));
+    var stand = k.catStand = P.smooth(0, 1, k.procRise);
+    var g = M.expression(k, t, s, stand, !k.moving);
+    var d = k.moving && isFinite(k.procX) ? Math.hypot(k.x-k.procX, k.z-k.procZ) : 0;
+    // Steps also cover the arc swept by the hips. A sharp turn needs
+    // shorter steps to keep the planted foot within reach of its shoulder.
+    var yaw = k.moving && isFinite(k.procYaw) ? k.yaw - k.procYaw : 0;
+    var travel = d/k.size + .19*Math.abs(yaw);
+    k.procX = k.x; k.procZ = k.z; k.procYaw = k.yaw;
+    k.procPhase = ((k.procPhase || 0) + travel/.32) % 1;
+    var turn = travel > 1e-6 ? yaw/travel : 0;
+    k.procBend = (k.procBend || 0) + (turn - (k.procBend || 0)) * (1 - Math.exp(-19*dt));
+    var cy = Math.cos(k.yaw), sy = Math.sin(k.yaw);
+    var a = 2*Math.PI*k.procPhase, idle = (1-stand)*(1-c);
+    var lift = g.lift || 0, coil = g.coil || 0, stretch = g.stretch || 0;
+    var wag = .05*s.tailTip*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
+    k.inner.scale.y = 1 - k.crouch*.23 - c*.21;
+    k.body.position.y = .24 - c*.028 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
+    k.body.position.x = .042*(g.wiggle || 0)*soft;
+    k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
+    for (var i = 0; i < 4; i++) {
+      var leg = k.legs[i], ph = (k.procPhase + (i%2 ? .5 : 0) + (i>=2 ? .25 : 0))%1;
+      var u = Math.max(0, (ph-.6)/.4);
+      // Aim for the midpoint of the next support arc, then hold the
+      // footprint in island space until the paw rolls into its next swing.
+      var span = .32*(.30 - ph + u*u*u*(10 + u*(6*u-15)));
+      var angle = span*k.procBend, stride = span*(1 - .19*Math.abs(k.procBend));
+      var x = leg.position.x, z = i < 2 ? .15 : -.15;
+      var px = x*Math.cos(angle) + z*Math.sin(angle) + stride*Math.sin(angle/2);
+      var pz = z*Math.cos(angle) - x*Math.sin(angle) + stride*Math.cos(angle/2);
+      if (stand === 0 || ph > .8 || ph < leg.lastPhase) leg.planted = false;
+      leg.lastPhase = ph;
+      if (stand === 1 && ph < .6 && !leg.planted) {
+        leg.printX = k.x + k.size*(px*cy + pz*sy);
+        leg.printZ = k.z + k.size*(pz*cy - px*sy);
+        leg.planted = true;
+      }
+      if (leg.planted) {
+        var wx = (leg.printX-k.x)/k.size, wz = (leg.printZ-k.z)/k.size;
+        var hold = 1 - P.smooth(.54, .8, ph);
+        px += (wx*cy - wz*sy - px)*hold;
+        pz += (wx*sy + wz*cy - pz)*hold;
+      }
+      // Resolve both lateral and forward reach about the hip. A collision
+      // push-out can displace the actor farther than the length of the leg.
+      var dx = px-x, dz = pz-z, reach = stand*.14/Math.max(.14, Math.hypot(dx, dz));
+      var roll = Math.asin(dx*reach/.16), cr = Math.cos(roll);
+      var swing = stand*.029*Math.pow(Math.sin(Math.PI*u), 2);
+      var bat = soft*(i === 0 ? g.left : i === 1 ? g.right : 0);
+      var pitch = -Math.asin(dz*reach/(.16*cr)) - 1.25*bat;
+      leg.rotation.set(pitch, 0, roll);
+      var vertical = cr*Math.cos(pitch), tilt = Math.sqrt(Math.max(0, 1 - vertical*vertical));
+      leg.position.y = Math.max(.16, .16*vertical + .05*tilt) + swing + .027*bat;
+      leg.position.z = z + (i < 2 ? .043*stretch*soft : 0);
+      leg.scale.y = 1 - c*.68;
+    }
+    var focus = 1 - Math.max(g.play, g.hug || 0);
+    k.head.position.set(c*.17-k.body.position.x, .226 - c*.17 - k.crouch*.09 - .034*stretch, .142 - c*.03 + .044*lift);
+    k.head.rotation.set(c*.45 + soft*(g.pitch + s.pitch*focus - .08*(g.hug || 0)),
+      c + soft*(g.yaw + s.yaw*idle*focus), c*.3 + soft*(idle*s.tilt + .17*(g.hug || 0) + (g.roll || 0)));
+    for (i = 0; i < 2; i++) {
+      k.ears[i].rotation.z = (i ? s.earR*soft+perk : s.earL*soft-perk);
+      k.eyes[i].scale.y = 1 - .95*Math.max(c, g.lid, s.blink);
+    }
+    // Kneading and interrupted swats can change the goal in a single tick.
+    var target = Math.max(stand, g.play*.76, lift), old = k.tail.raised || 0;
+    var raised = old + Math.max(-4*dt, Math.min(4*dt, target-old));
+    unfoldTail(k.tail, raised);
+    // Counter the chest pitch during the coil so the curled tip stays
+    // above the grass when the shoulders drop.
+    var tip = .13*coil*soft*(1-raised);
+    k.tail.rotation.set(-.055 - wag - tip + raised*(.1+.05*Math.sin(a-.8))*soft,
+      wag, -.15*raised*Math.sin(2.7*t+k.phase)*soft, 'YXZ');
   }
   function buildBushes() {
     var greens = [flat(0x6fae6a, 0x0c1a0c), flat(0x86c07a, 0x0c1a0c), flat(0x5c9c68, 0x0c1a0c)];
@@ -4922,43 +5209,6 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
   }
   function mesh(geo, mat, parent, x, y, z) {
     var m = new T.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m;
-  }
-  function buildKitten(kind) {
-    var m = matsFor(kind), root = new T.Group(), inner = new T.Group(); root.add(inner);
-    var body = new T.Group(); body.position.y = 0.24; inner.add(body);
-    var torso = mesh(G.body, m.fur, body, 0, 0, 0); torso.scale.set(0.85, 0.8, 1.2);
-    var chest = mesh(G.blob, m.belly, body, 0, -0.06, 0.18); chest.scale.set(1.15, 1, 0.9);
-    var head = new T.Group(); head.position.set(0, 0.2, 0.25); body.add(head);
-    var skull = mesh(G.head, m.fur, head, 0, 0, 0); skull.scale.set(1.12, 0.95, 1);
-    var muzzle = mesh(G.blob, m.belly, head, 0, -0.05, 0.14); muzzle.scale.set(0.8, 0.5, 0.6);
-    var earMat = kind.id === 'white' ? m.mark : m.fur;
-    mesh(G.ear, earMat, head, -0.12, 0.2, 0); mesh(G.ear, kind.pat === 'patches' ? m.mark : earMat, head, 0.12, 0.2, 0);
-    var eyeL = mesh(G.eye, m.eye, head, -0.085, 0.015, 0.175), eyeR = mesh(G.eye, m.eye, head, 0.085, 0.015, 0.175);
-    mesh(G.nose, m.nose, head, 0, -0.035, 0.2);
-    var legs = [];
-    for (var i = 0; i < 4; i++) {
-      var leg = mesh(G.leg, m.fur, inner, i % 2 ? 0.1 : -0.1, 0.16, i < 2 ? 0.15 : -0.15);
-      legs.push(leg);
-    }
-    var tail = mesh(G.tail, kind.pat === 'stripes' ? m.mark : m.fur, body, 0, 0.04, -0.26);
-    tail.rotation.x = -0.75;
-    // Coat patterns are small extra pieces stuck to the torso and head
-    if (kind.pat === 'stripes') {
-      for (i = -1; i <= 1; i++) {
-        // Saddle arcs that follow the torso's ellipsoid at this point along the back
-        var zs = i * 0.13, ks = Math.sqrt(1 - zs * zs / (0.288 * 0.288));
-        var st = mesh(G.stripe, m.mark, body, 0, 0, zs);
-        st.scale.set(ks * 1.02, ks * 0.96, 1);
-        var fh = mesh(G.blob, m.mark, head, i * 0.05, 0.155 - Math.abs(i) * 0.012, 0.09); fh.scale.set(0.28, 0.18, 0.62);
-      }
-    } else if (kind.pat === 'patches') {
-      var p1 = mesh(G.blob, m.mark, body, 0.1, 0.1, -0.08); p1.scale.set(1.2, 0.9, 1.5);
-      var p2 = mesh(G.blob, m.mark2, body, -0.12, 0.07, 0.07); p2.scale.set(0.95, 0.8, 1.15);
-      var p3 = mesh(G.blob, m.mark2, head, -0.1, 0.11, 0.04); p3.scale.set(0.85, 0.65, 0.85);
-    }
-    var halo = null;
-    if (m.halo) { halo = new T.Sprite(m.halo); halo.scale.set(1.9, 1.9, 1.9); halo.position.y = 0.3; root.add(halo); }
-    return { root: root, inner: inner, body: body, head: head, legs: legs, tail: tail, eyes: [eyeL, eyeR], halo: halo };
   }
   function makeYarn() {
     var g = new T.Group();
@@ -5051,7 +5301,7 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     k.x = o.x; k.z = o.z; k.y = 0; k.yaw = rand(0, 6.28); k.tx = o.x; k.tz = o.z;
     k.state = state || 'idle'; k.timer = rand(0.5, 2.5); k.fade = 0; k.moving = false;
     k.phase = rand(0, 6.28); k.crouch = 0; k.curl = 0; k.size = rand(1.2, 1.4) * (k.kind.rare ? 1.1 : 1); // big enough to read and tap at 390px wide
-    k.hopT = 0; k.hopDur = 0.45; k.yarn = null; k.dead = false; k.hugT = 0; k.sparkT = 0;
+    k.hopT = 0; k.hopDur = .58; k.yarn = null; k.dead = false; k.hugT = 0; k.sparkT = 0;
     group.add(k.root);
     kittens.push(k);
     if (window.GardenCatModels) window.GardenCatModels.attach(k);
@@ -5061,6 +5311,7 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     k.dead = true;
     if (window.GardenCatModels) window.GardenCatModels.remove(k);
     if (k.yarn) dropYarn(k);
+    releaseTail(k);
     group.remove(k.root);
     var i = kittens.indexOf(k); if (i >= 0) kittens.splice(i, 1);
   }
@@ -5107,29 +5358,135 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     var r = Math.sqrt(k.x * k.x + k.z * k.z);
     if (r > EDGE_R) { k.x *= EDGE_R / r; k.z *= EDGE_R / r; }
   }
-  function turnTo(k, yaw, rate, dt) {
-    var d = yaw - k.yaw;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    k.yaw += d * Math.min(1, rate * dt);
+  // L2 movement uses the island's +Z local forward. Turn on a short arc,
+  // then lengthen the stride as the nose comes round to the target.
+  function bearing(k, x, z) {
+    var a = Math.atan2(x - k.x, z - k.z) - k.yaw;
+    return Math.atan2(Math.sin(a), Math.cos(a));
   }
-  // Walks toward the target; true once there
+  function lookAt(k, yaw, pitch, dt) {
+    var follow = 1 - Math.exp(-dt * 12);
+    k.catLookYaw = (k.catLookYaw || 0) + (Math.max(-.55, Math.min(.55, yaw)) - (k.catLookYaw || 0)) * follow;
+    k.catLookPitch = (k.catLookPitch || 0) + (pitch - (k.catLookPitch || 0)) * follow;
+  }
+  function watchToy(k, dt) {
+    var ball = k.yarn.position, d = Math.hypot(ball.x-k.x, ball.z-k.z);
+    var pitch = Math.atan2(H.TOP_Y + k.y + .46*k.size - ball.y, .10 + d);
+    lookAt(k, bearing(k, ball.x, ball.z), Math.max(-.42, Math.min(.47, pitch)), dt);
+  }
+  function faceCamera(k, dt) {
+    var c = camLocal();
+    lookAt(k, .55*bearing(k, c.x, c.z), 0, dt);
+  }
   function stepTo(k, speed, dt) {
-    var dx = k.tx - k.x, dz = k.tz - k.z, d = Math.sqrt(dx * dx + dz * dz);
-    if (d < 0.05) { k.moving = false; return true; }
-    var m = Math.min(d, speed * dt);
-    var wx = k.x + dx / d * m, wz = k.z + dz / d * m;
+    // Chase the ball itself, stopping on a circle around it. Steering to
+    // the *original* near side instead can put the ball behind a turning cat.
+    var toy = k.state === 'lure' && k.yarn && k.yarn.position;
+    var x = toy ? toy.x : k.tx, z = toy ? toy.z : k.tz;
+    var d = Math.max(0, Math.hypot(x-k.x, z-k.z) - (toy ? .55 : 0));
+    var error = bearing(k, x, z), aligned = !toy || Math.abs(error) < .16;
+    if (toy) watchToy(k, dt);
+    if (aligned && (d < (toy ? .022 : .05) || (toy && k.timer <= 0))) return true;
+    if (!toy) lookAt(k, .72*error, 0, dt);
+    var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(k.catStand || 0, .23, .94) : 1;
+    var steering = Math.max(-2.15, Math.min(2.15, error * 5.8));
+    var yawStep = steering * ready * dt;
+    k.catBank = (k.catBank || 0) + (steering/2.15 - (k.catBank || 0)) * (1-Math.exp(-dt*7));
+    k.yaw += yawStep;
+    // Brake before the arrival tolerance. For a target behind us the
+    // approach radius must fit inside the remaining distance to avoid orbiting.
+    var bend = T.MathUtils.smoothstep(Math.abs(error), .14, 1.24);
+    var cruise = speed * (1 - bend) + Math.min(speed*.91, d*.86) * bend;
+    // A quick trot for the last few tenths, braking just short of the
+    // yarn. Taper speed on a tight bend to leave room for the final step.
+    var target;
+    if (toy) {
+      // Include this tick's travel in the stopping distance, even at 24 Hz.
+      var remaining = Math.max(0, d-.018), brake = 3.2*dt;
+      target = Math.min(cruise, Math.sqrt(6.4*remaining + brake*brake) - brake, remaining*12);
+    } else target = Math.min(cruise, Math.sqrt(3.4 * Math.max(0, d-.049)), (d - .041) * 4.6);
+    if (k.state === 'roam') target = Math.min(target, 2.2*Math.max(0,k.timer));
+    var drive = k.catDrive || 0, limit = (speed + (toy ? 2.6 : 1.65))*dt;
+    k.catDrive = drive + Math.max(-limit, Math.min(limit, target*ready - drive));
+    var m = Math.min(d, k.catDrive*dt), heading = k.yaw - yawStep*.5;
+    var wx = k.x + Math.sin(heading)*m, wz = k.z + Math.cos(heading)*m;
     k.x = wx; k.z = wz;
     if (window.GardenCatModels) window.GardenCatModels.prepareWalk(k, dt);
     resolve(k);
-    turnTo(k, Math.atan2(dx, dz), 7, dt);
     k.moving = true;
-    k.catWalkSpeed = speed; // Display-only cadence; movement keeps the original speed.
-    // Target now sits inside something solid: close enough counts as arrived, so lure and gather still finish
-    return (Math.abs(k.x - wx) + Math.abs(k.z - wz) > 1e-4) && Math.hypot(k.tx - k.x, k.tz - k.z) < 0.5;
+    k.catWalkSpeed = speed;
+    k.catStarting = ready < 1 || !aligned;
+    // The target is inside an obstacle. Allow a moment to get around it,
+    // then let the yarn roll to the paws once the kitten is facing it.
+    if (Math.abs(k.x-wx) + Math.abs(k.z-wz) <= 1e-4) return false;
+    return toy ? (Math.hypot(x-k.x, z-k.z) < 1.05 || k.timer < 15) && Math.abs(bearing(k,x,z)) < .16
+      : Math.hypot(k.tx-k.x, k.tz-k.z) < .5;
   }
-  function faceCamera(k, dt) { var c = camLocal(); turnTo(k, Math.atan2(c.x - k.x, c.z - k.z), 3, dt); }
 
+  // The ten ordinary tosses can all be obstructed in a planted garden.
+  // Look closer, starting in front of the kitten, without consuming random
+  // draws. In a completely full ring, toss toward the middle of the island.
+  function nearbyToss(k) {
+    for (var i = 0; i < 24; i++) {
+      var a = Math.PI/2 - k.yaw + i*Math.PI/12;
+      var x = k.x + .6*Math.cos(a), z = k.z + .6*Math.sin(a);
+      if (freeSpot(x, z)) return a;
+    }
+    return Math.atan2(-k.z, -k.x);
+  }
+
+  function beginPlay(k) {
+    k.state = 'play'; k.playT = 0; k.timer = Infinity; k.y = 0; k.moving = false;
+    if (!k.yarn) return;
+    var p = k.yarn.position, gap = Math.hypot(p.x-k.x, p.z-k.z);
+    if (gap < .53 || gap > .61) k.yarn.rollFrom = {x:p.x, z:p.z};
+  }
+  function playWithYarn(k, dt) {
+    k.playT = (k.playT || 0) + dt;
+    if (!k.yarn) return;
+    if (k.yarn.rollFrom) {
+      var p = k.yarn.position, start = k.yarn.rollFrom;
+      var roll = T.MathUtils.smoothstep(k.playT, 0, .52);
+      p.x = start.x + (k.x + .57*Math.sin(k.yaw) - start.x)*roll;
+      p.z = start.z + (k.z + .57*Math.cos(k.yaw) - start.z)*roll;
+      if (roll === 1) k.yarn.rollFrom = null;
+    }
+    watchToy(k, dt);
+  }
+  function finishPlay(k) {
+    if (invitedKitten === k) invitedKitten = null;
+    dropYarn(k);
+    k.y = 0; k.playT = 0; k.moving = false;
+    k.state = 'idle'; k.timer = 1;
+  }
+  function restCoat(k) {
+    finishPlay(k);
+    k.hugFrom = 0; k.state = 'hug'; k.hugT = .9;
+  }
+
+  function springHop(k, dt) {
+    var u = k.hopT / k.hopDur, v = Math.max(0, Math.min(1, (u-.18)/.64));
+    // Aim once. Recomputing a bearing from the landing point to itself
+    // turns every airborne kitten back to +Z just as its paws touch down.
+    if (k.hopT <= dt) {
+      k.hopYaw = k.yaw;
+      k.hopTurn = bearing(k, k.tx, k.tz);
+      k.hopDX = k.tx-k.x; k.hopDZ = k.tz-k.z;
+    }
+    k.yaw = k.hopYaw + k.hopTurn * T.MathUtils.smoothstep(v, 0, 1);
+    lookAt(k, .52*(k.hopYaw+k.hopTurn-k.yaw), 0, dt);
+    // Move only in flight. Integrate the same arc even when a tick straddles
+    // the beginning or end of the hop.
+    var last = Math.max(0, (u - dt/k.hopDur - .18)/.64);
+    // Keep the resolved offset after brushing a prop. Re-aiming at a
+    // blocked landing point would snap back through it on the final tick.
+    var step = v-last;
+    if (step > 0) {
+      k.x += k.hopDX*step; k.z += k.hopDZ*step;
+      resolve(k);
+    }
+    k.y = .98*v*(1-v) * (window.GardenCatMotion ? window.GardenCatMotion.strength : 1);
+  }
   /* ---- Lure and hug ---- */
   var yarns = [], invitedKitten = null, kitInteracted = false;
   function coatResting(kind) { return !S.ended && (S.companions[kind.id] || 0) >= 4; }
@@ -5162,7 +5519,10 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
       if (freeSpot(x, z)) break;
       a += 0.7;
     }
-    if (!freeSpot(x, z)) { x = k.x; z = k.z; }
+    if (!freeSpot(x, z)) {
+      a = nearbyToss(k);
+      x = k.x + .6*Math.cos(a); z = k.z + .6*Math.sin(a);
+    }
     if (k.yarn) dropYarn(k);
     var y = makeYarn();
     y.position.set(x, H.TOP_Y + 1.4, z);
@@ -5175,10 +5535,10 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
   }
   function hug(k) {
     if (k.dead || k.state === 'hug') return;
-    if (coatResting(k.kind)) { k.state = 'hug'; k.hugT = .9; H.toast(k.kind.name + '已陪玩4次，换一种毛色认识新朋友吧 ♡', 3000); return; }
+    if (coatResting(k.kind)) { restCoat(k); H.toast(k.kind.name + '已陪玩4次，换一种毛色认识新朋友吧 ♡', 3000); return; }
     if (invitedKitten === k) invitedKitten = null;
     S.companions[k.kind.id] = Math.min(4, (S.companions[k.kind.id] || 0) + 1);
-    k.state = 'hug'; k.hugT = 0; k.moving = false;
+    k.hugFrom = k.y; k.state = 'hug'; k.hugT = 0; k.moving = false;
     dropYarn(k);
     S.caught[k.kind.id] = (S.caught[k.kind.id] || 0) + 1;
     var isNew = S.caught[k.kind.id] === 1;
@@ -5197,7 +5557,7 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
   }
   // Tapped-kitten logic: first tap tosses the yarn, second tap hugs
   function tapKitten(k) {
-    if (coatResting(k.kind)) { k.state = 'hug'; k.hugT = .9; H.toast(k.kind.name + '已陪玩4次，休息一下，别的朋友会来 ♡', 2800); return; }
+    if (coatResting(k.kind)) { restCoat(k); H.toast(k.kind.name + '已陪玩4次，休息一下，别的朋友会来 ♡', 2800); return; }
     if (invitedKitten && invitedKitten !== k && !invitedKitten.dead) {
       H.toast(invitedKitten.kind.name + '还在等你，点它头上的「再点抱抱」提示下方 ♡', 3000); kittenGuide(); return;
     }
@@ -5248,56 +5608,57 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
       var u = k.hopT / k.hopDur;
       if (u >= 1) { k.y = 0; k.state = 'idle'; k.timer = rand(1, 2.5); }
       else {
-        k.y = Math.sin(u * Math.PI) * 0.3;
-        var hx = k.tx - k.x, hz = k.tz - k.z, hd = Math.sqrt(hx * hx + hz * hz) || 1, hm = Math.min(hd, k.hopSpeed * dt);
-        k.x += hx / hd * hm; k.z += hz / hd * hm;
-        resolve(k);
-        turnTo(k, Math.atan2(hx, hz), 12, dt);
+        springHop(k, dt);
       }
     } else if (s === 'lure') {
       if (k.y > 0) k.y = Math.max(0, k.y - dt * 1.2);
-      if (stepTo(k, 1.1, dt) || k.timer <= 0) { k.state = 'play'; k.timer = Infinity; } // Ready until hugged; there is no hidden timing window.
+      if (stepTo(k, 1.1, dt)) beginPlay(k); // Ready until hugged; there is no hidden timing window.
     } else if (s === 'play') {
-      if (k.yarn) turnTo(k, Math.atan2(k.yarn.position.x - k.x, k.yarn.position.z - k.z), 6, dt);
-      if (k.timer <= 0) { dropYarn(k); k.state = 'idle'; k.timer = 1; }
+      playWithYarn(k, dt);
+      if (k.timer <= 0) finishPlay(k);
     } else if (s === 'gather') {
       if (stepTo(k, 1.0, dt) || k.timer <= 0) { k.state = 'sleep'; k.moving = false; }
     } else if (s === 'sleep') {
       wantCurl = 1;
     } else if (s === 'hug') {
       k.hugT += dt;
-      k.y = Math.sin(Math.min(k.hugT / 0.9, 1) * Math.PI) * 0.28;
-      if (k.hugT > 0.9) k.fade -= dt * 3.2;
+      var pick = T.MathUtils.smoothstep(k.hugT, .16, .44);
+      var lower = 1 - T.MathUtils.smoothstep(k.hugT, .54, .86);
+      k.y = (k.hugFrom || 0)*(1-pick) + .258*pick*lower*(window.GardenCatMotion ? window.GardenCatMotion.strength : 1);
+      if (k.hugT > 1) k.fade = 1 - T.MathUtils.smoothstep(k.hugT, 1, 1.25);
       if (k.hugT > 1.25) { removeKitten(k); return; }
     }
     k.crouch += (wantCrouch - k.crouch) * Math.min(1, dt * 5);
     k.curl += (wantCurl - k.curl) * Math.min(1, dt * 1.8);
 
-    // Pose: everything below is derived, so states stay simple
-    var c = k.curl, wob = t * 9 + k.phase, stride = k.moving ? 1 : 0, breathe = Math.sin(t * (1.5 + c * -0.6) + k.phase);
-    var sc = k.size * Math.max(0.01, k.fade) * (s === 'hug' ? 1 + 0.14 * Math.sin(k.hugT * 12) * Math.max(0, 1 - k.hugT) : 1);
+    var M = window.GardenCatMotion, P = window.GardenCatPose;
+    if (!k.moving) {
+      k.catDrive = 0; k.catStarting = false;
+      k.catBank = (k.catBank || 0) * Math.exp(-dt*8);
+      if (s !== 'idle' && s !== 'play' && s !== 'lure' && s !== 'hide' && s !== 'hop') lookAt(k, 0, 0, dt);
+    }
+    var sc = k.size * Math.max(.01, k.fade), sy = 1;
+    var soft = M ? M.strength : 1;
+    if (P && s === 'hug') {
+      var h = k.hugT;
+      // A short brace, extension into the lift, then a cushioned landing.
+      sy += soft * (-.095*P.pulse(h, 0, .10, .10, .18) + .068*P.pulse(h, .15, .27, .27, .43)
+        - .046*P.pulse(h, .32, .49, .56, .74) - .077*P.pulse(h, .79, .88, .88, 1.04));
+    } else if (P && s === 'hop') {
+      sy += soft * (.07*P.pulse(u, .15, .33, .51, .72) - .08*(P.pulse(u, 0, .13, .13, .23) + P.pulse(u, .74, .84, .84, 1)));
+    } else if (P && k.state === 'play') {
+      // Load the haunches and spring through the chest. Let the rear feet
+      // support the swat throughout, including the brief rebound.
+      var beat = k.playT % (3.45 + .54*Math.sin(k.phase));
+      sy += soft * (-.069*P.pulse(beat, .18, .53, .72, .88)
+        + .048*P.pulse(beat, .74, .9, .94, 1.12) - .025*P.pulse(beat, 1, 1.13, 1.17, 1.4));
+    }
     k.root.position.set(k.x, H.TOP_Y + k.y, k.z);
     k.root.rotation.y = k.yaw;
-    k.root.scale.set(sc, sc, sc);
+    var width = sc / Math.sqrt(sy);
+    k.root.scale.set(width, sc*sy, width);
     if (window.GardenCatModels && window.GardenCatModels.pose(k, t, dt)) return;
-    k.inner.scale.y = 1 - k.crouch * 0.28 - c * 0.3 + breathe * 0.012;
-    k.inner.rotation.z = c * 0.22;
-    k.body.position.y = 0.24 - c * 0.03 + stride * Math.abs(Math.sin(wob)) * 0.022;
-    for (var i = 0; i < 4; i++) {
-      var leg = k.legs[i], swing = stride * Math.sin(wob + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.65;
-      leg.rotation.x = swing;
-      leg.scale.y = 1 - c * 0.8;
-    }
-    if (s === 'play') k.legs[0].rotation.x = -0.9 - Math.max(0, Math.sin(t * 7 + k.phase)) * 0.6; // batting at the yarn
-    // Head tucks round to the flank when curled up; otherwise a little look-around
-    k.head.position.set(c * 0.17, 0.2 - c * 0.2 - k.crouch * 0.09, 0.25 - c * 0.03);
-    k.head.rotation.set(c * 0.45 + (s === 'play' ? 0.3 : 0), c * 1.0 + (1 - c) * Math.sin(t * 0.7 + k.phase) * 0.25, c * 0.3);
-    k.tail.rotation.x = -0.75 - c * 0.85;
-    k.tail.rotation.z = c * 0.9 + (1 - c) * Math.sin(t * (s === 'play' ? 7 : 2.4) + k.phase) * 0.4;
-    // Blink; eyes stay shut in sleep
-    var blink = (t + k.phase) % 4.2 < 0.12;
-    var ey = c > 0.5 ? 0.14 : (blink ? 0.2 : 1);
-    k.eyes[0].scale.set(1, ey, 0.6); k.eyes[1].scale.set(1, ey, 0.6);
+    if (M) poseLightKitten(k, t, dt, P, M);
     if (k.halo) {
       var hs = 1.5 + Math.sin(t * 2 + k.phase) * 0.2;
       k.halo.scale.set(hs, hs, hs);
@@ -5429,8 +5790,8 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     }
     g.fillStyle = col(kind.belly); g.beginPath(); g.ellipse(cx, cy + 15, 20, 14, 0, 0, 6.283); g.fill();
     g.restore();
-    g.fillStyle = col(kind.eye);
-    g.beginPath(); g.arc(cx - 18, cy - 3, 5.5, 0, 6.283); g.arc(cx + 18, cy - 3, 5.5, 0, 6.283); g.fill();
+    drawKittenEye(g, kind.id, cx - 18, cy - 2, 9);
+    drawKittenEye(g, kind.id, cx + 18, cy - 2, 9);
     g.fillStyle = kind.id === 'black' ? '#c27a8a' : '#ff9fb0';
     g.beginPath(); g.moveTo(cx - 5, cy + 7); g.lineTo(cx + 5, cy + 7); g.lineTo(cx, cy + 13); g.closePath(); g.fill();
     return c.toDataURL();
@@ -5567,7 +5928,7 @@ window.__assetHashes = {"cats/black-cat.glb": "b456eece", "cats/calico-cat.glb":
     var two = n === 2, bh = $('bfHud'), kh = $('kitHud'), nb = netButton();
     if (window.GardenPlay.setAmbientLevel) window.GardenPlay.setAmbientLevel(n);
     invitedKitten = null;
-    kittens.forEach(function (k) { if (k.state === 'lure' || k.state === 'play') { dropYarn(k); k.state = 'idle'; k.timer = 1; } });
+    kittens.forEach(function (k) { if (k.state === 'lure' || k.state === 'play') finishPlay(k); if (!two) releaseTail(k); });
     kittenGuide();
     hideButterflies(n !== 1);
     group.visible = two;

@@ -3985,11 +3985,52 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   'use strict';
   var T = window.THREE, surfaces = new WeakMap();
 
+  // A cap can be watertight and still form a spike. Its tucked interior has
+  // no seated counterpart. Interpolate it from the welded rim, identifying
+  // UV copies by Walk position so each physical neighbour contributes once.
+  function seatForelegCaps(g, walk, rest, bones, inner) {
+    var edges = g.index, joints = g.attributes.skinIndex, nodes = new Map(), byIndex = [], free = [];
+    for (var i = 0; i < walk.count; i++) {
+      var joint = bones[joints.getX(i)].name;
+      if (!/^Front/.test(joint)) continue;
+      var key = [joint, walk.getX(i), walk.getY(i), walk.getZ(i)].join(',');
+      var node = nodes.get(key);
+      if (!node) {
+        node = { first: i, copies: [], neighbours: new Set() };
+        nodes.set(key, node);
+        if (inner[i] && /^Front(Upper|Lower)/.test(joint)) free.push(node);
+      }
+      node.copies.push(i);
+      byIndex[i] = node;
+    }
+    for (i = 0; i < edges.count; i++) {
+      var v = byIndex[edges.getX(i)];
+      if (!v) continue;
+      var base = i - i % 3;
+      for (var c = base; c < base + 3; c++) {
+        var other = byIndex[edges.getX(c)];
+        if (other && other !== v) v.neighbours.add(other.first);
+      }
+    }
+    var p = new T.Vector3(), q = new T.Vector3();
+    // Twelve interior points per coat. Solve once per shared geometry.
+    for (var pass = 0; pass < 12; pass++) {
+      free.forEach(function (v) {
+        if (!v.neighbours.size) return;
+        p.set(0, 0, 0);
+        v.neighbours.forEach(function (j) { p.add(q.fromBufferAttribute(rest, j)); });
+        p.divideScalar(v.neighbours.size);
+        v.copies.forEach(function (j) { rest.setXYZ(j, p.x, p.y, p.z); });
+      });
+    }
+  }
+
   // The GLB tucks the closure patches inside the torso in its seated bind.
   // During a partial rise the old patch edges lagged behind the coat, exposing
   // the inside of the hip, hock and paw. Stitch in the common Walk bind, then
   // give both copies of each rim vertex identical endpoints and skinning.
-  function stitchClosures(g, fur, seat) {
+  function stitchClosures(g, fur, seat, bones) {
+    var inner = new Uint8Array(g.attributes.position.count);
     var a = g.attributes, f = fur.attributes, byJoint = [];
     var walk = a.position.clone(), rest = a.position.clone(), weights = a.skinWeight.clone();
     var normal = a.normal.clone(), restNormal = normal.clone();
@@ -4021,11 +4062,12 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
         normal.setXYZ(v, n.x, n.y, n.z);
         n.fromBufferAttribute(seat.attributes.normal, hit).normalize();
         restNormal.setXYZ(v, n.x, n.y, n.z);
-      }
+      } else inner[v] = 1;
       p.sub(q);
       p.add(q.fromBufferAttribute(seat.attributes.position, hit));
       rest.setXYZ(v, p.x, p.y, p.z);
     }
+    seatForelegCaps(g, walk, rest, bones, inner);
     g.setAttribute('position', walk);
     g.setAttribute('normal', normal);
     g.setAttribute('skinWeight', weights);
@@ -4037,26 +4079,19 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   // swings out, match the gradients on both sides of the cut to the ellipsoids
   // in scripts/cat-walk/rounded_caps.py, converted to glTF (+Y up, +Z forward).
   // Without this step the old tail socket reads as a dark disc.
-  function walkingNormals(g, bones, tabby) {
+  function walkingNormals(g, bones) {
     var a = g.attributes, p = new T.Vector3(), n = new T.Vector3();
     var normals = new Float32Array(a.position.count * 3);
-    var flank = tabby && new Float32Array(a.position.count);
     for (var i = 0; i < a.position.count; i++) {
       var name = bones[a.skinIndex.getX(i)].name;
       p.fromBufferAttribute(a.position, i);
       n.fromBufferAttribute(a.normal, i).normalize();
       var side = Math.sign(p.x);
-      if (flank && (name === 'Body' || /^Haunch/.test(name))) {
-        flank[i] = T.MathUtils.smoothstep(Math.abs(p.x), .035, .110) *
-          (1 - T.MathUtils.smoothstep(p.y, .235, .34)) * (1 - T.MathUtils.smoothstep(p.z, .012, .10));
-      }
-      if (/^Haunch/.test(name)) {
-        n.set((p.x - side*.137)/(.096*.096), (p.y-.157)/(.143*.143), (p.z+.027)/(.127*.127));
-      } else if (/^RearPaw/.test(name)) {
+      if (/^RearPaw/.test(name)) {
         n.set((p.x - side*.162)/(.065*.065), (p.y-.045)/(.043*.043), (p.z-.054)/(.090*.090));
-      } else if (/^FrontPaw/.test(name) && p.z > .16) {
-        var toe = T.MathUtils.smoothstep(p.z, .16, .21);
-        p.set((p.x - side*.077)/(.057*.057), (p.y-.044)/(.044*.044), (p.z-.165)/(.077*.077)).normalize();
+      } else if (/^FrontPaw/.test(name) && p.z > .17) {
+        var toe = T.MathUtils.smoothstep(p.z, .17, .23);
+        p.set((p.x - side*.094)/(.065*.065), (p.y-.049)/(.049*.049), (p.z-.178)/(.078*.078)).normalize();
         n.lerp(p, toe);
       } else if (name === 'Body' && p.y < .34) {
         p.set(p.x/(.184*.184), (p.y-.235)/(.221*.221), (p.z+.047)/(.145*.145)).normalize();
@@ -4065,7 +4100,6 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       n.normalize().toArray(normals, i * 3);
     }
     g.setAttribute('normal', new T.BufferAttribute(normals, 3));
-    if (flank) g.setAttribute('catFlank', new T.BufferAttribute(flank, 1));
   }
 
   // Recess the old flat soles just enough to clear the pads. Preserve the
@@ -4111,10 +4145,10 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       // Use the inverse bind rather than the current pose of this instance.
       p.setFromMatrixPosition(part.skeleton.boneInverses[joint].clone().invert());
       var x = p.x, z = p.z;
-      var width = front ? 1 : 1.10;
+      var width = front ? 1.08 : 1.10;
       var tint = coat.clone().lerp(new T.Color(1, .87, .76), (front ? .27 : .10) * coat.r);
       function vertex(dx, y, dz, color, shade) {
-        positions.push(x + width*dx, y, z + width*dz);
+        positions.push(x + width*dx, y, z + (front ? .93 : width)*dz);
         normals.push(n.x, n.y, n.z);
         colors.push(color.r*shade, color.g*shade, color.b*shade);
         joints.push(joint, 0, 0, 0);
@@ -4175,12 +4209,12 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     g.setAttribute('l2SeatNormal', seated.attributes.normal);
     if (/^Anatomical closures/.test(part.material.name)) {
       var fur = parts.findIndex(function (p) { return /^Watercolor fur/.test(p.material.name); });
-      if (fur >= 0) stitchClosures(g, parts[fur].geometry, originals[fur].geometry);
+      if (fur >= 0) stitchClosures(g, parts[fur].geometry, originals[fur].geometry, part.skeleton.bones);
     }
-    if (/^(Watercolor fur|Anatomical closures)/.test(part.material.name)) walkingNormals(g, part.skeleton.bones, shin && /^Tabby/.test(shin.name));
+    if (/^(Watercolor fur|Anatomical closures)/.test(part.material.name)) walkingNormals(g, part.skeleton.bones);
     if (/^Watercolor fur/.test(part.material.name)) recessSoles(g, part.skeleton.bones);
     if (part.material.name === 'Sepia facial detail' && shin) shapePaws(g, part, shin.material.color);
-    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition);
+    var anatomy = window.GardenCatPose.weights(g.attributes.l2SeatPosition, g.attributes.skinIndex, part.skeleton.bones);
     if (part.material.name === 'Sepia facial detail' && g.attributes.color) {
       // The curled tail grazes the seated right foot. Keep all pads and
       // digits rigidly together even when the tip swishes past them.
@@ -4194,7 +4228,32 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     return g;
   }
 
-  function materialFor(src, pose, flankColor) {
+  // The walking haunch, calf and chest overlap as the stride changes.
+  // Shade both sides of a contact from the same rounded torso gradient
+  // and continue the coat across the smaller, separately unwrapped atlas.
+  // Use the skinned position before the seated blend, in model coordinates.
+  var jointVaryings = 'varying vec3 vCatWalk, vCatSlope;\n';
+  var jointVertex = [
+    'vCatWalk = transformed;',
+    'vec3 centre = mix(vec3(0.,.29,-.155), vec3(0.,.25,.139), smoothstep(-.11,.04,transformed.z));',
+    'vCatSlope = normalMatrix * ((transformed-centre) * vec3(1.,.88,.68));'
+  ].join('\n');
+  var jointWash = [
+    'float contact = 0.;',
+    'if (catStand > 0.) {',
+    '  vec3 p = vCatWalk;',
+    '  float hip = smoothstep(-.40,-.315,p.z) * (1. - smoothstep(-.06,.03,p.z))',
+    '            * smoothstep(.105,.225,p.y) * (1. - smoothstep(.36,.44,p.y));',
+    '  float bib = smoothstep(-.08,.025,p.z) * (1. - smoothstep(.245,.295,p.z))',
+    '            * smoothstep(.105,.19,p.y) * (1. - smoothstep(.25,.33,p.y));',
+    '  contact = max(hip,bib) * smoothstep(0.,.58,catStand);',
+    '  vec3 spot = (p-vec3(.174,.317,-.155)) / vec3(.14,.133,.154);',
+    '  vec3 tint = mix(catCoat,catPatch,1. - smoothstep(.69,1.09,length(spot)));',
+    '  diffuseColor.rgb = mix(diffuseColor.rgb,tint,contact);',
+    '}'
+  ].join('\n');
+
+  function materialFor(src, pose, shin) {
     var m = src.clone(), previous = src.onBeforeCompile, key = src.customProgramCacheKey();
     m.onBeforeCompile = function (shader, renderer) {
       previous.call(m, shader, renderer);
@@ -4202,22 +4261,26 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       shader.uniforms.catHead = pose.uHeadMatrix;
       shader.uniforms.catMotion = pose.uMotion;
       shader.uniforms.catEars = pose.uEars;
+      shader.uniforms.catPaws = pose.uPaws;
+      shader.uniforms.catTorso = pose.uTorso;
       shader.vertexShader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
         window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
-          .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);')
-          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStand);');
-      // Soften the mismatch between the 256 px patch atlas and 1024 px
-      // outer fur only around the tabby's exposed hip. Keep the seated coat.
-      if (flankColor) {
-        shader.uniforms.catCoat = { value: flankColor };
-        shader.vertexShader = 'attribute float catFlank; varying float vCatFlank;\n' + shader.vertexShader
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCatFlank = catFlank * smoothstep(0., .7, catStand);');
-        shader.fragmentShader = 'uniform vec3 catCoat; varying float vCatFlank;\n' + shader.fragmentShader
-          .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, catCoat, .94 * vCatFlank);');
+          .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));')
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));');
+      if (shin) {
+        var coat = shin.material.color;
+        shader.uniforms.catCoat = { value: coat };
+        shader.uniforms.catPatch = { value: /^Calico/.test(shin.name) ? new T.Color(0xe58f45).convertSRGBToLinear() : coat };
+        shader.vertexShader = jointVaryings + shader.vertexShader
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' + jointVertex);
+        shader.fragmentShader = 'uniform float catStand; uniform vec3 catCoat, catPatch;\n' + jointVaryings + shader.fragmentShader
+          .replace('#include <map_fragment>', '#include <map_fragment>\n' + jointWash)
+          .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' +
+            'if (contact > 0.) normal = normalize(mix(normal, normalize(vCatSlope), contact));');
       }
-      if (window.GardenCatFur && window.GardenCatFur.patchBaseMaterial) window.GardenCatFur.patchBaseMaterial(shader, renderer);
+      if (window.GardenCatFur && window.GardenCatFur.patchBaseMaterial) window.GardenCatFur.patchBaseMaterial(shader, renderer, !!shin);
     };
-    m.customProgramCacheKey = function () { return key + '|garden-cat-pose-fur' + (flankColor ? '|tabby' : ''); };
+    m.customProgramCacheKey = function () { return key + '|garden-cat-pose-fur' + (shin ? '|joints' : ''); };
     return m;
   }
 
@@ -4236,7 +4299,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (!head || !bones.Body || !bones.TailRoot || !bones.FrontPawL || !bones.FrontPawR ||
         !bones.FrontLowerL || !bones.FrontLowerR || !parts.length) return null;
     var pose = { bones: bones, head: head, body: bones.Body, tailRoot: bones.TailRoot, tailMid: bones.TailMid, tailTip: bones.TailTip,
-      stand: { value: 0 }, uMotion: { value: new T.Vector4(0, 0, 0, 0) }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() },
+      stand: { value: 0 }, uPaws: { value: new T.Vector4(0,0,0,0) }, uTorso: { value: new T.Vector4(0,0,0,0) },
+      uMotion: { value: new T.Vector4(0, 0, 0, 0) }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() },
       parts: parts, face: [], eyes: [], materials: [], seatHead: new T.Object3D(), capturedHead: new T.Object3D() };
     head.updateMatrix();
     pose.inverseBindHead = head.matrix.clone().invert();
@@ -4249,7 +4313,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       var shin = parts.find(function (p) { return /^Hidden hind shins/.test(p.material.name); });
       prepared = parts.map(function (p, i) {
         var geometry = geometryFor(i, parts, seated, shin);
-        var material = materialFor(p.material, pose, geometry.attributes.catFlank && shin.material.color);
+        var material = materialFor(p.material, pose, /^(Watercolor fur|Anatomical closures|Hidden hind shins)/.test(p.material.name) && shin);
         if (p.material.name === 'Sepia facial detail' && geometry.attributes.color) {
           material.vertexColors = true;
           material.color.setHex(0xffffff);
@@ -4297,7 +4361,14 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
   function blend(pose, stand) {
     pose.stand.value = stand;
-    for (var i = 0; i < pose.parts.length; i++) pose.parts[i].visible = pose.parts[i].l2seatVisible || stand > 0;
+    // A swat lifts the toes away from the rear foot and tail tip. Keep
+    // their undersides closed even though the bib now stays welded.
+    var arms = pose.uPaws.value;
+    var open = arms.x + arms.y + arms.z > .0001;
+    for (var i = 0; i < pose.parts.length; i++) {
+      var part = pose.parts[i];
+      part.visible = part.l2seatVisible || stand > 0 || (open && /^Anatomical closures/.test(part.material.name));
+    }
     var face = pose.seatHead, walk = pose.head;
     copyTransform(face, pose.capturedHead);
     face.position.lerp(walk.position, stand); face.scale.lerp(walk.scale, stand); face.quaternion.slerp(walk.quaternion, stand);
@@ -4308,8 +4379,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     for (var i = 0; i < pose.eyes.length; i++) {
       var eye = pose.eyes[i], mesh = eye.mesh, open = 1 - .96 * lid;
       mesh.scale.y = eye.sy * open;
-      mesh.position.y = eye.y + (pose.eyeLine - eye.y) * (1 - open);
-      if (eye.shine) mesh.visible = lid < .90;
+      mesh.position.y = eye.y + (pose.eyeLine - .006 - eye.y) * (1 - open);
+      if (eye.shine) mesh.visible = lid < .45;
     }
   }
 
@@ -4353,25 +4424,42 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var time = t + 1.3 * phase, slot = Math.floor(time / period);
     return time - period * (slot + .08 + .46 * noise(slot, phase + salt));
   }
+  function pulse(t, a, b, c, d) {
+    return smooth(a, b, t) * (1 - smooth(c, d, t));
+  }
   function sample(t, phase) {
-    var blinkTime = eventTime(t, 4.1, phase, 2), flickTime = eventTime(t, 3.5, phase, 9);
-    var flick = flickTime > 0 && flickTime < .27 ? Math.sin(Math.PI * flickTime / .27) : 0;
+    phase = phase || 0;
+    var clock = t + 1.3 * phase;
+    var blinkTime = eventTime(t, 4.1, phase, 2), variant = noise(Math.floor(clock / 4.1), phase + 23);
+    var blink = variant < .22 ? pulse(blinkTime, 0, .16, .26, .56) : pulse(blinkTime, 0, .056, .088, .216);
+    if (variant > .84) blink += pulse(blinkTime, .29, .35, .38, .52);
+    var flickTime = eventTime(t, 5.6, phase, 9);
+    var flick = pulse(flickTime, 0, .054, .054, .15) - .18 * pulse(flickTime, .12, .17, .17, .26);
     var curiosity = eventTime(t, 8.6, phase, 17);
-    var turn = Math.floor((t + 1.3 * phase) / 8.6), hold = 1 + noise(turn, phase + 31);
-    var tilt = smooth(0, .48, curiosity) * (1 - smooth(.48 + hold, 1.06 + hold, curiosity));
-    var left = noise(Math.floor((t + 1.3 * phase) / 3.5), phase + 4) > .5;
+    var turn = Math.floor(clock / 8.6), hold = 1 + noise(turn, phase + 31);
+    var tilt = pulse(curiosity, 0, .48, .48 + hold, 1.06 + hold);
+    var left = noise(Math.floor(clock / 5.6), phase + 4) > .5;
     var lean = noise(0, phase + 6), pawSide = lean > .5 ? 1 : -1;
+    // Pause on a new point of interest. Each slot starts at the last target.
+    var slot = Math.floor(clock / 3.8), look = smooth(0, .64, eventTime(t, 3.8, phase, 15));
+    var dir = slot % 2 ? 1 : -1;
+    var gaze = dir * ((.11 + .065 * noise(slot, phase)) * look -
+      (.11 + .065 * noise(slot - 1, phase)) * (1 - look));
+    var swish = pulse(eventTime(t, 5.4, phase, 12), 0, .38, 1.14, 2.3);
+    var wave = Math.sin(t * (1.72 + .14 * Math.sin(phase)) + phase);
     return {
-      breath: Math.sin(t * (1.48 + .14 * Math.sin(phase)) + phase),
-      yaw: .15 * Math.sin(t * (.49 + .04 * Math.sin(phase)) + phase),
+      breath: wave - .17 * (1 - wave * wave),
+      yaw: gaze + .015 * Math.sin(t * .75 + phase),
+      pitch: .042 * Math.sin(.87 * t + phase) - .06 * tilt,
       tilt: (lean - .5) * .16 + tilt * (noise(turn, phase + 19) > .5 ? .15 : -.15),
       earPulse: flick,
       earL: .055 + .12 * lean + (left ? .24 * flick : 0),
       earR: -.04 - .13 * (1 - lean) - (left ? 0 : .25 * flick),
       paw: pawSide * (.015 + .016 * noise(0, phase + 13)),
-      tail: Math.sin(t * 1.13 + phase),
-      tailTip: Math.sin(t * 1.13 + phase - .82),
-      blink: blinkTime > 0 && blinkTime < .19 ? Math.sin(Math.PI * blinkTime / .19) : 0
+      tail: (.18 + .82 * swish) * Math.sin(t * 2.2 + phase),
+      tailTip: (.22 + .78 * swish) * Math.sin(t * 2.2 + phase - .82) + .18 * flick,
+      stretch: pulse(eventTime(t, 13.5, phase, 27), 0, .73, 1.18, 2.08),
+      blink: blink
     };
   }
 
@@ -4379,10 +4467,10 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   // Walk weights. Nearest-segment distance makes the field continuous where the
   // fused sitting mesh was split into separate body parts for the walking pose.
   var tail = [
-    [.155,.137,-.113], [.225,.100,-.105], [.278,.065,-.028], [.292,.044,.092],
-    [.270,.036,.213], [.200,.037,.276], [.132,.044,.273], [.111,.056,.239]
+    [.162,.142,-.115], [.230,.112,-.104], [.283,.082,-.025], [.291,.057,.096],
+    [.273,.047,.217], [.201,.049,.284], [.131,.057,.280], [.111,.065,.242]
   ];
-  function tailWeight(x, y, z) {
+  function tailWeight(x, y, z, tagged) {
     if (y > .19 || x < .05) return 0;
     var nearest = Infinity, along = 0;
     for (var i = 1; i < tail.length; i++) {
@@ -4391,48 +4479,107 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       var d = Math.hypot(x-a[0]-u*dx, y-a[1]-u*dy, z-a[2]-u*dz);
       if (d < nearest) { nearest = d; along = (i - 1 + u) / (tail.length - 1); }
     }
-    return along * (1 - smooth(.027, .057, nearest));
+    return tagged ? along : along * (1 - smooth(.027, .057, nearest));
   }
 
   // Shared per template. One attribute supplies both the shader and the existing
   // stage's posed-vertex bounds probe. The paws and pelvis stay below the breath.
-  function weights(position) {
+  function weights(position, joints, bones) {
     var data = new Float32Array(position.count * 4);
     for (var i = 0; i < position.count; i++) {
       var x = position.getX(i), y = position.getY(i), z = position.getZ(i), at = i * 4;
-      var tailFraction = tailWeight(x, y, z);
-      var fore = (1 - smooth(.12, .32, y)) * smooth(.054, .120, z)
-        * (1 - smooth(.044, .085, Math.abs(Math.abs(x) - .077)));
-      data[at] = smooth(.21, .395, y) * (1 - smooth(.52, .625, y));
-      data[at + 1] = smooth(.754, .841, y) * smooth(.036, .083, Math.abs(x));
+      var tailFraction = tailWeight(x, y, z, !!joints);
+      var fore = (1 - smooth(.11, .26, y)) * smooth(.062, .135, z)
+        * (1 - smooth(.054, .095, Math.abs(Math.abs(x) - .094)));
+      data[at] = smooth(.115, .312, y) * (1 - smooth(.305, .485, y));
+      data[at + 1] = smooth(.732, .844, y) * smooth(.082, .145, Math.abs(x));
+      // Reuse the ear channel for the tail (negative). Only tail bones
+      // sweep around the flank, even where a forepaw touches the curl.
+      if (joints && bones[joints.getX(i)].name.startsWith('Tail')) {
+        // The root is fused to the haunch up to radius .0963. Wag
+        // and unwrap only beyond that collar, including on shell layers.
+        var free = smooth(.097, .174, Math.hypot(x - .162, z + .115));
+        data[at + 1] = -free;
+        tailFraction *= free;
+      }
       data[at + 2] = Math.sign(x) * fore * (1 - smooth(.08, .6, tailFraction));
+      if (joints) {
+        var joint = bones[joints.getX(i)].name;
+        // The seated bib, arm and haunch share a welded border. Evaluate
+        // the same field on every copy, tapering behind the bib and above
+        // the shoulder. The wrapped tail and rear toes remain independent.
+        var arm = (1 - smooth(.065, .325, y)) * smooth(.002, .064, z);
+        if (!/^Front/.test(joint)) {
+          arm *= /^(Body|Haunch)/.test(joint) ? smooth(.101, .118, y) : 0;
+        }
+        data[at + 2] = Math.sign(x) * arm * smooth(0, .022, Math.abs(x));
+        if (!/^Tail/.test(joint)) tailFraction = 0;
+      }
       data[at + 3] = tailFraction;
     }
-    return new T.BufferAttribute(data, 4);
+    var mask = new T.BufferAttribute(data, 4);
+    mask.rest = position;
+    return mask;
+  }
+
+  // Load the front feet before extending the hips. Reversing the same
+  // spatial offset lowers the haunch before the chest. The face keeps
+  // the original clock and the entire tail shares the rump's timing.
+  function standAt(t, rest, mask, i) {
+    var y = rest.getY(i), z = rest.getZ(i);
+    var lead = mask.getY(i) < 0 ? -1 : (2*smooth(-.06,.115,z)-1) * (1-smooth(.25,.42,y));
+    return t + .52*t*(1-t)*lead;
   }
 
   var vertexShader = [
     'attribute vec4 catAnatomy;',
     'uniform vec4 catMotion;', // chest expansion, forepaw lead, tail base, tail tip
     'uniform vec2 catEars; uniform mat4 catHead;',
+    'uniform vec4 catPaws;',  // left/right arm angle, shared reach, tail lift
+    'uniform vec4 catTorso;', // chest drop, lean, hind sway, haunch compression
+    'float catStandAt(vec3 p) {',
+    '  float lead = catAnatomy.y < 0. ? -1. : (2.*smoothstep(-.06,.115,p.z)-1.) * (1.-smoothstep(.25,.42,p.y));',
+    '  return catStand + .52*catStand*(1.-catStand)*lead;',
+    '}',
+    'float catSwing() { return abs(catAnatomy.z) * (catAnatomy.z < 0. ? catPaws.x : catPaws.y); }',
+    'mat2 catBend(float a) { float c = cos(a), s = sin(a); return mat2(c,-s,s,c); }',
     'mat2 catEarTurn(vec3 p) {',
-    '  float a = (p.x < 0.0 ? catEars.x : catEars.y) * catAnatomy.y;',
+    '  float a = (p.x < 0.0 ? catEars.x : catEars.y) * max(0.,catAnatomy.y);',
     '  float c = cos(a), s = sin(a); return mat2(c,s,-s,c);',
     '}',
     'vec3 catSeatPoint(vec3 p) {',
-    '  float neck = smoothstep(.49,.612,p.y), chest = catAnatomy.x * catMotion.x;',
-    '  vec2 ear = vec2(sign(p.x)*.094,.747);',
+    '  float neck = smoothstep(.305,.485,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float poseWeight = catStandAt(p);',
+    '  vec2 ear = vec2(sign(p.x)*.137,.733);',
     '  p.xy = ear + catEarTurn(p) * (p.xy - ear);',
     '  p += chest * vec3(.06*p.x, .009, .09*p.z-.006);',
-    '  p.z += max(0.0, catAnatomy.z*catMotion.y);',
+    '  float arm = abs(catAnatomy.z), swing = catSwing();',
+    '  if (swing > 0.) {',
+    '    vec2 elbow = vec2(.174,.115);',
+    '    p.yz = elbow + catBend(swing) * (p.yz - elbow);',
+    '    p.y += .016 * sin(swing);',
+    '  }',
+    '  p.z += max(0.,catAnatomy.z*catMotion.y) + arm*catPaws.z;',
+    '  float back = (1. - smoothstep(-.09,.12,p.z)) * smoothstep(.035,.17,p.y) * (1.-neck);',
+    '  p += vec3(catTorso.z*back, -catTorso.w*back - catTorso.x*catAnatomy.x, catTorso.y*catAnatomy.x);',
+    // The three tail joints turn almost 180 degrees about the same axis.
+    // A linear blend collapses their cross sections into the haunch at
+    // halfway. Add the missing 90-degree rotation term about the socket.
+    // Mixing with Walk supplies the other factor in 4 * t * (1 - t).
+    '  float arc = 4.05 * poseWeight * max(0.,-catAnatomy.y);',
+    '  p += arc * cross(vec3(-.61,.78,.14),p-vec3(.162,.142,-.115));',
     '  float f = catAnatomy.w;',
+    // Keep the unwrapping tip below the face until the base has turned.
+    '  p.y -= .104 * arc * f;',
     '  p.x += f * mix(catMotion.z,catMotion.w,f);',
-    '  p.y += f*f * (.009+.22*catMotion.w);',
+    '  p.y += f*f * (.009+.22*catMotion.w) + smoothstep(.06,.79,f)*catPaws.w;',
     '  return mix(p,(catHead*vec4(p,1.0)).xyz,neck);',
     '}',
     'vec3 catSeatNormal(vec3 p, vec3 n) {',
-    '  float neck = smoothstep(.49,.612,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float neck = smoothstep(.305,.485,p.y), chest = catAnatomy.x * catMotion.x;',
     '  n.xy = catEarTurn(p) * n.xy;',
+    '  if (catSwing() > 0.) n.yz = catBend(catSwing()) * n.yz;',
+    '  n += 4.05 * catStandAt(p) * max(0.,-catAnatomy.y) * cross(vec3(-.61,.78,.14),n);',
     '  n.xz /= 1.0 + vec2(.06,.09) * chest;',
     '  return normalize(mix(n,mat3(catHead)*n,neck));',
     '}'
@@ -4443,16 +4590,37 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   var point = null;
   function seatPoint(pose, p, mask, i) {
     var motion = pose.uMotion.value, ears = pose.uEars.value;
-    var chest = mask.getX(i) * motion.x, neck = smooth(.49,.612,p.y);
-    var pivot = Math.sign(p.x) * .094, angle = (p.x < 0 ? ears.x : ears.y) * mask.getY(i);
-    var c = Math.cos(angle), s = Math.sin(angle), x = p.x - pivot, y = p.y - .747;
-    p.x = pivot + c*x - s*y; p.y = .747 + s*x + c*y;
+    var poseWeight = pose.stand ? standAt(pose.stand.value, mask.rest, mask, i) : 0;
+    var chest = mask.getX(i) * motion.x, neck = smooth(.305,.485,p.y);
+    var pivot = Math.sign(p.x) * .137, angle = (p.x < 0 ? ears.x : ears.y) * Math.max(0, mask.getY(i));
+    var c = Math.cos(angle), s = Math.sin(angle), x = p.x - pivot, y = p.y - .733;
+    p.x = pivot + c*x - s*y; p.y = .733 + s*x + c*y;
     p.x += chest * .06 * p.x;
     p.y += chest * .009;
-    p.z += chest * (.09*p.z-.006) + Math.max(0, mask.getZ(i)*motion.y);
+    p.z += chest * (.09*p.z-.006);
+    var paws = pose.uPaws && pose.uPaws.value, torso = pose.uTorso && pose.uTorso.value;
+    if (paws) {
+      var arm = Math.abs(mask.getZ(i)), swing = arm * (mask.getZ(i) < 0 ? paws.x : paws.y);
+      if (swing > 0) {
+        var sy = p.y - .174, sz = p.z - .115, sn = Math.sin(swing), cs = Math.cos(swing);
+        p.y = .174 + cs*sy + sn*(sz + .016);
+        p.z = .115 - sn*sy + cs*sz;
+      }
+      p.z += arm * paws.z + Math.max(0, mask.getZ(i)*motion.y);
+      var back = (1 - smooth(-.09,.12,p.z)) * smooth(.035,.17,p.y) * (1-neck);
+      p.x += torso.z*back; p.y -= torso.w*back + torso.x*mask.getX(i); p.z += torso.y*mask.getX(i);
+    } else p.z += Math.max(0, mask.getZ(i)*motion.y);
+    var arc = 4.05 * poseWeight * Math.max(0, -mask.getY(i));
+    if (arc) {
+      var dx = p.x - .162, dy = p.y - .142, dz = p.z + .115;
+      p.x += arc * (.78*dz - .14*dy);
+      p.y += arc * (.14*dx + .61*dz);
+      p.z -= arc * (.61*dy + .78*dx);
+    }
     var f = mask.getW(i);
+    p.y -= .104 * arc * f;
     p.x += f * (motion.z + (motion.w-motion.z)*f);
-    p.y += f*f * (.009+.22*motion.w);
+    p.y += f*f * (.009+.22*motion.w) + smooth(.06,.79,f)*(paws ? paws.w : 0);
     if (neck) {
       if (!point) point = new T.Vector3();
       p.lerp(point.copy(p).applyMatrix4(pose.uHeadMatrix.value), neck);
@@ -4474,36 +4642,53 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var play = mood && mood.play > 0 ? mood.play : 0;
     var curl = mood && mood.curl > 0 ? mood.curl : 0;
     var sideSign = motion.paw >= 0 ? 1 : -1;
-    var pitch = (.14 * play + .22 * curl) * motionStrength;
-    var headYaw = motion.yaw * gazeStrength + sideSign * .14 * curl * motionStrength;
-    var headTilt = motion.tilt * gazeStrength + (sideSign * .08 * curl + .05 * play * Math.sin((mood ? mood.t : 0) * 3.2)) * motionStrength;
+    var g = mood || {}, hug = g.hug || 0, coil = g.coil || 0, stretch = g.stretch || 0;
+    var reach = g.reach || 0, wiggle = g.wiggle || 0, lift = g.lift || 0;
+    var load = g.load || 0, sit = g.sit || 0;
+    var drop = .06*coil + .038*stretch + .028*load + .023*sit - .024*lift;
+    var lean = .044*coil + .049*stretch + .043*load + .032*lift;
+    var pitch = motion.pitch * gazeStrength + (.22*curl + .10*coil - .07*hug - .1*stretch + .075*load + (g.pitch || 0)) * motionStrength;
+    var headYaw = motion.yaw * gazeStrength + (sideSign*.14*curl + (g.yaw || 0)) * motionStrength;
+    var headTilt = motion.tilt * gazeStrength + (sideSign*(.08*curl + .115*hug) + (g.roll || 0)) * motionStrength;
+    pose.head.position.y -= (drop + .012*coil) * motionStrength;
+    pose.head.position.z += lean * motionStrength;
     pose.head.quaternion.multiply(turn(pitch, headYaw, headTilt));
     pose.body.scale.x *= 1 + .06*breath;
     pose.body.scale.z *= 1 + .09*breath;
-    var paw = play > 0 ? sideSign * (.016 + .024 * Math.max(0, Math.sin((mood.t || 0) * 6.5 + (mood.phase || 0)))) * play + motion.paw * (1 - play) : motion.paw;
-    var side = paw > 0 ? 'R' : 'L';
+    var paw = motion.paw, side = paw > 0 ? 'R' : 'L';
     pose.bones['FrontPaw' + side].position.z += Math.abs(paw);
     pose.bones['FrontLower' + side].position.z += Math.abs(paw)*.4;
-    var earPerk = .06 * play * motionStrength;
-    pose.uEars.value.set(motion.earL * motionStrength - earPerk, motion.earR * motionStrength + earPerk);
-    var tailBase = play > 0 ? motion.tail * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0)) * play * 1.4 : motion.tail;
-    var tailTip = play > 0 ? motion.tailTip * (1 - play) + Math.sin((mood.t || 0) * 4.2 + (mood.phase || 0) - .7) * play * 1.4 : motion.tailTip;
-    pose.uMotion.value.set(breath, paw, .011 * tailBase * motionStrength, .039 * tailTip * motionStrength);
+    var perk = (.11 * play - .09* hug + .08*load) * motionStrength;
+    pose.uEars.value.set(motion.earL * motionStrength - perk, motion.earR * motionStrength + perk);
+    if (pose.uPaws) {
+      pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .043*stretch,
+        .073*play + .048*stretch + .064*lift + .044*hug).multiplyScalar(motionStrength);
+      pose.uTorso.value.set(drop, lean, .048*wiggle, .043*sit).multiplyScalar(motionStrength);
+    }
+    pose.uMotion.value.set(breath, paw, .011 * motion.tail * motionStrength,
+      (.039 * motion.tailTip + .026*wiggle) * motionStrength);
     window.GardenCatSurface.captureSeat(pose);
   }
 
   // Flat glTF bones are siblings. Rotate about the Walk's planted rump and carry
   // the tip about the middle joint before applying its own delayed bend.
-  function gait(pose, cycle, strength) {
+  function gait(pose, cycle, strength, gesture) {
     if (strength === undefined) strength = 1;
+    var g = gesture || {}, yaw = g.yaw || 0, bank = g.bank || 0, rush = g.rush || 0;
     var phase = cycle*TAU, bob = Math.sin(2 * phase);
-    var rotation = turn(.033 * bob * strength, 0, .015 * Math.sin(phase) * strength);
+    var rotation = turn((.033 + .009*rush)*bob*strength, .012*Math.cos(phase)*strength,
+      (.032*Math.sin(phase) - .018*bank)*strength);
     var body = pose.body;
     rump.set(0, -.135, -.113).multiply(body.scale).applyQuaternion(body.quaternion);
     body.position.add(rump);
     body.position.sub(rump.applyQuaternion(rotation));
     body.quaternion.premultiply(rotation);
-    pose.head.position.y += .005 * bob * strength;
+    // The authored head already counters the spine. Follow the step a beat
+    // late and let the chin lead into a bend, without moving the contact bones.
+    pose.head.position.y -= .0025 * Math.sin(2*phase - .85) * strength;
+    pose.head.quaternion.premultiply(turn(
+      (.027*Math.sin(2*phase - 1.1) + (g.pitch || 0))*strength,
+      (.042*Math.sin(phase - .5) + yaw)*strength, (-.024*Math.sin(phase + .3) - .055*bank)*strength));
     var mid = pose.tailMid, tip = pose.tailTip;
     if (!mid || !tip) return; // previous coats had only TailRoot
     rotation = turn(.04 * Math.sin(phase-.7) * strength, .14 * Math.sin(phase-.8) * strength, .10 * Math.sin(phase-.6) * strength);
@@ -4513,7 +4698,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     tip.quaternion.premultiply(turn(.055 * Math.sin(phase-1.4) * strength, .22 * Math.sin(phase-1.65) * strength, .12 * Math.sin(phase-1.2) * strength));
     // Carry the curve slightly higher at the rump so the tip sweeps inside the
     // authored walk radius. The three flat sibling joints rotate together.
-    rotation = turn(.12 * strength, 0, 0);
+    var tuck = pose.owner.catRoute && pose.owner.catRoute.tuck || 0;
+    rotation = turn((.47 + .065*Math.sin(2*phase-.8) + .09*rush)*strength + (.43 + .47*(1-strength))*tuck, .21*bank*strength, 0);
     var base = pose.tailRoot;
     mid.position.sub(base.position).applyQuaternion(rotation).add(base.position);
     tip.position.sub(base.position).applyQuaternion(rotation).add(base.position);
@@ -4523,7 +4709,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   }
 
   window.GardenCatPose = {
-    sample: sample, weights: weights, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
+    sample: sample, pulse: pulse, smooth: smooth, weights: weights, standAt: standAt, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
     create: function (owner) {
       if (owner.catPose) return owner.catPose;
       var pose = window.GardenCatSurface.create(owner);
@@ -4705,6 +4891,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (cached) return cached;
     var pos = geo.getAttribute('l2SeatPosition') || geo.getAttribute('position');
     var nrm = geo.getAttribute('l2SeatNormal') || geo.getAttribute('normal');
+    var normal = new T.Vector3();
     var si = geo.getAttribute('skinIndex');
     var sw = geo.getAttribute('skinWeight');
     var count = pos.count;
@@ -4712,7 +4899,9 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
     for (var i = 0; i < count; i++) {
       var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      var ny = nrm ? nrm.getY(i) : 0, nz = nrm ? nrm.getZ(i) : 0;
+      // Three r128's CPU readers return the raw signed shorts for GLB normals.
+      // Use the direction cosine so the ear rim stays distinct from its lining.
+      if (nrm) normal.fromBufferAttribute(nrm, i).normalize();
       var wHead = 0, wTail = 0, wTailOuter = 0, wPaw = 0;
       if (si && sw) {
         for (var k = 0; k < 4; k++) {
@@ -4727,7 +4916,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
       var mask = 0.66, ruff = 0.55;
       if (wHead > 0.2) {
-        var cheek = smoothstep(0.075, 0.125, Math.abs(x)) * (1 - smoothstep(0.68, 0.74, y)) * smoothstep(0.55, 0.60, y);
+        var cheek = smoothstep(0.105, 0.192, Math.abs(x)) * (1 - smoothstep(0.63, 0.735, y)) * smoothstep(0.47, 0.55, y);
         var backH = smoothstep(0.08, -0.04, z) * smoothstep(0.58, 0.68, y);
         var hLen = 0.40 + 0.48 * cheek + 0.18 * backH;
         mask = mask * (1 - wHead) + hLen * wHead;
@@ -4735,16 +4924,17 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       }
       if (y > 0.72) {
         var earT = smoothstep(0.72, 0.76, y);
-        var innerEar = earT * smoothstep(0.30, 0.68, nz) * (1 - smoothstep(0.11, 0.145, Math.abs(x)));
+        var innerEar = earT * smoothstep(0.30, 0.68, normal.z) * (1 - smoothstep(0.18, 0.225, Math.abs(x)));
         var earTip = smoothstep(0.82, 0.885, y);
         mask = (mask * (1 - earT) + (0.36 + 0.16 * earTip) * earT) * (1 - 0.78 * innerEar);
         ruff = ruff * (1 - earT) + (0.25 + 0.30 * earTip) * earT;
       }
-      var chest = smoothstep(0.03, 0.11, z) * smoothstep(0.18, 0.30, y) * (1 - smoothstep(0.52, 0.60, y)) * (1 - smoothstep(0.09, 0.17, Math.abs(x)));
-      if (0.66 + 0.34 * chest > mask) mask = 0.66 + 0.34 * chest;
-      if (0.55 + 0.45 * chest > ruff) ruff = 0.55 + 0.45 * chest;
-      var neck = smoothstep(0.46, 0.53, y) * (1 - smoothstep(0.57, 0.62, y));
-      if (0.66 + 0.22 * neck > mask) mask = 0.66 + 0.22 * neck;
+      var chest = smoothstep(0.03, 0.11, z) * smoothstep(0.18, 0.30, y) * (1 - smoothstep(0.38, 0.47, y)) * (1 - smoothstep(0.09, 0.17, Math.abs(x)));
+      var neck = smoothstep(0.345, 0.397, y) * (1 - smoothstep(0.435, 0.485, y));
+      // Extend the local coat towards the bib and collar lengths. Both weights
+      // vanish on the face, leaving its short forehead and pink inner ears bare.
+      mask += Math.max((1 - mask) * chest, (0.88 - mask) * neck);
+      ruff += (1 - ruff) * chest;
       if (wTail > 0.05) {
         var tLen = 0.84 + 0.16 * Math.min(1, wTailOuter);
         mask = mask * (1 - wTail) + tLen * wTail;
@@ -4757,14 +4947,14 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       }
 
       // Exclusions: eyes, nose/mouth, paw soles
-      var eL = Math.hypot((x + 0.068) / 1.28, (y - 0.692) / 0.85, (z - 0.172) / 1.05);
-      var eR = Math.hypot((x - 0.068) / 1.28, (y - 0.692) / 0.85, (z - 0.172) / 1.05);
-      mask *= smoothstep(0.030, 0.072, eL) * smoothstep(0.030, 0.072, eR);
-      var nd = Math.hypot(x / 1.15, y - 0.630, z - 0.218);
-      mask *= smoothstep(0.025, 0.060, nd);
+      var eL = Math.hypot((x + 0.095) / 1.12, y - 0.624, (z - 0.242) / 1.35);
+      var eR = Math.hypot((x - 0.095) / 1.12, y - 0.624, (z - 0.242) / 1.35);
+      mask *= smoothstep(0.064, 0.095, eL) * smoothstep(0.064, 0.095, eR);
+      var nd = Math.hypot(x / 1.15, y - 0.548, z - 0.266);
+      mask *= smoothstep(0.038, 0.072, nd);
       if (y < 0.048) {
         var soleY = smoothstep(0.014, 0.038, y);
-        var downN = smoothstep(-0.25, -0.65, ny);
+        var downN = smoothstep(-0.25, -0.65, normal.y);
         mask *= (1 - (1 - soleY) * (0.55 + 0.45 * downN)) * smoothstep(0.010, 0.026, y);
       }
       maskArr[i * 2] = clamp(mask, 0, 1);
@@ -4879,6 +5069,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       shader.uniforms.catHead = pose.uHeadMatrix;
       shader.uniforms.catMotion = pose.uMotion;
       shader.uniforms.catEars = pose.uEars;
+      shader.uniforms.catPaws = pose.uPaws;
+      shader.uniforms.catTorso = pose.uTorso;
 
       var poseHeader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
         (window.GardenCatPose ? window.GardenCatPose.vertexShader : '');
@@ -4903,11 +5095,11 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
         )
         .replace(
           '#include <skinnormal_vertex>',
-          '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);'
+          '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));'
         )
         .replace(
           '#include <skinning_vertex>',
-          '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStand);'
+          '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));'
         )
         .replace(
           '#include <project_vertex>',
@@ -5189,7 +5381,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   }
 
   /* ---- Base material soft-rim glow patch for low-tier ("0层柔光", vertex-hoisted Fresnel) ---- */
-  function patchBaseMaterial(shader, renderer) {
+  function patchBaseMaterial(shader, renderer, hasContacts) {
     shader.uniforms.uLowSoftGlow = globalU.uLowSoftGlow;
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -5218,7 +5410,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
         [
           'if ( uLowSoftGlow > 0.01 ) {',
           '  vec3 softTint = diffuseColor.rgb * 0.55 + vec3( 0.28, 0.22, 0.16 );',
-          '  outgoingLight += softTint * ( vCatSoftRim * uLowSoftGlow * 0.42 );',
+          // A joint hidden by the neighbouring surface is not a silhouette.
+          '  outgoingLight += softTint * ( vCatSoftRim * uLowSoftGlow * 0.42 )' + (hasContacts ? ' * (1. - contact)' : '') + ';',
           '}',
           'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
         ].join('\n')
@@ -5311,12 +5504,59 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
 
 /* Pose the two surfaces of a Blender cat without changing its game actor.
  * The seated sculpt and corrected Walk have different binds. Keep the action
- * at full weight and blend the rendered endpoints over 0.4 seconds. */
+ * at full weight and blend the rendered endpoints with separate rise and settle cues. */
 (function (window) {
   'use strict';
   var P = window.GardenCatPose;
-  var DURATION = .4;
+  var RISE = .42, SETTLE = .49;
   var strength = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? .3 : 1;
+
+  // Absolute cue times keep film seeks, repeated poses and the lightweight
+  // coats in step. No extra random draws or timers on the gameplay clock.
+  function expression(k, t, sample, stand, settling) {
+    var pulse = P.pulse, p = k.phase || 0, alert = k.catInterest || 0;
+    var g = { yaw: k.catLookYaw || 0, pitch: k.catLookPitch || 0,
+      bank: k.catBank || 0, rush: k.state === 'lure' ? 1 : 0,
+      curl: k.curl || 0, play: alert, left: 0, right: 0, lid: 0 };
+    var side = sample.paw < 0 ? 'L' : 'R';
+    if (settling) g.sit = P.smooth(0, .72, stand);
+    else g.load = pulse(stand, 0, .22, .28, 1);
+    if (k.state === 'idle' && !alert) {
+      g.stretch = sample.stretch * (1-stand);
+      g.lid = .97*P.smooth(.56,.76,g.stretch);
+    } else if (k.state === 'play' && k.yarn) {
+      var period = 3.45 + .54*Math.sin(p), age = k.playT || 0, u = age % period;
+      var spring = pulse(u, .72, .9, .94, 1.18);
+      g.coil = pulse(u, .18, .53, .73, .91) + .42*pulse(u, 1, 1.13, 1.17, 1.4);
+      g.wiggle = pulse(u, .35, .48, .68, .81)*Math.sin(29*u+p);
+      g.play = 1;
+      g.lift = spring;
+      g.reach = .024*spring;
+      var first = 1.03*pulse(u, .71, .88, .95, 1.2);
+      var second = .51*pulse(u, .84, .97, 1, 1.19) + .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
+      var left = (Math.floor(age / period) % 2 === 0) === (side === 'L');
+      g.left = left ? first : second; g.right = left ? second : first;
+      g.roll = (left ? 1 : -1)*.105*(first-second);
+      g.lid = .22*pulse(u, 1.06, 1.12, 1.14, 1.27);
+    } else if (k.state === 'hug') {
+      var h = k.hugT || 0, hold = pulse(h, 0, .14, .82, 1.06);
+      var knead = pulse(h, .13, .32, .66, .87);
+      g.hug = hold; g.lid = .97*pulse(h, .035, .125, .82, .955);
+      g.pitch = -.065*hold;
+      g.yaw += .16*Math.sin(8*h)*hold;
+      g.left = (.44 + .14*Math.sin(16*h))*knead;
+      g.right = (.44 - .14*Math.sin(16*h))*knead;
+    } else if (k.state === 'hop') {
+      var jump = (k.hopT || 0)/k.hopDur;
+      g.lift = pulse(jump, .15, .36, .65, .85);
+      g.coil = pulse(jump, 0, .15, .15, .26) + pulse(jump, .72, .84, .84, 1);
+      g.left = .72*g.lift; g.right = .55*g.lift;
+      g.pitch = (.5-jump)*-.63*g.lift;
+    } else if (alert) {
+      g[side === 'L' ? 'left' : 'right'] = alert*(.32+.21*Math.sin(4.5*t+p));
+    }
+    return g;
+  }
 
   function motionOf(k) {
     if (k.catMotion !== undefined) return k.catMotion;
@@ -5326,7 +5566,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     // unchanged tracks, so restore its previous output before sampling again.
     var bones = [];
     k.catModel.traverse(function (b) {
-      if (!b.isBone || !/^(Body|Head|Front(Paw|Lower)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
+      if (!b.isBone || !/^(Body|Head|(Front|Rear)(Upper|Paw|Lower|Ankle)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
       bones.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone(),
         walkP: b.position.clone(), walkQ: b.quaternion.clone(), walkS: b.scale.clone() });
     });
@@ -5342,18 +5582,181 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     }
   }
 
+  // Keep each contact in island space through support. During swing, blend
+  // *from the saved toe-off offset*, never the last rendered offset. Aim at
+  // the next mid-stance using the curvature measured during recovery.
+  function plant(k, m, phase, dt) {
+    var b = m.pose.bones, path = m.path;
+    if (!path) path = m.path = { feet: [{}, {}, {}, {}] };
+    var dx = k.x-path.x, dz = k.z-path.z, dyaw = k.yaw-path.yaw;
+    path.x = k.x; path.z = k.z; path.yaw = k.yaw;
+    var sc = k.size*k.catWalkScale, d = Math.hypot(dx,dz)/sc;
+    if (!isFinite(d) || d > .16 || Math.abs(dyaw) > .4) {
+      path.active = false;
+      return;
+    }
+    var sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
+    var travel = m.stepDistance/sc;
+    // A stall or sit holds the last walking offsets. Never reach backwards
+    // toward an old footprint while the actor is being picked up or pushed.
+    var hold = m.settling || travel <= 1e-7;
+    var turning = !hold && Math.abs(dyaw) > 1e-7;
+    var curve = turning ? dyaw/travel : 0;
+    var residual = false;
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L', foot = path.feet[i];
+      var u = (phase + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var x = paw.position.x, z = paw.position.z;
+      if (!path.active || !(turning || path.curving)) {
+        foot.dx = foot.dz = foot.angle = 0;
+        foot.swing = false;
+      } else if (!hold && u < .51) {
+        foot.dx = ((foot.x-k.x)*cs - (foot.z-k.z)*sn)/sc - x;
+        foot.dz = ((foot.x-k.x)*sn + (foot.z-k.z)*cs)/sc - z;
+        foot.angle -= dyaw;
+        if (turning && u < .10) {
+          // A turn may have started since the last swing. Ease the imprint
+          // around the arc while rolling onto the heel.
+          var distance = k.catWalkStride*(.30-u), heading = curve*distance;
+          var z0 = z-distance, radius = d/dyaw;
+          var vx = x*Math.cos(heading) + z0*Math.sin(heading) + radius*(1-Math.cos(heading)) - x;
+          var vz = z0*Math.cos(heading) - x*Math.sin(heading) + radius*Math.sin(heading) - z;
+          var weight = Math.min(1-Math.exp(-dt*20), dt*.88/Math.max(.001,Math.hypot(vx-foot.dx,vz-foot.dz)));
+          foot.dx += (vx-foot.dx)*weight; foot.dz += (vz-foot.dz)*weight;
+          foot.angle += (heading-foot.angle)*weight;
+        }
+        foot.swing = false;
+      } else if (!hold) {
+        if (!foot.swing) {
+          foot.swing = true;
+          foot.fromX = foot.dx; foot.fromZ = foot.dz; foot.fromA = foot.angle;
+          foot.toX = foot.toZ = foot.toA = 0;
+        }
+        var tx = 0, tz = 0, a = 0;
+        if (turning) {
+          var lead = k.catWalkStride*.30, center = rear ? -.164 : .136;
+          a = curve*lead;
+          var R = d/dyaw;
+          tx = x*Math.cos(a) + center*Math.sin(a) + R*(1-Math.cos(a)) - x;
+          tz = center*Math.cos(a) - x*Math.sin(a) + R*Math.sin(a) - center - lead;
+        }
+        // Stop adjusting the landing as the toes touch down. A last-moment
+        // change of target is absorbed by the *next* step.
+        var follow = (1-Math.exp(-dt*22))*(1-P.smooth(.79,.97,u));
+        foot.toX += (tx-foot.toX)*follow;
+        foot.toZ += (tz-foot.toZ)*follow;
+        foot.toA += (a-foot.toA)*follow;
+        var t = P.smooth(.635,.97,u);
+        foot.dx = (1-t)*foot.fromX + t*foot.toX;
+        foot.dz = (1-t)*foot.fromZ + t*foot.toZ;
+        foot.angle = (1-t)*foot.fromA + t*foot.toA;
+      }
+      foot.x = k.x + ((x+foot.dx)*cs + (z+foot.dz)*sn)*sc;
+      foot.z = k.z + ((z+foot.dz)*cs - (x+foot.dx)*sn)*sc;
+      if (Math.abs(foot.dx)+Math.abs(foot.dz)+Math.abs(foot.angle) < 1e-6) continue;
+      residual = true;
+      placeFoot(b, rear, side, paw, foot.dx, foot.dz, foot.angle);
+    }
+    path.active = true; path.curving = turning || residual;
+  }
+  var up = new window.THREE.Vector3(0,1,0), turn = new window.THREE.Quaternion();
+
+  // Distribute reach through the chain. Since all the limb joints are
+  // siblings, rotating just the paw would pull it off the ankle socket.
+  function placeFoot(b, rear, side, paw, dx, dz, angle) {
+    if (rear) {
+      turn.setFromAxisAngle(up,angle);
+      var ankle = b['RearAnkle'+side];
+      ankle.position.sub(paw.position).applyQuaternion(turn).add(paw.position);
+      ankle.position.x += dx; ankle.position.z += dz;
+      ankle.quaternion.premultiply(turn);
+      var shin = b['RearLower'+side];
+      shin.position.x += dx*.45; shin.position.z += dz*.45;
+    } else {
+      var lower = b['FrontLower'+side], upper = b['FrontUpper'+side];
+      turn.setFromAxisAngle(up,angle*.31);
+      upper.position.sub(lower.position).applyQuaternion(turn).add(lower.position);
+      upper.quaternion.premultiply(turn);
+      lower.quaternion.premultiply(turn);
+      // Glide the scapula with the elbow on push-off, tucking it closer
+      // to the chest as the wrist extends. Keep their shared skin together.
+      var reach = P.smooth(.055,.219,paw.position.z);
+      // On an inside step the paw crosses under the chest. Let the elbow
+      // follow it farther in, or the reach pulls the wrist seam taut.
+      var inward = side === 'L' ? dx > 0 : dx < 0;
+      var lateral = dx*(.60-(inward ? .08 : .26)*reach), forward = dz*(.87-.06*reach);
+      upper.position.x += lateral; upper.position.z += forward;
+      lower.position.x += lateral; lower.position.z += forward;
+      turn.setFromAxisAngle(up,angle);
+    }
+    paw.position.x += dx; paw.position.z += dz;
+    paw.quaternion.premultiply(turn);
+  }
+
+  // A short toe curl leaves the grass, then opens into the reach. Preserve
+  // both ends of the planted section of Walk. The shin socket must follow
+  // its paw through the same arc, since these bones are siblings.
+  var across = new window.THREE.Vector3(1,0,0);
+  function flex(b, cycle, amount) {
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L';
+      var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      if (u <= .65 || u >= .96) continue;
+      var lift = P.pulse(u, .65, .74, .79, .95)*amount;
+      var pitch = ((rear ? .13 : .10)*P.pulse(u,.65,.72,.735,.82)
+        - (rear ? .09 : .07)*P.pulse(u,.77,.84,.855,.96))*amount;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var q = turn.setFromAxisAngle(across,pitch);
+      if (rear) {
+        var ankle = b['RearAnkle'+side];
+        ankle.position.sub(paw.position).applyQuaternion(q).add(paw.position);
+        ankle.position.y += .007*lift;
+        ankle.quaternion.premultiply(q);
+      } else b['FrontLower'+side].position.y += .003*lift;
+      paw.position.y += .007*lift;
+      paw.quaternion.premultiply(q);
+    }
+  }
+
+  // For a known path there is no need to store the previous frame. Find the
+  // mid-stance footprint by distance and apply the relative transform between
+  // that point and today's tangent. This also works during a backward seek.
+  function track(k, pose, cycle, here, sample) {
+    var b = pose.bones, scale = k.catWalkScale*k.size;
+    flex(b, cycle, strength);
+    var sn = Math.sin(here.yaw), cs = Math.cos(here.yaw);
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L';
+      var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      if (u > .82) u -= 1;
+      var support = P.pulse(u, -.17, .092, .50, .735);
+      if (!support) continue;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var lead = (.30 - u)*k.catWalkStride;
+      var q = sample(here.d + lead*scale), a = q.yaw-here.yaw;
+      var x = paw.position.x, z = paw.position.z-lead;
+      var dx = (q.x-here.x)/scale, dz = (q.z-here.z)/scale;
+      var tx = cs*dx - sn*dz + x*Math.cos(a) + z*Math.sin(a) - x;
+      var tz = sn*dx + cs*dz - x*Math.sin(a) + z*Math.cos(a) - paw.position.z;
+      a = Math.atan2(Math.sin(a), Math.cos(a));
+      placeFoot(b, rear, side, paw, tx*support, tz*support, a*support);
+    }
+  }
+
   function render(k, m, t, stand, scale, dt, cycle, strength) {
     var action = k.catWalkAction, duration = action.getClip().duration;
     var sample = P.sample(t, k.phase);
+    var g = expression(k, t, sample, stand, cycle === undefined ? m.settling : k.catSettling);
     if (stand === 0 && m.running) {
+      m.path = null;
       action.stop();
       m.running = false;
     }
     if (stand < 1) {
       restore(m, false);
-      var curl = k.curl || 0, play = k.state === 'play' ? 1 : 0;
-      var mood = curl > 0 || play > 0 ? { play: play, curl: curl, t: t, phase: k.phase || 0 } : null;
-      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl), mood);
+      var gaze = 1 - Math.max(.85*g.curl, g.hug || 0, .88*g.play);
+      P.seat(m.pose, sample, strength * gaze, strength * (1 - .5*g.curl), g);
     }
     if (stand > 0) {
       restore(m, m.running);
@@ -5369,10 +5772,15 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
         var b = m.bones[i];
         b.walkP.copy(b.bone.position); b.walkQ.copy(b.bone.quaternion); b.walkS.copy(b.bone.scale);
       }
-      P.gait(m.pose, action.time / duration, strength);
+      P.gait(m.pose, action.time / duration, strength, g);
+      if (k.catRoute) track(k, m.pose, action.time/duration, k.catRoute, k.catRoute.atDistance);
+      else {
+        flex(m.pose.bones, action.time/duration, strength);
+        if (cycle === undefined && k.kind && dt) plant(k, m, action.time/duration, dt);
+      }
     }
     P.blend(m.pose, stand);
-    P.blink(m.pose, Math.max(sample.blink, k.curl || 0));
+    P.blink(m.pose, Math.max(sample.blink, g.curl, g.lid));
     k.catStand = stand;
   }
 
@@ -5382,12 +5790,23 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (!m) return false;
     t = Number.isFinite(t) ? t : (m.time || 0) + dt;
     m.time = t;
-    m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / DURATION));
+    m.settling = !moving;
+    var duration = moving ? RISE : k.state === 'hug' ? .16 : SETTLE;
+    m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / duration));
     if (m.progress < 1e-8) m.progress = 0;
     if (m.progress > 1 - 1e-8) m.progress = 1;
     var stand = m.progress * m.progress * (3 - 2 * m.progress);
     var stride = k.catWalkStride * k.catWalkScale * k.size;
-    render(k, m, t, stand, speed * k.catWalkAction.getClip().duration / stride, dt, undefined, strength);
+    // Normally one cycle spans the exported stride. On a tighter bend than
+    // the hip span, shorten the steps so a planted foot never has to make
+    // a half-turn underneath the torso. Do not advance during a stall.
+    m.stepDistance = speed*dt;
+    if (k.kind && moving && speed > 0 && m.path && isFinite(m.path.yaw)) {
+      var arc = Math.abs(k.yaw - m.path.yaw);
+      if (arc < .4) m.stepDistance = Math.max(m.stepDistance, .21*arc);
+    }
+    var rate = dt ? m.stepDistance/dt : speed;
+    render(k, m, t, stand, rate * k.catWalkAction.getClip().duration / stride, dt, undefined, strength);
     // The gameplay footprint still switches at the original movement boundary.
     k.catWalkWeight = moving ? 1 : 0;
     k.catWalkActive = moving;
@@ -5407,7 +5826,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   function reset(k) {
     var m = k.catMotion;
     if (!m) return;
-    m.progress = 0;
+    m.progress = 0; m.path = null;
+    k.catDrive = k.catBank = k.catLookYaw = k.catLookPitch = k.catStillTime = 0;
     k.catWalkActive = false; k.catWalkWeight = 0;
     render(k, m, m.time || 0, 0, 0, 0, undefined, strength);
   }
@@ -5432,13 +5852,13 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var sample = P.sample(t, 1.7);
     restore(m, false);
     P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
-      { play: awake * .55, curl: sleep, t: t, phase: 1.7 });
+      { play: awake * .55, curl: sleep, stretch: 4*awake*sleep });
     P.blend(m.pose, 0);
-    P.blink(m.pose, Math.max(sample.blink, sleep));
+    P.blink(m.pose, Math.max(sample.blink, P.smooth(.08, .9, sleep)));
     return true;
   }
 
-  window.GardenCatMotion = { step: step, reset: reset, seek: seek, ambient: ambient };
+  window.GardenCatMotion = { step: step, track: track, expression: expression, strength: strength, reset: reset, seek: seek, ambient: ambient };
 })(window);
 
 /* cat-models.js — chapter-two Blender coats, with the original cats as a loading fallback.
@@ -5450,7 +5870,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
   var T = window.THREE, cache = {}, loader = null, active = false, generation = 0, ambient = null;
   var COATS = { orange: true, calico: true, black: true, tabby: true };
   // The procedural cats were about .708 units tall before their existing 1.2–1.4 size.
-  // Normalize the .885m asset once, keeping the same final .85–.99 island height.
+  // Normalize the measured seated asset once, keeping the same final .85–.99 island height.
   var KITTEN_HEIGHT = .708, AMBIENT_HEIGHT = .9;
 
   function displayMaterial(material) {
@@ -5499,7 +5919,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
               }
             });
             // Geometry.boundingBox includes the corrective morph extremes in r128.
-            // Normalize the actual seated vertices, including the unchanged paws.
+            // Normalize the actual seated vertices, including the paws.
             var height = box.max.y - box.min.y;
             if (!(height > 0) || !isFinite(height)) { failed(); return; }
             // A stale/static or incomplete asset must not bring back seated sliding.
@@ -5595,7 +6015,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     // speed. Brief stalls hold the planted pose; a sustained stop returns to
     // sitting without changing the gameplay state or collision reservation.
     k.catWalkActualSpeed = moving && dt > 0 ? traveled / dt : 0;
-    k.catStillTime = moving && k.catWalkActualSpeed < .015 ? k.catStillTime + dt : 0;
+    k.catStillTime = moving && !k.catStarting && k.catWalkActualSpeed < .015 ? k.catStillTime + dt : 0;
     if (k.catStillTime > .18) moving = false;
     if (window.GardenCatMotion.step(k, moving, k.catWalkActualSpeed, dt, t)) {
       updateFootprint(k, k.moving && !special ? 1 : 0); return;
@@ -5686,7 +6106,6 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       // breath/crouch and play feedback outside it. Root movement still belongs to kittens.js.
       k.catVisual.scale.y = k.catWalkActive ? 1 : 1 + (k.catMotion ? 0 : breathe * .008) - k.crouch * .025 - k.curl * .015;
       k.catVisual.position.y = 0;
-      if (k.state === 'play') k.catVisual.position.y += (1 + Math.sin(t * 4 + k.phase)) * .004;
       return true;
     },
     hitPoint: function (k, out) {
@@ -5711,7 +6130,7 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     },
     ambientHead: function (cat, out) {
       if (!cat.catVisual) { cat.head.getWorldPosition(out); return; }
-      out.set(0, AMBIENT_HEIGHT * .77 * cat.catVisual.scale.y, 0);
+      out.set(0, AMBIENT_HEIGHT * .71 * cat.catVisual.scale.y, 0);
       cat.root.localToWorld(out);
     }
   };

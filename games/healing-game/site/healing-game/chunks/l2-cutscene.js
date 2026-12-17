@@ -273,10 +273,9 @@
 
   /* ------------------------------ Model ------------------------------
    * Island-local metres; y is height above the grass. Nothing here keeps state between calls. */
-  /* Personal space (measured with __l2Cutscene.bounds(), tail excluded, at stage scale): a Blender coat is 0.30 m
-   * around its centre seated, up to 0.44 with a paw or a stretch out, 0.40 curled, 0.48 mid-Walk; the procedural
-   * white cat is 0.47 and the glow cat 0.53 after PROC. Every seat and path below is laid out for the largest of
-   * those (BODY / BODY_GLOW) with a 5% comfort margin, so no two bodies share a volume in any beat. */
+  /* Personal space at stage scale, measured by __l2Cutscene.bounds() without tails. Including the curved
+   * whiskers, the new coats reach about 0.42 m curled and 0.49 m in the chase. The procedural cats fit
+   * the same seats. Both the paths and the ring keep a 5% margin around the design radii below. */
   var BODY = 0.5, BODY_GLOW = 0.54, COMFORT = 1.05, PROC = 0.8, BUSH_R = 0.56, RIM = 4.55;
   // The pile sits in the widest clearing between three bushes; the play ring and the sleep hexagon both fit inside it.
   var PILE = { x: 0.55, z: 1.1 }, TAU = 6.28318530718, DEG = TAU / 360;
@@ -412,7 +411,7 @@
   }
   /* Walk cycle: which stretches are real travel (gather, the seed chase, circling into the pile) and how far the
    * cat has walked by then. The distance table is built once from placeAt, so the gait is a pure function of t. */
-  var DIST = null, DIST_STEP = 0.05;
+  var DIST = null, DIST_STEP = 1 / 60;
   function bump(t, a, b) { return t <= a || t >= b ? 0 : Math.pow(Math.sin(Math.PI * (t - a) / (b - a)), 2); }
   function walkGate(c, t) {
     var g = t >= c.enter && t <= c.enter + c.walk ? 1 : 0;
@@ -460,8 +459,8 @@
         var c = CAST[j], row = [0], n = Math.round(DURATION / DIST_STEP), a = placeAt(c, 0), d = 0;
         for (var s = 1; s <= n; s++) {
           var ts = s * DIST_STEP, b = placeAt(c, ts), dx = b.x - a.x, dz = b.z - a.z;
-          // The chase is a quicker, shorter-stepped trot: the same ground covered in more cycles.
-          d += Math.sqrt(dx * dx + dz * dz) * walkGate(c, ts - DIST_STEP / 2) * (1 + (j === CHASER ? 0.6 * chaseEnv(ts) : 0));
+          // The full planted stride covers the same distance in the chase.
+          d += Math.sqrt(dx * dx + dz * dz);
           row.push(d); a = b;
         }
         DIST.push(row);
@@ -469,6 +468,20 @@
     }
     var u = clamp(t, 0, DURATION) / DIST_STEP, k = Math.min(Math.floor(u), DIST[i].length - 2);
     return lerp(DIST[i][k], DIST[i][k + 1], u - k);
+  }
+  // Invert the distance table within this walk only. The next stroll
+  // must not supply a footprint at the very end of the previous one.
+  function printAt(i, t, d) {
+    var row = DIST[i], lo = (t < 22 ? 0 : t < 38 ? 22 : 38) / DIST_STEP;
+    var hi = (t < 22 ? 22 : t < 38 ? 38 : 46) / DIST_STEP;
+    d = clamp(d, row[lo] + 1e-7, row[hi] - 1e-7);
+    while (hi-lo > 1) {
+      var mid = (lo+hi) >> 1;
+      if (row[mid] < d) lo = mid; else hi = mid;
+    }
+    var a = placeAt(CAST[i], lo*DIST_STEP), b = placeAt(CAST[i], hi*DIST_STEP);
+    var u = (d-row[lo])/Math.max(1e-8, row[hi]-row[lo]);
+    return { x: lerp(a.x,b.x,u), z: lerp(a.z,b.z,u), yaw: Math.atan2(b.x-a.x,b.z-a.z) };
   }
   function catAt(i, t) {
     var c = CAST[i], p = placeAt(c, t), p0 = placeAt(c, t - 0.06), p1 = placeAt(c, t + 0.06);
@@ -503,7 +516,9 @@
       var hd = (Math.atan2(hx, hz) - yaw) % TAU; if (hd > TAU / 2) hd -= TAU; if (hd < -TAU / 2) hd += TAU; if (hd < -0.75 * TAU / 2) hd += TAU;
       yaw += hd * turn;
     }
-    var env = playEnv(t), hop = Math.max(0, Math.sin(t * 2.1 + i * 1.7));
+    var env = playEnv(t), beat = (t - 21 + .65*i) % (3.1 + .13*i);
+    var bounce = env * (1 - stand) * (i === CHASER ? 1 - ease(ramp(t, 23.6, 24.3)) : 1);
+    var hop = bounce * bump(beat, .72, 1.13), coil = bounce * (bump(beat, .08, .89) + .48*bump(beat, .96, 1.42));
     // A playful wriggle (lean one way, then the other) instead of a full barrel roll: the body stays above the grass.
     var roll = soft < 1 ? 0 : i === 1 ? ramp(t, 27, 28.5) : i === 4 ? ramp(t, 31, 32.5) : 0;
     // Sit first, then curl: the loaf only starts to fold as the stroll's sit-down completes (one settle, not two).
@@ -512,10 +527,11 @@
     return {
       kind: c.kind, x: p.x, z: p.z, yaw: yaw, roll: 0.22 * Math.sin(TAU * roll) * Math.sin(Math.PI * roll),
       // Hops are for seated pounces only; a walking cat keeps its paws on the grass (the Walk clip carries the bounce).
-      y: env * 0.1 * soft * hop * hop * hop * (1 - ramp(chase, 0, 0.1)),
+      y: .074 * soft * hop, hop: hop, coil: coil,
+      wiggle: coil * Math.sin(28*beat + i),
       motion: motion, ear: motion.earPulse * (1 - 0.8 * curl), tail: Math.sin(t * (1.1 + 0.8 * env) + c.phase) * (1 - 0.7 * curl), chase: chase,
       fade: ease(ramp(t, c.enter - 1.4, c.enter - 0.4)), crouch: 1 - ease(ramp(t, c.enter - 0.2, c.enter + 0.7)),
-      curl: curl, moving: speed > 0.12, bat: Math.max(env * (1 - chase) * Math.max(0, Math.sin(t * 1.9 + i * 2.6)), chase * Math.abs(Math.sin(t * 4))),
+      curl: curl, moving: speed > 0.12, bat: Math.max(hop, env * (1 - chase) * Math.max(0, Math.sin(t * 1.9 + i * 2.6)), chase * Math.abs(Math.sin(t * 4))),
       state: t < c.enter ? 'hide' : t < c.enter + c.walk ? 'gather' : t < 22 ? 'idle' : t < 38 ? 'play' : curl > 0.5 ? 'sleep' : t < 45.5 ? 'gather' : 'idle',
       // Rig layer: Walk blend + distance walked, then seated beats (stretch on arrival, a paw lick, eyes on the toy).
       walk: walkGate(c, t) * ease(ramp(speed, 0.04, 0.11)), dist: distAt(i, t), stand: stand,
@@ -605,7 +621,7 @@
     dusk: { top: 0x4d5a9e, mid: 0xc691b6, hor: 0xffb07c, low: 0xd58a7a, lit: 0xffd0a4, shade: 0x8c709e, sun: 0xff9a6a, key: 0xff9c84, keyI: 0.55, hemiA: 0xf0c6dc, hemiB: 0x7c6aa6, hemiI: 0.7, rim: [0.42, 0.22, 0.2], grass: [0.98, 0.84, 0.84], fog: 0xe6a892 },
     night: { top: 0x121c48, mid: 0x29407e, hor: 0x6176b4, low: 0x2c386a, lit: 0xa6b8e4, shade: 0x3c4c88, sun: 0x000000, key: 0x93aaff, keyI: 0.34, hemiA: 0xa4b6ff, hemiB: 0x3c4484, hemiI: 0.74, rim: [0.16, 0.22, 0.42], grass: [0.52, 0.64, 0.94], fog: 0x4c5c9a }
   };
-  var rimU = { value: null }, ramp4 = null, toons = {}, painted = [], hulls = [], hullMat = null, tmpA = null, tmpB = null;
+  var rimU = { value: null }, ramp4 = null, toons = {}, painted = [], hulls = [], hullMat = null, sceneryInk = null, tmpA = null, tmpB = null;
   var RAMP_GLSL = 'vec3 l2d = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse; float l2l = dot(l2d, vec3(0.3333)) / max(dot(diffuseColor.rgb, vec3(0.3333)), 0.02);' +
     ' float l2q = (floor(l2l * 3.0) + smoothstep(0.35, 0.65, fract(l2l * 3.0))) / 3.0 + 0.14; float l2k = l2q / max(l2l, 0.02);' +
     ' reflectedLight.directDiffuse *= l2k; reflectedLight.indirectDiffuse *= l2k; reflectedLight.directSpecular *= 0.25; reflectedLight.indirectSpecular *= 0.25;\n';
@@ -628,7 +644,8 @@
     if (m.isMeshLambertMaterial) {
       out = new T.MeshToonMaterial({ color: m.color, map: m.map, gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity,
         transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
-      patch(out, null, false, rim);
+      // Preserve the kitten coat wash under the stage's brighter toon lights.
+      patch(out, m, false, rim);
     } else { out = m.clone(); patch(out, m, true, true); }
     toons[id] = out;
     return out;
@@ -648,7 +665,7 @@
       // A Blender coat's unskinned parts are its eyes, catchlights, nose and whiskers: a hull as wide as an eye is tall
       // turned them into dark goggles round the muzzle, so those keep no outline (the fur is skinned and never had one).
       if (((cat && !coat) || bush) && o.geometry.attributes.normal) {
-        var hull = new T.Mesh(o.geometry, hullMat);
+        var hull = new T.Mesh(o.geometry, cat ? hullMat : sceneryInk);
         hull.l2cs = true; hull.frustumCulled = false; o.add(hull); hulls.push(hull);
       }
     });
@@ -672,9 +689,14 @@
     ramp4 = new T.DataTexture(new Uint8Array([84, 150, 214, 255]), 4, 1, T.LuminanceFormat);
     ramp4.minFilter = ramp4.magFilter = T.NearestFilter; ramp4.generateMipmaps = false; ramp4.needsUpdate = true;
     rimU.value = new T.Vector3(); tmpA = new T.Color(); tmpB = new T.Color();
-    hullMat = new T.ShaderMaterial({ side: T.BackSide, uniforms: { uW: { value: 0.0027 }, uCol: { value: new T.Color(0x4a3340) } },
+    sceneryInk = new T.ShaderMaterial({ side: T.BackSide, uniforms: { uW: { value: 0.0027 }, uCol: { value: new T.Color(0x4a3340) } },
       vertexShader: 'uniform float uW; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); mv.xyz += normalize(normalMatrix * normal) * min(-mv.z, 13.0) * uW; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform vec3 uCol; void main(){ gl_FragColor = vec4(uCol, 1.0); }' });
+    // Keep the scenery's ink, but use a fine wash on procedural coats so
+    // Snowball and Starlight sit beside the soft-edged Blender actors.
+    hullMat = sceneryInk.clone();
+    hullMat.uniforms.uW.value = 0.0011;
+    hullMat.uniforms.uCol.value.setHex(0x805c66);
     // Gouache sky: washed gradient, crisp-edged cumulus in two tones lit from the sun side, low sun, moon.
     st.skyU = { uTime: { value: 0 }, uNight: { value: 0 }, uDisc: { value: 1 }, uSun: { value: new T.Vector3() }, uMoon: { value: new T.Vector3(0.42, 0.56, -0.71).normalize() } };
     var names = ['Top', 'Mid', 'Hor', 'Low', 'Lit', 'Shade', 'SunCol'];
@@ -763,7 +785,7 @@
     var paper = part(new T.PlaneGeometry(0.075, 0.24), new T.MeshBasicMaterial({ color: 0xfff4dc, side: T.DoubleSide }), strip, 0, -0.12, 0);
     part(new T.PlaneGeometry(0.075, 0.03), new T.MeshBasicMaterial({ color: 0xff9db8, side: T.DoubleSide }), paper, 0, 0.06, 0.001);
     var glint = sprite(H.glowTex, 0xfff6d8, true); glint.scale.set(0.5, 0.5, 1); glint.position.y = -0.2; hang.add(glint);
-    var bh = new T.Mesh(bell.geometry, hullMat); bh.l2cs = true; bell.add(bh);
+    var bh = new T.Mesh(bell.geometry, sceneryInk); bh.l2cs = true; bell.add(bh);
     g.add(cg); st.chime = { g: cg, hang: hang, strip: strip, glint: glint };
     // The game's own sky and lights: borrowed while staged, handed back untouched.
     for (i = 0; i < H.scene.children.length; i++) {
@@ -877,9 +899,9 @@
     st.cats = []; st.kinds = key;
     for (i = 0; i < CAST.length; i++) {
       var k = kit.build(kit.kind(CAST[i].kind));
-      k.kind = kit.kind(CAST[i].kind); k.cutscene = true; k.dead = false; k.size = CAST[i].size; k.phase = CAST[i].phase;
+      k.kind = kit.kind(CAST[i].kind); k.cutscene = true; k.castIndex = i; k.dead = false; k.size = CAST[i].size; k.phase = CAST[i].phase;
       k.state = 'hide'; k.crouch = 0; k.curl = 0; k.moving = false; k.root.l2cat = true;
-      k.ears = k.head.children.filter(function (o) { return o.geometry && o.geometry.type === 'ConeGeometry'; });
+      k.ears = k.ears || k.head.children.filter(function (o) { return o.geometry && o.geometry.type === 'ConeGeometry'; });
       if (k.halo) { k.halo.material = k.halo.material.clone(); k.halo.material.opacity = 0.2; }
       buildTail(k);
       st.g.add(k.root); st.cats.push(k);
@@ -938,63 +960,49 @@
     staged = false; kept = null;
     root.GardenPlay.setAmbientLevel(kit.level());
   }
-  /* ---- Eyes (stage actors only; gameplay kittens keep the approved look) ----
-   * One small unlit ShaderMaterial per actor, drawn on the eye geometry that is already there (the coat's "Cat eyes"
-   * almonds, or the procedural eye spheres): object-space position -> eye-plane coordinates q in [-1, 1]^2, then an
-   * almond mask (smaller than the sculpted patch), a banded iris with a darker limbal ring, a vertical slit pupil
-   * that widens with nightfall, a thin lid line and one small highlight. Nothing is emissive or additive; the colour
-   * is scaled down with the night so eyes never read as lamps. uLid closes the eye (blink / sleep), a pure function of t. */
-  var IRIS = { orange: [0xe6a23a, 0x9c5c1e], calico: [0xb9ae4c, 0x6c7430], black: [0xf0c548, 0xb07f1e], tabby: [0x93c05c, 0x4f7a3a] };
-  var EYE_SHRINK = 0.86, FACE_R = 0.34, eyeLight = 1, eyeSlit = 0.22, eyeFrameCache = {};
-  var EYE_FS = 'varying vec3 vP; uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uU0; uniform vec3 uU1; uniform vec3 uV0; uniform vec3 uV1; uniform vec2 uH0; uniform vec2 uH1;' +
-    'uniform vec3 uIris; uniform vec3 uRing; uniform vec3 uPupil; uniform vec3 uRim; uniform float uLid; uniform float uSlit; uniform float uLight; uniform float uArc;' +
-    'void main(){ float s = step(0.0, vP.x); vec3 d = vP - mix(uC0, uC1, s); vec2 q = vec2(dot(d, mix(uU0, uU1, s)), dot(d, mix(uV0, uV1, s))) / mix(uH0, uH1, s);' +
-    ' float lens = 1.0 - q.x * q.x; if (lens <= 0.0) discard; float e = abs(q.y) / lens; vec3 col;' +
-    ' if (uLid > 0.6) { if (uArc > 0.5 && abs(q.y + 0.25 * lens) > 0.22) discard; if (e > 1.0) discard; col = uRim; }' +
-    ' else { if (e > 1.0 - uLid) discard; col = mix(uIris, uRing, smoothstep(0.45, 0.95, length(q)));' +
-    '  col = mix(uPupil, col, smoothstep(0.8, 1.0, length(vec2(q.x / uSlit, q.y / 0.92))));' +
-    '  col = mix(col, uRim, smoothstep(0.76, 0.96, e / (1.0 - uLid)));' +
-    '  col = mix(vec3(1.0, 0.98, 0.94), col, smoothstep(0.13, 0.2, length(q - vec2(0.3, 0.36)))); }' +
+  /* Stage eyes follow the same round aperture, low iris crescent and warm reflection as the baked coats.
+   * One opaque unlit pass on the existing eye meshes. The stage hides the GLB glint so the highlight closes
+   * with the lid, and dims the whole iris as the light fades. */
+  var IRIS = { orange: 0xbb713d, calico: 0x9a7948, black: 0xf5c262, tabby: 0x769953, white: 0x50719b, glow: 0x7951ac };
+  var FACE_R = 0.34, eyeLight = 1, eyePupil = 0.75, eyeFrameCache = {};
+  var EYE_FS = 'varying vec2 vP; uniform vec3 uC0; uniform vec3 uC1; uniform vec2 uH0; uniform vec2 uH1;' +
+    'uniform vec3 uIris; uniform vec3 uPupil; uniform vec3 uRim; uniform float uLid; uniform float uWidth; uniform float uLight; uniform float uArc;' +
+    'void main(){ float s = step(0.0, vP.x); vec2 q = (vP - mix(uC0, uC1, s).xy) / mix(uH0, uH1, s);' +
+    ' float lens = sqrt(max(0.0, 1.0 - q.x * q.x)); if (lens <= 0.0) discard; vec3 col;' +
+    ' if (uLid > 0.6) { if (uArc > 0.5 && abs(q.y + 0.25 * lens) > 0.12) discard; col = uRim; }' +
+    ' else { if (abs(q.y) > lens * (1.0 - uLid)) discard;' +
+    '  col = uIris * mix(0.62, 0.96, smoothstep(0.22, 0.93, -q.y));' +
+    '  col = mix(uPupil, col, smoothstep(0.95, 1.03, length(vec2(q.x / uWidth, (q.y - 0.075) / 0.818))));' +
+    '  col = mix(col, uRim, smoothstep(0.829, 0.971, length(q) + 0.036 * q.y));' +
+    '  col = mix(vec3(1.0, 0.937, 0.804), col, smoothstep(0.73, 1.0, length((q - vec2(-0.313, 0.315)) / vec2(0.227, 0.24)))); }' +
     ' gl_FragColor = vec4(col * uLight, 1.0); }';
-  function eyeMat(kind, fr, arc, shrink) {
-    var pal = IRIS[kind.id], iris = new T.Color(pal ? pal[0] : kind.eye), ring = new T.Color(pal ? pal[1] : kind.eye);
-    if (!pal) iris.lerp(new T.Color(0xffffff), 0.38);
+  function eyeMat(kind, fr, arc) {
     var m = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: {
-      uC0: { value: fr[0].c }, uC1: { value: fr[1].c }, uU0: { value: fr[0].u }, uU1: { value: fr[1].u }, uV0: { value: fr[0].v }, uV1: { value: fr[1].v },
-      uH0: { value: fr[0].h.clone().multiplyScalar(shrink) }, uH1: { value: fr[1].h.clone().multiplyScalar(shrink) },
-      uIris: { value: iris }, uRing: { value: ring }, uPupil: { value: new T.Color(0x1a1014) }, uRim: { value: new T.Color(0x3c2a2c) },
-      uLid: { value: 0 }, uSlit: { value: 0.22 }, uLight: { value: 1 }, uArc: { value: arc } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: EYE_FS });
+      uC0: { value: fr[0].c }, uC1: { value: fr[1].c }, uH0: { value: fr[0].h }, uH1: { value: fr[1].h },
+      uIris: { value: new T.Color(IRIS[kind.id] || kind.eye) }, uPupil: { value: new T.Color(0x291e29) }, uRim: { value: new T.Color(0x3b2830) },
+      uLid: { value: 0 }, uWidth: { value: eyePupil }, uLight: { value: 1 }, uArc: { value: arc } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: EYE_FS });
     m.l2mid = fr[0].c.clone().add(fr[1].c).multiplyScalar(0.5);
     return m;
   }
-  // Eye planes of a coat's "Cat eyes" mesh (both almonds in one geometry, mirrored in x): per side the long axis
-  // (corner to corner), the up axis in the face plane, the centre and the half extents along both.
+  function eyeFrame(box) {
+    var span = box.getSize(new T.Vector3());
+    return { c: box.getCenter(new T.Vector3()), h: new T.Vector2(span.x / 2, span.y / 2) };
+  }
+  // The two patches share model-space X/Y axes. An axis fitted through the farthest pair of points on
+  // a near-circle is unstable and would rotate the catchlight differently on the left and right eyes.
   function eyeFrames(geo) {
     if (eyeFrameCache[geo.uuid] !== undefined) return eyeFrameCache[geo.uuid];
-    var pos = geo.attributes.position, out = [], v = new T.Vector3(), s, i;
+    var pos = geo.attributes.position, boxes = [new T.Box3(), new T.Box3()], v = new T.Vector3();
     eyeFrameCache[geo.uuid] = null;
     if (!pos || pos.normalized || pos.count < 8) return null;
-    for (s = 0; s < 2; s++) {
-      var c = new T.Vector3(), n = 0, a = new T.Vector3(), b = new T.Vector3(), best = -1, d;
-      for (i = 0; i < pos.count; i++) if ((pos.getX(i) > 0) === (s === 1)) { c.add(v.fromBufferAttribute(pos, i)); n++; }
-      if (n < 4) return null;
-      c.multiplyScalar(1 / n);
-      for (i = 0; i < pos.count; i++) if ((pos.getX(i) > 0) === (s === 1)) { d = v.fromBufferAttribute(pos, i).distanceToSquared(c); if (d > best) { best = d; a.copy(v); } }
-      for (best = -1, i = 0; i < pos.count; i++) if ((pos.getX(i) > 0) === (s === 1)) { d = v.fromBufferAttribute(pos, i).distanceToSquared(a); if (d > best) { best = d; b.copy(v); } }
-      var u = b.clone().sub(a).normalize(); if (u.x < 0) u.negate();
-      var up = new T.Vector3(0, 1, 0); up.addScaledVector(u, -up.dot(u));
-      if (up.lengthSq() < 1e-6) return null;
-      up.normalize();
-      var lo = new T.Vector2(9, 9), hi = new T.Vector2(-9, -9);
-      for (i = 0; i < pos.count; i++) if ((pos.getX(i) > 0) === (s === 1)) {
-        v.fromBufferAttribute(pos, i).sub(c); var x = v.dot(u), y = v.dot(up);
-        lo.x = Math.min(lo.x, x); lo.y = Math.min(lo.y, y); hi.x = Math.max(hi.x, x); hi.y = Math.max(hi.y, y);
-      }
-      c.addScaledVector(u, (lo.x + hi.x) / 2).addScaledVector(up, (lo.y + hi.y) / 2);
-      out.push({ c: c, u: u, v: up, h: new T.Vector2((hi.x - lo.x) / 2, (hi.y - lo.y) / 2) });
+    for (var i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      boxes[v.x > 0 ? 1 : 0].expandByPoint(v);
     }
-    return (eyeFrameCache[geo.uuid] = out);
+    var frames = boxes.map(eyeFrame);
+    if (frames.some(function (f) { return f.h.x <= 0 || f.h.y <= 0; })) return null;
+    return (eyeFrameCache[geo.uuid] = frames);
   }
   // Takes a mesh out of the toon pass for good (the stage actor owns it): no repaint, no hull, nothing to hand back.
   function ownMesh(o) {
@@ -1007,8 +1015,8 @@
     var i;
     if (!k.l2eyeP && k.eyes && k.eyes.length === 2) {
       var g = k.eyes[0].geometry; if (!g.boundingBox) g.computeBoundingBox();
-      var bb = g.boundingBox, f = { c: bb.getCenter(new T.Vector3()), u: new T.Vector3(1, 0, 0), v: new T.Vector3(0, 1, 0), h: new T.Vector2((bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2) };
-      k.l2eyeP = eyeMat(k.kind, [f, f], 0, 1);
+      var f = eyeFrame(g.boundingBox);
+      k.l2eyeP = eyeMat(k.kind, [f, f], 0);
       for (i = 0; i < 2; i++) { ownMesh(k.eyes[i]); k.eyes[i].material = k.l2eyeP; k.eyes[i].l2eye = 'iris'; }
     }
     if (k.catModel && k.l2eyeFor !== k.catModel) {
@@ -1020,7 +1028,7 @@
       });
       var fr = eye ? eyeFrames(eye.geometry) : null;
       if (!fr) return; // unknown sculpt: keep its own eyes (still no hull, never emissive)
-      ownMesh(eye); eye.material = k.l2eyeB = eyeMat(k.kind, fr, 1, EYE_SHRINK); eye.l2eye = 'iris'; k.l2eyeMesh = eye;
+      ownMesh(eye); eye.material = k.l2eyeB = eyeMat(k.kind, fr, 1); eye.l2eye = 'iris'; k.l2eyeMesh = eye;
       for (i = 0; i < lights.length; i++) lights[i].visible = false; // the highlight is drawn in the iris instead
     }
   }
@@ -1029,9 +1037,9 @@
     var lid = Math.max(ease(ramp(m.curl, 0.25, 0.55)), m.motion.blink);
     var mats = [k.l2eyeP, k.l2eyeB];
     for (var i = 0; i < 2; i++) if (mats[i]) {
-      // The procedural sphere shuts by squashing (as in the game) and turns into a lid line; the sculpt's almond narrows.
+      // The procedural sphere shuts by squashing (as in the game) and turns into a lid line; the fitted patch closes into an arc.
       mats[i].uniforms.uLid.value = i ? lid : (lid > 0.6 ? 1 : 0);
-      mats[i].uniforms.uLight.value = eyeLight; mats[i].uniforms.uSlit.value = eyeSlit;
+      mats[i].uniforms.uLight.value = eyeLight; mats[i].uniforms.uWidth.value = eyePupil;
     }
     return lid;
   }
@@ -1039,7 +1047,7 @@
   function faceAt(k, out) {
     var o = k.catVisual && k.l2eyeMesh ? k.l2eyeMesh : k.head;
     o.updateWorldMatrix(true, false);
-    if (o === k.head) out.set(0, 0.015, 0.175); else out.copy(k.l2eyeB.l2mid);
+    if (o === k.head) out.set(0, -0.009, 0.158); else out.copy(k.l2eyeB.l2mid);
     return out.applyMatrix4(o.matrixWorld);
   }
   // 0 when p lies on a cat's face as the camera sees it (inside a FACE_R cone round the eyes), 1 when clear of all.
@@ -1117,8 +1125,8 @@
       joint.bone.quaternion.premultiply(rq2);
     });
   }
-  /* Tail (procedural white / glow, and any coat whose GLB failed): the game's tail is one straight cylinder, so the
-   * stage actor gets its own short chain instead - TAIL_N tapered links between joints that are placed each frame
+  /* The procedural coats (white, glow and failed GLBs) have a fixed curled tail in the game. On stage the
+   * tail bends through TAIL_N tapered links between joints that are placed each frame
    * along a curve in body space (so it follows the squash, the curl tilt and PROC with the body), link lengths kept
    * fixed outward from the root. Root joint = the rear pole of the torso ellipsoid, on the midline. */
   var TAIL_LEAN = 0.1;
@@ -1222,7 +1230,15 @@
       if (a === 0 && rig.walking) { act.stop(); rig.walking = false; } // stop() restores the seated bind pose
       rigRest(rig);
       rigLayers(k, rig, m, t, 0, 1);
-      catPose.seat(rig.pose, m.motion, (1 - m.look) * (1 - m.curl) * (1 - m.groom) * soft, 0.4 + 0.6 * soft);
+      // The seat is a separate bind. Drive its visible foreleg patch as well
+      // as the keyed bones, keeping the supporting paw under the shoulder.
+      var bat = m.bat * (1 - m.chase), groom = m.groom * (1 - bat);
+      var swipe = .97*bat + groom*(.97 + .08*Math.sin(7*t + ph)), support = .39*m.hop;
+      var right = ph % 2.74 > 1.37;
+      catPose.seat(rig.pose, m.motion, (1 - m.look) * (1 - m.curl) * (1 - m.groom) * soft, 0.4 + 0.6 * soft, {
+        left: right ? support : swipe, right: right ? swipe : support, stretch: m.stretch,
+        play: m.look, coil: m.coil, lift: m.hop, wiggle: m.wiggle, reach: .02*m.hop
+      });
     }
     if (a > 0) {
       // Walk clip at full weight (never a half-blended skeleton); cadence follows the ground covered, so the
@@ -1236,6 +1252,8 @@
       rigKeep(rig);
       catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft);
       rigLayers(k, rig, m, t, 1, a);
+      root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist},
+        function (d) { return printAt(k.castIndex, t, d); });
     }
     catPose.blend(rig.pose, a);
     rig.surface = a >= 0.5; rig.weight = a;
@@ -1279,7 +1297,7 @@
     if (surface) {
       // Walking surface (skinned): tail up on the rump midline, a slow sway from the root, lower and streaming in the chase.
       var slow = Math.sin(t * 1.9 + ph) * (0.4 + 0.6 * soft);
-      rigTail(rig, TAIL_LEAN + 0.5 * m.chase + 1.1 * st2 + 0.05 * Math.sin(t * 1.3 + ph * 2), 0.2 * slow + 0.06 * m.tail, 0.1 * Math.sin(t * 1.9 + ph - 0.9));
+      rigTail(rig, TAIL_LEAN + 0.5 * m.chase + 0.35 * st2 + 0.05 * Math.sin(t * 1.3 + ph * 2), 0.2 * slow + 0.06 * m.tail, 0.1 * Math.sin(t * 1.9 + ph - 0.9));
     } else {
       // Seated sculpt: the tail already lies along the flank and round the paws, rooted in the haunch; only turn it there.
       rigTurn(rig, 'TailRoot', (-0.22 * str - 0.07 * play * Math.abs(sway)) * hs, (0.3 * sway + 0.1 * m.tail - 0.22 * c) * hs, 0.06 * sway * hs);
@@ -1323,24 +1341,24 @@
   // Same derived pose as kittens.js updateOne, driven by the model instead of a state machine.
   function poseCat(k, m, t) {
     // stride eases with the stand ramp (no instant leg cut-off); settle = the dip in the middle of a sit-down / stand-up.
-    var c = m.curl, wob = t * 9 + k.phase, stride = clamp(m.stand || 0, 0, 1), settle = Math.sin(Math.PI * stride), idle = (1 - stride) * (1 - c), breathe = m.motion.breath * (0.4 + 0.6 * soft), i;
+    var c = m.curl, wob = TAU*m.dist/(.32*k.size*PROC) + k.phase, stride = clamp(m.stand || 0, 0, 1), settle = Math.sin(Math.PI * stride), idle = (1 - stride) * (1 - c), breathe = m.motion.breath * (0.4 + 0.6 * soft), i;
     // Procedural actors (white, glow, or any coat whose GLB failed) are a standing shape: PROC brings their length
     // into the same family as a walking Blender cat.
     var sc = k.size * (k.catVisual ? 1 : PROC) * Math.max(0.01, m.fade);
     k.state = m.state; k.crouch = m.crouch; k.curl = c; k.moving = m.moving;
     k.root.visible = m.fade > 0.01;
     // Curling tilts and squashes the mesh about its feet; `lift` (stage only, not in the model) keeps the low side on the grass.
-    k.root.position.set(m.x, H.TOP_Y + m.y + c * (k.catVisual ? 0.028 : 0.037 * k.size) + 0.13 * Math.abs(m.roll), m.z);
+    k.root.position.set(m.x, H.TOP_Y + m.y + c * (k.catVisual ? 0.028 : 0.037 * k.size) + .19 * Math.abs(Math.sin(m.roll)), m.z);
     k.root.rotation.set(0, m.yaw, m.roll);
     k.root.scale.set(sc, sc, sc);
     var lid = poseEyes(k, m);
     if (k.catVisual) {
       // Blender coat: settle into a low loaf and lean on a neighbour; the rig layer below moves the cat itself.
       var seated = 1 - stride;
-      k.root.scale.set(sc * (1 + c * 0.05), sc * (1 - c * 0.2 - m.crouch * 0.18 * seated - 0.04 * settle), sc * (1 + c * 0.05));
+      k.root.scale.set(sc * (1 + c * 0.05), sc * (1 - c * 0.04 - m.crouch * 0.08 * seated - 0.025 * settle), sc * (1 + c * 0.05));
       k.catVisual.scale.y = 1; k.catVisual.position.y = 0;
-      k.catVisual.rotation.z = c * 0.07 * (k.phase % 2 > 1 ? 1 : -1) + m.bat * 0.04 * Math.sin(t * 5 + k.phase) * seated;
-      k.catVisual.rotation.x = -m.bat * 0.08 * seated;
+      k.catVisual.rotation.z = c * 0.07 * (k.phase % 2 > 1 ? 1 : -1);
+      k.catVisual.rotation.x = 0;
       k.catVisual.rotation.y = 0;
       poseRig(k, m, t);
     } else {
@@ -1350,27 +1368,28 @@
       k.body.scale.set(1 + 0.012 * breathe * (1 - stride), 1 + 0.016 * breathe * (1 - stride), 1);
       k.inner.rotation.z = c * 0.22;
       var gait = m.rare && t >= 38 && t < 39 ? stride * ease(ramp(t, GLOW_STEP_AT, 38.75)) : stride;
-      k.body.position.y = 0.24 - c * 0.11 + gait * Math.abs(Math.sin(wob)) * 0.022 - 0.012 * (1 - stride) * (1 - c);
+      k.body.position.y = 0.24 - c * 0.11 - .028*m.coil*soft + gait * Math.abs(Math.sin(wob)) * 0.012 - 0.012 * (1 - stride) * (1 - c);
       k.body.rotation.x = (-0.1 + 0.018 * breathe) * idle + 0.025 * Math.sin(2 * wob) * gait * soft;
       for (i = 0; i < 4; i++) {
         var leg = k.legs[i];
         leg.rotation.x = gait * Math.sin(wob + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.65;
+        if (i === 0) leg.rotation.x -= m.bat * (1.04 + .16*Math.sin(t*5 + k.phase)) * (1 - stride) * soft;
         leg.scale.y = 1 - c * 0.8;
+        leg.position.y = Math.max(.16, .16*Math.cos(leg.rotation.x) + .05*Math.abs(Math.sin(leg.rotation.x)));
         if (i < 2) leg.position.z = 0.15 + Math.max(0, (i ? 1 : -1) * m.motion.paw) * idle;
         if (m.rare) {
           // Reset all placement owned by the pivot, even when seeking out of it.
-          leg.rotation.z = 0; leg.position.x = i % 2 ? 0.1 : -0.1; leg.position.y = 0.16;
+          leg.rotation.z = 0; leg.position.x = i % 2 ? 0.1 : -0.1;
           if (i >= 2) leg.position.z = -0.15;
           if (t >= GLOW_STEP_AT && t < 40.2) glowStep(leg, i, m, t, sc);
         }
       }
-      if (m.bat > 0) k.legs[0].rotation.x = -m.bat * (1.1 + 0.3 * Math.sin(t * 5 + k.phase));
-      k.head.position.set(c * 0.17, 0.2 - c * 0.2 - m.crouch * 0.09, 0.25 - c * 0.03);
+      k.head.position.set(c * 0.17, 0.226 - c * 0.2 - m.crouch * 0.09, 0.142 - c * 0.03);
       k.head.rotation.set(c * 0.45 - m.bat * 0.35, c + (1 - c) * m.motion.yaw * soft + (m.headTurn || 0), c * 0.3 + idle * m.motion.tilt * soft);
       if (k.l2tail) poseTail(k, m, t);
       else { k.tail.rotation.x = -0.75 - c * 0.85; k.tail.rotation.z = c * 0.9 + (1 - c) * Math.sin(t * (m.state === 'play' ? 4 : 2.4) + k.phase) * 0.4 + m.tail * 0.25; }
       for (i = 0; i < k.ears.length; i++) k.ears[i].rotation.z = (i ? m.motion.earR : m.motion.earL) * (1 - 0.8 * c) * soft;
-      var ey = lid > 0.6 ? (c > 0.5 ? 0.14 : 0.2) : 1;
+      var ey = 1 - (.8 + .06*c)*lid;
       k.eyes[0].scale.set(1, ey, 0.6); k.eyes[1].scale.set(1, ey, 0.6);
     }
     if (k.halo) { var hs = 1.3 + Math.sin(t * 2 + k.phase) * 0.12; k.halo.scale.set(hs, hs, hs); }
@@ -1392,7 +1411,7 @@
     // The catchable butterflies keep their own state; they are only kept out of the picture.
     var wild = root.__bf && root.__bf.butterflies ? root.__bf.butterflies : [];
     for (i = 0; i < wild.length; i++) if (wild[i].g && wild[i].g.visible) { wild[i].g.visible = false; kept.flies.push(wild[i].g); }
-    eyeLight = 1 - 0.35 * f.night; eyeSlit = 0.2 + 0.2 * f.night; // pupils open up as the light goes
+    eyeLight = 1 - 0.35 * f.night; eyePupil = 0.72 + 0.06 * f.night; // pupils open up as the light goes
     for (i = 0; i < st.cats.length; i++) poseCat(st.cats[i], cats[i], t);
     var bushes = kit.group().children;
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = 0;
@@ -1681,7 +1700,7 @@
     if (mesh.l2stand && mesh.l2stand.value < 1) {
       seat.fromBufferAttribute(mesh.geometry.attributes.l2SeatPosition, index);
       catPose.seatPoint(pose, seat, mesh.geometry.attributes.catAnatomy, index);
-      point.lerp(seat, 1 - mesh.l2stand.value);
+      point.lerp(seat, 1 - catPose.standAt(mesh.l2stand.value, mesh.geometry.attributes.l2SeatPosition, mesh.geometry.attributes.catAnatomy, index));
     }
   }
 
@@ -1760,6 +1779,8 @@
         if (o.blender) {
           o.stand = +r.weight.toFixed(4);
           o.surface = +r.pose.stand.value.toFixed(4);
+          var action = r.pose.uPaws.value;
+          o.pawAction = action.x + action.y + action.z;
           o.fur = r.pose.parts.filter(function (p) { return p.visible && p.geometry.index.count > 3000; }).length;
           o.triangles = r.pose.parts.concat(r.pose.face).reduce(function (n, p) { return n + (p.visible ? p.geometry.index.count / 3 : 0); }, 0);
           o.face = r.pose.face.filter(function (f) { return f.visible; }).length;
@@ -1848,8 +1869,12 @@
           if (!isEye) return;
           var mat = m.material, hull = false, kids = [];
           m.children.forEach(function (ch) { if (ch.material === hullMat && ch.visible) hull = true; else if (ch.isSprite) kids.push(hex(ch.material.color)); });
-          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-          box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld); if (!m.l2eye || m.l2eye === 'iris') all.union(box);
+          // Rotating one box around both eyes includes empty corners beside the curved cheeks.
+          // Measure the drawn mesh vertices so a head turn cannot inflate the reported width.
+          var pos = m.geometry.attributes.position;
+          box.makeEmpty();
+          for (var j = 0; j < pos.count; j++) box.expandByPoint(v.fromBufferAttribute(pos, j).applyMatrix4(m.matrixWorld));
+          if (!m.l2eye || m.l2eye === 'iris') all.union(box);
           o.meshes.push({ name: m.name || (m.l2eye ? 'l2eye:' + m.l2eye : 'eye'), role: m.l2eye || (/catchlight/i.test(m.name) ? 'catchlight' : 'eye'), parent: m.parent ? m.parent.name || m.parent.type : null,
             skinned: !!m.isSkinnedMesh, type: mat.type, color: hex(mat.color), map: !!mat.map, emissive: hex(mat.emissive), emissiveIntensity: mat.emissive ? mat.emissiveIntensity : 0,
             opacity: mat.opacity, additive: mat.blending === T.AdditiveBlending, lit: !mat.isMeshBasicMaterial && !mat.isShaderMaterial, hull: hull, sprites: kids, stage: !!m.l2eye,

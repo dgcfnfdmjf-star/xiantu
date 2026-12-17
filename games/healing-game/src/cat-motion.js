@@ -1,11 +1,58 @@
 /* Pose the two surfaces of a Blender cat without changing its game actor.
  * The seated sculpt and corrected Walk have different binds. Keep the action
- * at full weight and blend the rendered endpoints over 0.4 seconds. */
+ * at full weight and blend the rendered endpoints with separate rise and settle cues. */
 (function (window) {
   'use strict';
   var P = window.GardenCatPose;
-  var DURATION = .4;
+  var RISE = .42, SETTLE = .49;
   var strength = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? .3 : 1;
+
+  // Absolute cue times keep film seeks, repeated poses and the lightweight
+  // coats in step. No extra random draws or timers on the gameplay clock.
+  function expression(k, t, sample, stand, settling) {
+    var pulse = P.pulse, p = k.phase || 0, alert = k.catInterest || 0;
+    var g = { yaw: k.catLookYaw || 0, pitch: k.catLookPitch || 0,
+      bank: k.catBank || 0, rush: k.state === 'lure' ? 1 : 0,
+      curl: k.curl || 0, play: alert, left: 0, right: 0, lid: 0 };
+    var side = sample.paw < 0 ? 'L' : 'R';
+    if (settling) g.sit = P.smooth(0, .72, stand);
+    else g.load = pulse(stand, 0, .22, .28, 1);
+    if (k.state === 'idle' && !alert) {
+      g.stretch = sample.stretch * (1-stand);
+      g.lid = .97*P.smooth(.56,.76,g.stretch);
+    } else if (k.state === 'play' && k.yarn) {
+      var period = 3.45 + .54*Math.sin(p), age = k.playT || 0, u = age % period;
+      var spring = pulse(u, .72, .9, .94, 1.18);
+      g.coil = pulse(u, .18, .53, .73, .91) + .42*pulse(u, 1, 1.13, 1.17, 1.4);
+      g.wiggle = pulse(u, .35, .48, .68, .81)*Math.sin(29*u+p);
+      g.play = 1;
+      g.lift = spring;
+      g.reach = .024*spring;
+      var first = 1.03*pulse(u, .71, .88, .95, 1.2);
+      var second = .51*pulse(u, .84, .97, 1, 1.19) + .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
+      var left = (Math.floor(age / period) % 2 === 0) === (side === 'L');
+      g.left = left ? first : second; g.right = left ? second : first;
+      g.roll = (left ? 1 : -1)*.105*(first-second);
+      g.lid = .22*pulse(u, 1.06, 1.12, 1.14, 1.27);
+    } else if (k.state === 'hug') {
+      var h = k.hugT || 0, hold = pulse(h, 0, .14, .82, 1.06);
+      var knead = pulse(h, .13, .32, .66, .87);
+      g.hug = hold; g.lid = .97*pulse(h, .035, .125, .82, .955);
+      g.pitch = -.065*hold;
+      g.yaw += .16*Math.sin(8*h)*hold;
+      g.left = (.44 + .14*Math.sin(16*h))*knead;
+      g.right = (.44 - .14*Math.sin(16*h))*knead;
+    } else if (k.state === 'hop') {
+      var jump = (k.hopT || 0)/k.hopDur;
+      g.lift = pulse(jump, .15, .36, .65, .85);
+      g.coil = pulse(jump, 0, .15, .15, .26) + pulse(jump, .72, .84, .84, 1);
+      g.left = .72*g.lift; g.right = .55*g.lift;
+      g.pitch = (.5-jump)*-.63*g.lift;
+    } else if (alert) {
+      g[side === 'L' ? 'left' : 'right'] = alert*(.32+.21*Math.sin(4.5*t+p));
+    }
+    return g;
+  }
 
   function motionOf(k) {
     if (k.catMotion !== undefined) return k.catMotion;
@@ -15,7 +62,7 @@
     // unchanged tracks, so restore its previous output before sampling again.
     var bones = [];
     k.catModel.traverse(function (b) {
-      if (!b.isBone || !/^(Body|Head|Front(Paw|Lower)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
+      if (!b.isBone || !/^(Body|Head|(Front|Rear)(Upper|Paw|Lower|Ankle)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
       bones.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone(),
         walkP: b.position.clone(), walkQ: b.quaternion.clone(), walkS: b.scale.clone() });
     });
@@ -31,18 +78,181 @@
     }
   }
 
+  // Keep each contact in island space through support. During swing, blend
+  // *from the saved toe-off offset*, never the last rendered offset. Aim at
+  // the next mid-stance using the curvature measured during recovery.
+  function plant(k, m, phase, dt) {
+    var b = m.pose.bones, path = m.path;
+    if (!path) path = m.path = { feet: [{}, {}, {}, {}] };
+    var dx = k.x-path.x, dz = k.z-path.z, dyaw = k.yaw-path.yaw;
+    path.x = k.x; path.z = k.z; path.yaw = k.yaw;
+    var sc = k.size*k.catWalkScale, d = Math.hypot(dx,dz)/sc;
+    if (!isFinite(d) || d > .16 || Math.abs(dyaw) > .4) {
+      path.active = false;
+      return;
+    }
+    var sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
+    var travel = m.stepDistance/sc;
+    // A stall or sit holds the last walking offsets. Never reach backwards
+    // toward an old footprint while the actor is being picked up or pushed.
+    var hold = m.settling || travel <= 1e-7;
+    var turning = !hold && Math.abs(dyaw) > 1e-7;
+    var curve = turning ? dyaw/travel : 0;
+    var residual = false;
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L', foot = path.feet[i];
+      var u = (phase + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var x = paw.position.x, z = paw.position.z;
+      if (!path.active || !(turning || path.curving)) {
+        foot.dx = foot.dz = foot.angle = 0;
+        foot.swing = false;
+      } else if (!hold && u < .51) {
+        foot.dx = ((foot.x-k.x)*cs - (foot.z-k.z)*sn)/sc - x;
+        foot.dz = ((foot.x-k.x)*sn + (foot.z-k.z)*cs)/sc - z;
+        foot.angle -= dyaw;
+        if (turning && u < .10) {
+          // A turn may have started since the last swing. Ease the imprint
+          // around the arc while rolling onto the heel.
+          var distance = k.catWalkStride*(.30-u), heading = curve*distance;
+          var z0 = z-distance, radius = d/dyaw;
+          var vx = x*Math.cos(heading) + z0*Math.sin(heading) + radius*(1-Math.cos(heading)) - x;
+          var vz = z0*Math.cos(heading) - x*Math.sin(heading) + radius*Math.sin(heading) - z;
+          var weight = Math.min(1-Math.exp(-dt*20), dt*.88/Math.max(.001,Math.hypot(vx-foot.dx,vz-foot.dz)));
+          foot.dx += (vx-foot.dx)*weight; foot.dz += (vz-foot.dz)*weight;
+          foot.angle += (heading-foot.angle)*weight;
+        }
+        foot.swing = false;
+      } else if (!hold) {
+        if (!foot.swing) {
+          foot.swing = true;
+          foot.fromX = foot.dx; foot.fromZ = foot.dz; foot.fromA = foot.angle;
+          foot.toX = foot.toZ = foot.toA = 0;
+        }
+        var tx = 0, tz = 0, a = 0;
+        if (turning) {
+          var lead = k.catWalkStride*.30, center = rear ? -.164 : .136;
+          a = curve*lead;
+          var R = d/dyaw;
+          tx = x*Math.cos(a) + center*Math.sin(a) + R*(1-Math.cos(a)) - x;
+          tz = center*Math.cos(a) - x*Math.sin(a) + R*Math.sin(a) - center - lead;
+        }
+        // Stop adjusting the landing as the toes touch down. A last-moment
+        // change of target is absorbed by the *next* step.
+        var follow = (1-Math.exp(-dt*22))*(1-P.smooth(.79,.97,u));
+        foot.toX += (tx-foot.toX)*follow;
+        foot.toZ += (tz-foot.toZ)*follow;
+        foot.toA += (a-foot.toA)*follow;
+        var t = P.smooth(.635,.97,u);
+        foot.dx = (1-t)*foot.fromX + t*foot.toX;
+        foot.dz = (1-t)*foot.fromZ + t*foot.toZ;
+        foot.angle = (1-t)*foot.fromA + t*foot.toA;
+      }
+      foot.x = k.x + ((x+foot.dx)*cs + (z+foot.dz)*sn)*sc;
+      foot.z = k.z + ((z+foot.dz)*cs - (x+foot.dx)*sn)*sc;
+      if (Math.abs(foot.dx)+Math.abs(foot.dz)+Math.abs(foot.angle) < 1e-6) continue;
+      residual = true;
+      placeFoot(b, rear, side, paw, foot.dx, foot.dz, foot.angle);
+    }
+    path.active = true; path.curving = turning || residual;
+  }
+  var up = new window.THREE.Vector3(0,1,0), turn = new window.THREE.Quaternion();
+
+  // Distribute reach through the chain. Since all the limb joints are
+  // siblings, rotating just the paw would pull it off the ankle socket.
+  function placeFoot(b, rear, side, paw, dx, dz, angle) {
+    if (rear) {
+      turn.setFromAxisAngle(up,angle);
+      var ankle = b['RearAnkle'+side];
+      ankle.position.sub(paw.position).applyQuaternion(turn).add(paw.position);
+      ankle.position.x += dx; ankle.position.z += dz;
+      ankle.quaternion.premultiply(turn);
+      var shin = b['RearLower'+side];
+      shin.position.x += dx*.45; shin.position.z += dz*.45;
+    } else {
+      var lower = b['FrontLower'+side], upper = b['FrontUpper'+side];
+      turn.setFromAxisAngle(up,angle*.31);
+      upper.position.sub(lower.position).applyQuaternion(turn).add(lower.position);
+      upper.quaternion.premultiply(turn);
+      lower.quaternion.premultiply(turn);
+      // Glide the scapula with the elbow on push-off, tucking it closer
+      // to the chest as the wrist extends. Keep their shared skin together.
+      var reach = P.smooth(.055,.219,paw.position.z);
+      // On an inside step the paw crosses under the chest. Let the elbow
+      // follow it farther in, or the reach pulls the wrist seam taut.
+      var inward = side === 'L' ? dx > 0 : dx < 0;
+      var lateral = dx*(.60-(inward ? .08 : .26)*reach), forward = dz*(.87-.06*reach);
+      upper.position.x += lateral; upper.position.z += forward;
+      lower.position.x += lateral; lower.position.z += forward;
+      turn.setFromAxisAngle(up,angle);
+    }
+    paw.position.x += dx; paw.position.z += dz;
+    paw.quaternion.premultiply(turn);
+  }
+
+  // A short toe curl leaves the grass, then opens into the reach. Preserve
+  // both ends of the planted section of Walk. The shin socket must follow
+  // its paw through the same arc, since these bones are siblings.
+  var across = new window.THREE.Vector3(1,0,0);
+  function flex(b, cycle, amount) {
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L';
+      var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      if (u <= .65 || u >= .96) continue;
+      var lift = P.pulse(u, .65, .74, .79, .95)*amount;
+      var pitch = ((rear ? .13 : .10)*P.pulse(u,.65,.72,.735,.82)
+        - (rear ? .09 : .07)*P.pulse(u,.77,.84,.855,.96))*amount;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var q = turn.setFromAxisAngle(across,pitch);
+      if (rear) {
+        var ankle = b['RearAnkle'+side];
+        ankle.position.sub(paw.position).applyQuaternion(q).add(paw.position);
+        ankle.position.y += .007*lift;
+        ankle.quaternion.premultiply(q);
+      } else b['FrontLower'+side].position.y += .003*lift;
+      paw.position.y += .007*lift;
+      paw.quaternion.premultiply(q);
+    }
+  }
+
+  // For a known path there is no need to store the previous frame. Find the
+  // mid-stance footprint by distance and apply the relative transform between
+  // that point and today's tangent. This also works during a backward seek.
+  function track(k, pose, cycle, here, sample) {
+    var b = pose.bones, scale = k.catWalkScale*k.size;
+    flex(b, cycle, strength);
+    var sn = Math.sin(here.yaw), cs = Math.cos(here.yaw);
+    for (var i = 0; i < 4; i++) {
+      var rear = i >= 2, side = i%2 ? 'R' : 'L';
+      var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
+      if (u > .82) u -= 1;
+      var support = P.pulse(u, -.17, .092, .50, .735);
+      if (!support) continue;
+      var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
+      var lead = (.30 - u)*k.catWalkStride;
+      var q = sample(here.d + lead*scale), a = q.yaw-here.yaw;
+      var x = paw.position.x, z = paw.position.z-lead;
+      var dx = (q.x-here.x)/scale, dz = (q.z-here.z)/scale;
+      var tx = cs*dx - sn*dz + x*Math.cos(a) + z*Math.sin(a) - x;
+      var tz = sn*dx + cs*dz - x*Math.sin(a) + z*Math.cos(a) - paw.position.z;
+      a = Math.atan2(Math.sin(a), Math.cos(a));
+      placeFoot(b, rear, side, paw, tx*support, tz*support, a*support);
+    }
+  }
+
   function render(k, m, t, stand, scale, dt, cycle, strength) {
     var action = k.catWalkAction, duration = action.getClip().duration;
     var sample = P.sample(t, k.phase);
+    var g = expression(k, t, sample, stand, cycle === undefined ? m.settling : k.catSettling);
     if (stand === 0 && m.running) {
+      m.path = null;
       action.stop();
       m.running = false;
     }
     if (stand < 1) {
       restore(m, false);
-      var curl = k.curl || 0, play = k.state === 'play' ? 1 : 0;
-      var mood = curl > 0 || play > 0 ? { play: play, curl: curl, t: t, phase: k.phase || 0 } : null;
-      P.seat(m.pose, sample, strength * (1 - .85 * curl), strength * (1 - .5 * curl), mood);
+      var gaze = 1 - Math.max(.85*g.curl, g.hug || 0, .88*g.play);
+      P.seat(m.pose, sample, strength * gaze, strength * (1 - .5*g.curl), g);
     }
     if (stand > 0) {
       restore(m, m.running);
@@ -58,10 +268,15 @@
         var b = m.bones[i];
         b.walkP.copy(b.bone.position); b.walkQ.copy(b.bone.quaternion); b.walkS.copy(b.bone.scale);
       }
-      P.gait(m.pose, action.time / duration, strength);
+      P.gait(m.pose, action.time / duration, strength, g);
+      if (k.catRoute) track(k, m.pose, action.time/duration, k.catRoute, k.catRoute.atDistance);
+      else {
+        flex(m.pose.bones, action.time/duration, strength);
+        if (cycle === undefined && k.kind && dt) plant(k, m, action.time/duration, dt);
+      }
     }
     P.blend(m.pose, stand);
-    P.blink(m.pose, Math.max(sample.blink, k.curl || 0));
+    P.blink(m.pose, Math.max(sample.blink, g.curl, g.lid));
     k.catStand = stand;
   }
 
@@ -71,12 +286,23 @@
     if (!m) return false;
     t = Number.isFinite(t) ? t : (m.time || 0) + dt;
     m.time = t;
-    m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / DURATION));
+    m.settling = !moving;
+    var duration = moving ? RISE : k.state === 'hug' ? .16 : SETTLE;
+    m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / duration));
     if (m.progress < 1e-8) m.progress = 0;
     if (m.progress > 1 - 1e-8) m.progress = 1;
     var stand = m.progress * m.progress * (3 - 2 * m.progress);
     var stride = k.catWalkStride * k.catWalkScale * k.size;
-    render(k, m, t, stand, speed * k.catWalkAction.getClip().duration / stride, dt, undefined, strength);
+    // Normally one cycle spans the exported stride. On a tighter bend than
+    // the hip span, shorten the steps so a planted foot never has to make
+    // a half-turn underneath the torso. Do not advance during a stall.
+    m.stepDistance = speed*dt;
+    if (k.kind && moving && speed > 0 && m.path && isFinite(m.path.yaw)) {
+      var arc = Math.abs(k.yaw - m.path.yaw);
+      if (arc < .4) m.stepDistance = Math.max(m.stepDistance, .21*arc);
+    }
+    var rate = dt ? m.stepDistance/dt : speed;
+    render(k, m, t, stand, rate * k.catWalkAction.getClip().duration / stride, dt, undefined, strength);
     // The gameplay footprint still switches at the original movement boundary.
     k.catWalkWeight = moving ? 1 : 0;
     k.catWalkActive = moving;
@@ -96,7 +322,8 @@
   function reset(k) {
     var m = k.catMotion;
     if (!m) return;
-    m.progress = 0;
+    m.progress = 0; m.path = null;
+    k.catDrive = k.catBank = k.catLookYaw = k.catLookPitch = k.catStillTime = 0;
     k.catWalkActive = false; k.catWalkWeight = 0;
     render(k, m, m.time || 0, 0, 0, 0, undefined, strength);
   }
@@ -121,11 +348,11 @@
     var sample = P.sample(t, 1.7);
     restore(m, false);
     P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
-      { play: awake * .55, curl: sleep, t: t, phase: 1.7 });
+      { play: awake * .55, curl: sleep, stretch: 4*awake*sleep });
     P.blend(m.pose, 0);
-    P.blink(m.pose, Math.max(sample.blink, sleep));
+    P.blink(m.pose, Math.max(sample.blink, P.smooth(.08, .9, sleep)));
     return true;
   }
 
-  window.GardenCatMotion = { step: step, reset: reset, seek: seek, ambient: ambient };
+  window.GardenCatMotion = { step: step, track: track, expression: expression, strength: strength, reset: reset, seek: seek, ambient: ambient };
 })(window);

@@ -223,19 +223,20 @@ def evaluate_pose(phase: float, centers: dict[str, np.ndarray], tail_from_basis:
         ph_f = (phase + (0.0 if side == 'L' else 0.5)) % 1.0
         dz_f, lift_f, pitch_f = foot_trajectory(ph_f, stride=stride, stance=stance, lift_peak=0.041, front=True)
 
-        # Shoulder socket anchored to runtime-posed chest (inward x=+/-0.056)
+        # Shoulder socket anchored to runtime-posed chest (inward x=+/-0.048)
         # with natural feline mobile-scapula fore-aft glide so the upper rim stays inside the chest.
-        shoulder_base = body_point_rt(np.array([s * 0.056, 0.420, 0.050]))
-        scapula_z = 0.18 * dz_f
+        shoulder_base = body_point_rt(np.array([s * 0.048, 0.420, 0.050]))
+        scapula_z = 0.48 * dz_f
         scapula_y = -0.005 * (abs(dz_f) / half_span)
-        start_f = shoulder_base + np.array([0.0, -0.012 + scapula_y, 0.024 + scapula_z])
+        start_f = np.array([shoulder_base[0], .267 + .28*bob + scapula_y,
+                            shoulder_base[2] + .019 + scapula_z])
 
-        # Front paw: narrow feline track (x = +/- 0.086), centered symmetrically under the shoulder (z = +0.136)
-        paw_target_f = np.array([s * 0.086, centers[fp][1] + lift_f, 0.136 + dz_f], dtype=np.float64)
+        # Front paw: narrow feline track (x = +/- 0.094), centered symmetrically under the shoulder (z = +0.136)
+        paw_target_f = np.array([s * 0.094, centers[fp][1] + lift_f, 0.136 + dz_f], dtype=np.float64)
         R_fp = Rotation.from_euler('x', pitch_f).as_matrix()
 
         # Connect FrontLower cleanly into FrontPaw's true anatomical wrist hinge center
-        wrist_rest_f = np.array([centers[fp][0], 0.094, 0.156], dtype=np.float64)
+        wrist_rest_f = np.array([centers[fp][0], 0.100, 0.152], dtype=np.float64)
         wrist_posed_f = paw_target_f + R_fp @ (wrist_rest_f - centers[fp])
 
         L1_f = float(np.linalg.norm(centers[fl] - centers[fu]))
@@ -335,7 +336,7 @@ def smooth_front_leg_weights(doc: dict, binary: bytes, prim: dict, jnames: list[
     positions are tucked inside the torso by tuck_seated_caps.py.
 
     Strictly preserves:
-    - All paw sole/pad vertices (walk_y <= 0.072) at 100% FrontPaw.[LR]
+    - All paw sole/pad vertices (walk_y <= 0.064) at 100% FrontPaw.[LR]
     - All Body, Head, Haunch, RearPaw, Tail vertices unchanged
     """
     pos = np.array(c.accessor_values(doc, binary, prim['attributes']['POSITION'], True), dtype=np.float64)
@@ -358,18 +359,9 @@ def smooth_front_leg_weights(doc: dict, binary: bytes, prim: dict, jnames: list[
             if not active or not active.issubset(front_set):
                 continue
             y = float(wpos[i, 1])
-            if y <= 0.064:
-                ww = [(ji_p, 1.0)]
-            elif y < 0.152:
-                t = smoothstep((y - 0.064) / (0.152 - 0.064))
-                ww = [(ji_p, 1.0 - t), (ji_l, t)]
-            elif y < 0.156:
-                ww = [(ji_l, 1.0)]
-            elif y < 0.278:
-                t = smoothstep((y - 0.156) / (0.278 - 0.156))
-                ww = [(ji_l, 1.0 - t), (ji_u, t)]
-            else:
-                ww = [(ji_u, 1.0)]
+            paw = 1 - smoothstep((y-.064)/.124)
+            upper = smoothstep((y-.125)/.143)
+            ww = [(ji_p,paw), (ji_u,upper), (ji_l,1-paw-upper)]
 
             ww = [(j, w) for j, w in ww if w > 1e-6]
             ww.sort(key=lambda kv: -kv[1])
@@ -387,18 +379,11 @@ def smooth_front_leg_weights(doc: dict, binary: bytes, prim: dict, jnames: list[
 
 def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list[str],
                               jnt: np.ndarray, wgt: np.ndarray,
-                              centers: dict[str, np.ndarray],
                               update_normals: bool = False) -> tuple[np.ndarray, np.ndarray]:
-    """Subtly sculpt ONLY the walking-only morph target (`Walk surface completion`) to:
-    1. Gently round & tuck the hidden upper-shoulder cap of FrontUpper (walk_y > 0.330)
-       so it nests seamlessly inside the chest without ever poking out a hard stump.
-    2. Gently smooth the small backward belly-contact ridge on the back of FrontLower
-       (walk_y in [0.10, 0.175], z < 0.104) onto the smooth cylindrical foreleg outline.
-    3. Gently round the flared voxel-remesh saddle collar at the base of TailRoot
-       onto a clean <= 0.034 m radius around the tail centerline so the tail exits
-       the rump cleanly with zero flange/spike.
-    4. Keep seated rest (weight=0) 100.000% UNCHANGED, and keep ALL paw, face, body,
-       and lower-paw vertices 100.000% UNCHANGED.
+    """Round the walking shoulder, inside elbow and tail collar in bind space.
+
+    The seated surface and paw soles stay fixed. smooth_walk_seams subsequently
+    relaxes the exposed joins in posed space using both halves of each cut.
     """
     pos = np.array(c.accessor_values(doc, binary, prim['attributes']['POSITION'], True), dtype=np.float64)
     nrm = np.array(c.accessor_values(doc, binary, prim['attributes']['NORMAL'], True), dtype=np.float64)
@@ -473,31 +458,21 @@ def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list
     for i in range(len(pos)):
         dom = int(jnt[i, np.argmax(wgt[i])])
         # 1. Gently taper & lift the upper-shoulder rim of FrontUpper cleanly INTO the chest socket
-        if dom in (ji_fu_l, ji_fu_r):
+        if dom in (ji_fu_l, ji_fu_r, ji_fl_l, ji_fl_r, ji_fp_l, ji_fp_r):
             y = wpos[i, 1]
             z = wpos[i, 2]
-            if y > 0.300:
-                u = smoothstep((y - 0.300) / 0.085)
+            # Restore the curved inside of the forearm where the seated
+            # leg and belly met. Ease into the wrist instead of a sharp lip.
+            if z < .107:
+                fade = smoothstep((y-.060)/.067)*(1-smoothstep((y-.166)/.073))
+                new_wpos[i,2] += (.107-z)*fade
+                modified[i] = True
+            if y > .235:
+                u = smoothstep((y-.235)/.054)
                 s = -1.0 if dom == ji_fu_l else 1.0
-                piv = centers['FrontUpper.L' if dom == ji_fu_l else 'FrontUpper.R']
-                dx = wpos[i, 0] - piv[0]
-                dz = z - piv[2]
-                new_wpos[i, 0] = piv[0] + dx * (1.0 - 0.34 * u) - s * 0.014 * u
-                new_wpos[i, 1] = y + 0.016 * u * (1.0 - 0.5 * smoothstep((y - 0.370) / 0.065))
-                new_wpos[i, 2] = piv[2] + dz * (1.0 - 0.30 * u) - 0.008 * u
-                modified[i] = True
-            # Also smooth backward belly-contact closure fin behind elbow (y in [0.16, 0.28], z < 0.095)
-            elif 0.155 < y < 0.285 and z < 0.095:
-                uy = smoothstep((y - 0.155) / 0.030) * smoothstep((0.285 - y) / 0.045)
-                new_wpos[i, 2] = z + (0.098 - z) * 0.88 * uy
-                modified[i] = True
-        # 2. Smooth tiny belly-contact spur on back of FrontLower (y in [0.095, 0.235], z < 0.104)
-        elif dom in (ji_fl_l, ji_fl_r, ji_fp_l, ji_fp_r):
-            y = wpos[i, 1]
-            z = wpos[i, 2]
-            if 0.095 < y < 0.235 and z < 0.104:
-                uy = smoothstep((y - 0.095) / 0.025) * smoothstep((0.235 - y) / 0.035)
-                new_wpos[i, 2] = z + (0.105 - z) * 0.85 * uy
+                new_wpos[i,0] = wpos[i,0]*(1-.23*u)-s*.004*u
+                new_wpos[i,1] += .038*u
+                new_wpos[i,2] = z + (.114-z)*.23*u
                 modified[i] = True
         # 3. Smoothly pull proximal tail base (where seated tail fused along right flank up to s=0.11 m)
         #    inward along the tail centerline into the rump socket with strictly monotone arc-length
@@ -534,6 +509,146 @@ def refine_walk_surface_morph(doc: dict, binary: bytes, prim: dict, jnames: list
                 new_dnrm[i] = wnrm[i] - nrm[i]
 
     return new_dpos, new_dnrm
+
+
+def smooth_walk_seams(doc, raw, parts, names, centers, basis):
+    """Relax the *closed*, posed surfaces, then map back through the skin.
+
+    Smoothing either side of a cut separately would open it. Use a neutral
+    stride sample, weld duplicates by anatomical part and position, and only
+    soften the elbow/shoulder, bib and tail. Never move a planted sole.
+    """
+    from scipy.spatial import cKDTree
+
+    def read(p, key):
+        return np.array(c.accessor_values(doc, raw, p['attributes'][key], True))
+
+    pos = np.vstack([read(p, 'POSITION') for p, *_ in parts])
+    normal = np.vstack([read(p, 'NORMAL') for p, *_ in parts])
+    offsets = np.cumsum([0] + [len(j) for p, j, *_ in parts])
+    tri = np.vstack(
+        [
+            np.array(c.accessor_values(doc, raw, p['indices'])).reshape(-1, 3) + offset
+            for offset, (p, *_) in zip(offsets, parts)
+        ]
+    )
+    joints, weights, delta = [np.vstack(v) for v in list(zip(*parts))[1:4]]
+    bind = pos + delta
+    groups = [name.split('.')[0] for name in names]
+    tags = np.array(
+        [
+            'Front' if name.startswith('Front') else 'Tail' if name.startswith('Tail') else name
+            for name in groups
+        ]
+    )[joints[:, 0]]
+    weld = np.arange(len(bind))
+    for i, j in sorted(cKDTree(bind).query_pairs(0.0001)):
+        if tags[i] == tags[j]:
+            weld[j] = weld[i]
+    ids, remap = np.unique(weld, return_inverse=True)
+    remap = remap.ravel()
+    faces = remap[tri]
+    edges = np.stack([faces, np.roll(faces, 1, axis=1)], axis=-1).reshape(-1, 2)
+    i, j = np.unique(np.concatenate([edges, edges[:, ::-1]]), axis=0).T
+    # A walking chest rolls almost 64 degrees, but the kitten holds its head
+    # level. Work after that rotation so the neck cannot double back on itself.
+    pose = evaluate_pose(0.25, centers, basis)
+    other = evaluate_pose(0.75, centers, basis)
+    for key in pose:
+        if key.startswith('Front') and key.endswith('.R'):
+            pose[key] = other[key]
+    transforms = np.tile(np.eye(4), (len(names), 1, 1))
+    for name, (t, R, scale) in pose.items():
+        transforms[names.index(name)] = mat4_trs(t, R, scale) @ mat4_trs(-centers[name], np.eye(3))
+    matrices = np.einsum('ij,ijkl->ikl', weights[ids], transforms[joints[ids]])
+
+    def apply(matrix, points):
+        return np.einsum('ijk,ik->ij', matrix[:, :3, :3], points) + matrix[:, :3, 3]
+
+    points = apply(matrices, bind[ids])
+
+    def ramp(a, b, v):
+        t = np.clip((v - a) / (b - a), 0, 1)
+        return t * t * (3 - 2 * t)
+
+    # Interior samples are stowed inside the seated torso. Only the Walk
+    # bind tells us where they belong along the actual foreleg.
+    y = np.where(tags[ids] == 'Front', bind[ids, 1], pos[ids, 1])
+    neck = np.isin(tags[ids], ['Head', 'Body']) * ramp(0.18, 0.30, y) * (1 - ramp(0.415, 0.47, y))
+    arm = (tags[ids] == 'Front') * ramp(0.072, 0.127, y) * (1 - ramp(0.235, 0.31, y))
+    tail = (tags[ids] == 'Tail').astype(float)
+    shoulder = (tags[ids] == 'Front') * ramp(0.185, 0.255, y)
+    strength = (0.38 * neck + 0.15 * arm + 0.36 * shoulder + 0.29 * tail)[:, None]
+    for _ in range(5):
+        w = 1 / np.maximum(0.006, np.linalg.norm(points[i] - points[j], axis=1))
+        w /= np.bincount(i, weights=w)[i]
+        mean = np.zeros_like(points)
+        np.add.at(mean, i, points[j] * w[:, None])
+        points += strength * (mean - points)
+    # Fair the contact patches with their rims fixed to the same closed
+    # mesh as the coat. The backs of both elbows were sculpted against
+    # the seated belly and can otherwise form a projecting point in Walk.
+    forearm = (tags[ids] == 'Front') * ramp(.080, .136, y) * (1 - ramp(.234, .266, y))
+    interior = (ids >= offsets[1]) & (tags[ids] == 'Front')
+    fair = np.maximum(.18 * forearm, .72 * interior * ramp(.066, .110, y))
+    count = np.bincount(i)[:, None]
+    for _ in range(5):
+        mean = np.zeros_like(points)
+        np.add.at(mean, i, points[j])
+        points += fair[:, None] * (mean / count - points)
+    # Round the top of the moving scapula inward. At maximum reach the
+    # arm's front edge should enter the bib before the shoulder pivots.
+    socket = (tags[ids] == 'Front') * ramp(.19, .286, y)
+    points[:, 0] *= 1 - .055 * socket
+    points[:, 2] -= .004 * socket
+    # Flesh out the brisket underneath the throat. Project its underside on
+    # a smooth oval in posed space, preserving a rounded profile around the
+    # moving scapula even at maximum forward reach.
+    x, y, z = points.T
+    chest = (tags[ids] == 'Body') * ramp(-0.13, 0.035, z) * (1 - ramp(0.31, 0.41, y))
+    oval = (x / 0.167) ** 2 + ((z - 0.080) / 0.208) ** 2
+    depth = 0.364 - 0.179 * np.sqrt(np.maximum(0.001, 1 - oval))
+    points[:, 1] += 0.65 * np.minimum(0, depth - y) * chest
+    points[:, 2] += 0.012 * chest * ramp(0.055, 0.21, z)
+    for _ in range(4):
+        mean = np.zeros_like(points)
+        np.add.at(mean, i, points[j] * w[:, None])
+        points += 0.48 * chest[:, None] * (mean - points)
+    rest = apply(np.linalg.inv(matrices), points)
+    # Blend the relaxed surface normals into the transferred smooth normals.
+    a, b, corn = rest[faces].transpose(1, 0, 2)
+    fn = np.cross(b - a, corn - a)
+    normals = np.zeros_like(points)
+    for k in range(3):
+        np.add.at(normals, faces[:, k], fn)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
+    # Smooth lighting over the welded arm, including the narrow triangles
+    # that switch from the outer coat to the elbow and shoulder closures.
+    limb = (tags[ids] == 'Front') * ramp(.068, .114, y)
+    for _ in range(3):
+        mean = np.zeros_like(normals)
+        np.add.at(mean, i, normals[j])
+        normals += .48 * limb[:, None] * (mean / count - normals)
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
+    # The tail used to cover this side of the thigh at rest. Continue the
+    # same ellipsoid gradient across both halves of the exposed hip, including
+    # the UV splits, so standalone glTF viewers get the rounded flank too.
+    thigh = tags[ids] == 'Haunch'
+    center = np.tile([.137, .157, -.027], (thigh.sum(), 1))
+    center[:, 0] *= np.sign(rest[thigh, 0])
+    gradient = (rest[thigh] - center) / np.square([.096, .143, .127])
+    normals[thigh] = gradient / np.maximum(np.linalg.norm(gradient, axis=1, keepdims=True), 1e-10)
+    for k, (p, nj, nw, dp, dn) in enumerate(parts):
+        section = slice(offsets[k], offsets[k + 1])
+        u = remap[section]
+        active = (strength[u, 0] > 0) | (chest[u] > 0) | (limb[u] > 0) | thigh[u]
+        # Both endpoints share the exact same quantized walking coordinate.
+        dp[active] = (rest[u] - pos[section])[active]
+        if k == 0:
+            dn[:] = 0
+        base = normal[section]
+        w = np.maximum((limb + thigh)[u, None], np.minimum(0.92, strength[u] * 2.75))
+        dn[active] = ((normals[u] - base) * w)[active]
 
 
 def catmull_rom(pts: list[np.ndarray], u: float) -> np.ndarray:
@@ -578,8 +693,8 @@ def rebuild_hind_shins_morphs(doc: dict, binary: bytes, shin_prim: dict, jnames:
                     new_jnt[vi, slot] = bj[bi]
                     new_wgt[vi, slot] = w
 
-    radii_u = [0.048, 0.050, 0.043, 0.037, 0.031, 0.030, 0.035]
-    radii_v = [0.060, 0.058, 0.048, 0.041, 0.034, 0.032, 0.037]
+    radii_u = [0.048, 0.060, 0.056, 0.050, 0.045, 0.042, 0.035]
+    radii_v = [0.060, 0.066, 0.061, 0.053, 0.047, 0.043, 0.037]
 
     morph_targets: list[tuple[np.ndarray, np.ndarray]] = []
     for sample in range(4):
@@ -602,8 +717,10 @@ def rebuild_hind_shins_morphs(doc: dict, binary: bytes, shin_prim: dict, jnames:
 
             ctrl = [p_hip + np.array([0.0, 0.014, 0.004]), p_stifle, p_hock, p_paw]
             ring_centers = [catmull_rom(ctrl, ri * 0.5) for ri in range(7)]
-            ring_centers[2] = ring_centers[2] * 0.80 + p_stifle * 0.20
-            ring_centers[4] = ring_centers[4] * 0.80 + p_hock * 0.20
+            # Ease the stifle and hock around the fold, leaving both rings
+            # that enter the thigh and ankle sockets exactly where IK put them.
+            for k in (2,4,3,5):
+                ring_centers[k] = .50*ring_centers[k] + .25*(ring_centers[k-1]+ring_centers[k+1])
 
             for ri in range(7):
                 t_vec = ring_centers[min(ri + 1, 6)] - ring_centers[max(ri - 1, 0)]
@@ -717,10 +834,17 @@ def refine_glb(input_path: Path, output_path: Path, stride: float = 0.42, stance
     jnames = [doc['nodes'][ni]['name'] for ni in joint_nodes]
     node_by_name = {doc['nodes'][ni]['name']: ni for ni in joint_nodes}
 
-    # 1. Realign FrontLower.L/R rest bone pivot onto true anatomical elbow hinge (x, 0.210, +0.114)
+    # The authored face children use model-space positions. Change their
+    # parent inverse along with Head to preserve their exact seated fit.
+    head = doc['nodes'][node_by_name['Head']]
+    head['translation'] = [0, .619, .080]
+    for child in head['children']:
+        doc['nodes'][child]['matrix'][12:15] = [-v for v in head['translation']]
     for side, s in [('L', -1.0), ('R', 1.0)]:
-        ni = node_by_name[f'FrontLower.{side}']
-        doc['nodes'][ni]['translation'] = [s * 0.076, 0.210, 0.114]
+        for joint, xyz in [('FrontUpper', [.089*s,.276,.130]),
+                           ('FrontLower', [.088*s,.183,.106]),
+                           ('FrontPaw', [.094*s,.049,.178])]:
+            doc['nodes'][node_by_name[joint + '.' + side]]['translation'] = xyz
 
     centers = {doc['nodes'][ni]['name']: np.array(doc['nodes'][ni].get('translation', [0.0, 0.0, 0.0]), dtype=np.float64)
                for ni in joint_nodes}
@@ -740,12 +864,16 @@ def refine_glb(input_path: Path, output_path: Path, stride: float = 0.42, stance
     fur_p0_wpos = None
     fur_p0_jnt = None
     fur_p0_wgt = None
+    parts = []
     for pi, p in enumerate(fur_mesh['primitives']):
         nj, nw = smooth_front_leg_weights(doc, old_bin, p, jnames)
         p['attributes']['JOINTS_0'] = append_accessor(nj.astype(np.uint8).tobytes(), len(nj), 'VEC4', 5121, view_meta={'target': 34962})
         p['attributes']['WEIGHTS_0'] = append_accessor(pack_weights_ubyte(nw).tobytes(), len(nw), 'VEC4', 5121, normalized=True, view_meta={'target': 34962})
-        dpos, dnrm = refine_walk_surface_morph(doc, old_bin, p, jnames, nj, nw, centers, update_normals=(pi == 1))
-        p['targets'][0] = write_morph_target(dpos, dnrm if pi == 1 else None, pos_step=1)
+        dpos, dnrm = refine_walk_surface_morph(doc, old_bin, p, jnames, nj, nw, update_normals=(pi == 1))
+        parts.append((p,nj,nw,dpos,dnrm))
+    smooth_walk_seams(doc, old_bin, parts, jnames, centers, tail_from_basis)
+    for pi, (p,nj,nw,dpos,dnrm) in enumerate(parts):
+        p['targets'][0] = write_morph_target(dpos, dnrm, nrm_step=1/128)
         if pi == 0:
             base_pos = np.array(c.accessor_values(doc, old_bin, p['attributes']['POSITION'], True), dtype=np.float64)
             fur_p0_wpos = base_pos + np.rint(dpos * 32767.0) / 32767.0

@@ -39,6 +39,9 @@ const OPEN = { 'healingGarden.kittens.v1': { total: 20, ended: true, level: 5 },
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push('console: ' + m.text()); });
     await page.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
     await page.addInitScript(saves => {
+      // Hold cloud placement and weather variation fixed, as in clipping-browser.js.
+      let seed = 0xC0FFEE;
+      Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
       if (sessionStorage.getItem('l6')) return; sessionStorage.setItem('l6', '1');
       localStorage.setItem('hg_level2_unlocked', '1');
       for (const k in saves) localStorage.setItem(k, JSON.stringify(saves[k]));
@@ -47,12 +50,15 @@ const OPEN = { 'healingGarden.kittens.v1': { total: 20, ended: true, level: 5 },
   };
   const level = page => page.evaluate(() => window.__journey.state().level);
   // Every pre-existing scene object: material colours, visibility, transform; plus light colours and camera.
-  const snap = page => page.evaluate(() => {
+  const snap = page => page.evaluate(async () => {
+    // Weather fades advance with capped simulation steps. A 300 ms wall-clock
+    // wait can cover just one step on software WebGL, before petals reappear.
+    for (let n = 0; n < 25; n++) await new Promise(requestAnimationFrame);
     const W = GardenClip.world, out = {};
     W.scene.traverse(o => {
       if (window.__preL6 && !window.__preL6.has(o.uuid)) return;
       const ms = o.material ? [].concat(o.material) : [];
-      // Positions, scales and opacities animate every frame (bobbing island, fades, fireflies); colours and visibility do not.
+      // Compare all colours and visibility flags after settling, including weather.
       out[o.uuid] = [o.visible, ms.map(m => (m.color ? m.color.getHex() : '') + '/' + (m.emissive ? m.emissive.getHex() : '') + '/' + m.side + '/' + m.transparent).join(),
         o.isLight ? o.color.getHex() + '/' + (o.groundColor ? o.groundColor.getHex() : '') : ''].join('|');
     });

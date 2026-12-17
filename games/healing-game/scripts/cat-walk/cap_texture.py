@@ -1,10 +1,11 @@
 """Continue the approved analytic coat over newly exposed interior surfaces."""
-import bpy, numpy as np, textwrap
+import bpy, numpy as np, sys
 from pathlib import Path
-from mathutils import Vector
 
 def paint_caps(body, data, kind, work, tail_points):
     root=Path(__file__).resolve().parents[2]/'assets/cats'
+    sys.path.insert(0, str(root))
+    from cat_atlas import kitten_wash, finish_kitten_wash
     source=(root/'cat_atlas.py').read_text()
     block=source[source.index('    x,y,z=xyz.T'):source.index('    atlas=np.zeros')]
     definition='def paint(xyz,paint_normals,PALETTE,KIND,tail_points):\n'+block+'    return np.clip(color,0,1)\n'
@@ -38,6 +39,7 @@ def paint_caps(body, data, kind, work, tail_points):
     for _ in range(10):t=np.clip((z-.43)/.24,0,1);z=final_z+.032*t*t*(3-2*t)
     xyz[:,2]=z;t=np.clip((z-.43)/.24,0,1);ns[:,2]*=1-(.032/.24)*6*t*(1-t);ns/=np.maximum(np.linalg.norm(ns,axis=1)[:,None],1e-9)
     color=paint(xyz,ns,palettes[kind],kind,tail_points)
+    color = finish_kitten_wash(kind, kitten_wash(kind, color))
     atlas=np.zeros((size,size,4),np.float32);atlas[:,:,3]=1;atlas[valid,:3]=color
     filled=valid.copy()
     for _ in range(4):

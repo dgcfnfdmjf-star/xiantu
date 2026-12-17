@@ -162,6 +162,7 @@
     if (cached) return cached;
     var pos = geo.getAttribute('l2SeatPosition') || geo.getAttribute('position');
     var nrm = geo.getAttribute('l2SeatNormal') || geo.getAttribute('normal');
+    var normal = new T.Vector3();
     var si = geo.getAttribute('skinIndex');
     var sw = geo.getAttribute('skinWeight');
     var count = pos.count;
@@ -169,7 +170,9 @@
 
     for (var i = 0; i < count; i++) {
       var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      var ny = nrm ? nrm.getY(i) : 0, nz = nrm ? nrm.getZ(i) : 0;
+      // Three r128's CPU readers return the raw signed shorts for GLB normals.
+      // Use the direction cosine so the ear rim stays distinct from its lining.
+      if (nrm) normal.fromBufferAttribute(nrm, i).normalize();
       var wHead = 0, wTail = 0, wTailOuter = 0, wPaw = 0;
       if (si && sw) {
         for (var k = 0; k < 4; k++) {
@@ -184,7 +187,7 @@
 
       var mask = 0.66, ruff = 0.55;
       if (wHead > 0.2) {
-        var cheek = smoothstep(0.075, 0.125, Math.abs(x)) * (1 - smoothstep(0.68, 0.74, y)) * smoothstep(0.55, 0.60, y);
+        var cheek = smoothstep(0.105, 0.192, Math.abs(x)) * (1 - smoothstep(0.63, 0.735, y)) * smoothstep(0.47, 0.55, y);
         var backH = smoothstep(0.08, -0.04, z) * smoothstep(0.58, 0.68, y);
         var hLen = 0.40 + 0.48 * cheek + 0.18 * backH;
         mask = mask * (1 - wHead) + hLen * wHead;
@@ -192,16 +195,17 @@
       }
       if (y > 0.72) {
         var earT = smoothstep(0.72, 0.76, y);
-        var innerEar = earT * smoothstep(0.30, 0.68, nz) * (1 - smoothstep(0.11, 0.145, Math.abs(x)));
+        var innerEar = earT * smoothstep(0.30, 0.68, normal.z) * (1 - smoothstep(0.18, 0.225, Math.abs(x)));
         var earTip = smoothstep(0.82, 0.885, y);
         mask = (mask * (1 - earT) + (0.36 + 0.16 * earTip) * earT) * (1 - 0.78 * innerEar);
         ruff = ruff * (1 - earT) + (0.25 + 0.30 * earTip) * earT;
       }
-      var chest = smoothstep(0.03, 0.11, z) * smoothstep(0.18, 0.30, y) * (1 - smoothstep(0.52, 0.60, y)) * (1 - smoothstep(0.09, 0.17, Math.abs(x)));
-      if (0.66 + 0.34 * chest > mask) mask = 0.66 + 0.34 * chest;
-      if (0.55 + 0.45 * chest > ruff) ruff = 0.55 + 0.45 * chest;
-      var neck = smoothstep(0.46, 0.53, y) * (1 - smoothstep(0.57, 0.62, y));
-      if (0.66 + 0.22 * neck > mask) mask = 0.66 + 0.22 * neck;
+      var chest = smoothstep(0.03, 0.11, z) * smoothstep(0.18, 0.30, y) * (1 - smoothstep(0.38, 0.47, y)) * (1 - smoothstep(0.09, 0.17, Math.abs(x)));
+      var neck = smoothstep(0.345, 0.397, y) * (1 - smoothstep(0.435, 0.485, y));
+      // Extend the local coat towards the bib and collar lengths. Both weights
+      // vanish on the face, leaving its short forehead and pink inner ears bare.
+      mask += Math.max((1 - mask) * chest, (0.88 - mask) * neck);
+      ruff += (1 - ruff) * chest;
       if (wTail > 0.05) {
         var tLen = 0.84 + 0.16 * Math.min(1, wTailOuter);
         mask = mask * (1 - wTail) + tLen * wTail;
@@ -214,14 +218,14 @@
       }
 
       // Exclusions: eyes, nose/mouth, paw soles
-      var eL = Math.hypot((x + 0.068) / 1.28, (y - 0.692) / 0.85, (z - 0.172) / 1.05);
-      var eR = Math.hypot((x - 0.068) / 1.28, (y - 0.692) / 0.85, (z - 0.172) / 1.05);
-      mask *= smoothstep(0.030, 0.072, eL) * smoothstep(0.030, 0.072, eR);
-      var nd = Math.hypot(x / 1.15, y - 0.630, z - 0.218);
-      mask *= smoothstep(0.025, 0.060, nd);
+      var eL = Math.hypot((x + 0.095) / 1.12, y - 0.624, (z - 0.242) / 1.35);
+      var eR = Math.hypot((x - 0.095) / 1.12, y - 0.624, (z - 0.242) / 1.35);
+      mask *= smoothstep(0.064, 0.095, eL) * smoothstep(0.064, 0.095, eR);
+      var nd = Math.hypot(x / 1.15, y - 0.548, z - 0.266);
+      mask *= smoothstep(0.038, 0.072, nd);
       if (y < 0.048) {
         var soleY = smoothstep(0.014, 0.038, y);
-        var downN = smoothstep(-0.25, -0.65, ny);
+        var downN = smoothstep(-0.25, -0.65, normal.y);
         mask *= (1 - (1 - soleY) * (0.55 + 0.45 * downN)) * smoothstep(0.010, 0.026, y);
       }
       maskArr[i * 2] = clamp(mask, 0, 1);
@@ -336,6 +340,8 @@
       shader.uniforms.catHead = pose.uHeadMatrix;
       shader.uniforms.catMotion = pose.uMotion;
       shader.uniforms.catEars = pose.uEars;
+      shader.uniforms.catPaws = pose.uPaws;
+      shader.uniforms.catTorso = pose.uTorso;
 
       var poseHeader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
         (window.GardenCatPose ? window.GardenCatPose.vertexShader : '');
@@ -360,11 +366,11 @@
         )
         .replace(
           '#include <skinnormal_vertex>',
-          '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStand);'
+          '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));'
         )
         .replace(
           '#include <skinning_vertex>',
-          '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStand);'
+          '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));'
         )
         .replace(
           '#include <project_vertex>',
@@ -646,7 +652,7 @@
   }
 
   /* ---- Base material soft-rim glow patch for low-tier ("0层柔光", vertex-hoisted Fresnel) ---- */
-  function patchBaseMaterial(shader, renderer) {
+  function patchBaseMaterial(shader, renderer, hasContacts) {
     shader.uniforms.uLowSoftGlow = globalU.uLowSoftGlow;
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -675,7 +681,8 @@
         [
           'if ( uLowSoftGlow > 0.01 ) {',
           '  vec3 softTint = diffuseColor.rgb * 0.55 + vec3( 0.28, 0.22, 0.16 );',
-          '  outgoingLight += softTint * ( vCatSoftRim * uLowSoftGlow * 0.42 );',
+          // A joint hidden by the neighbouring surface is not a silhouette.
+          '  outgoingLight += softTint * ( vCatSoftRim * uLowSoftGlow * 0.42 )' + (hasContacts ? ' * (1. - contact)' : '') + ';',
           '}',
           'gl_FragColor = vec4( outgoingLight, diffuseColor.a );'
         ].join('\n')
