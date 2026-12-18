@@ -16,15 +16,34 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.mp3': 'audio/mpeg', '.glb'
 const angle = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])));
 const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-// Test-only supplement to sit(). Its old index-count heuristic also counts the
-// toes that cat-surface.js now batches into the skinned facial detail.
+// Compare runtime batches with the shipped triangle counts, including toes.
+// Only the catchlight mesh is hidden, because the stage shader paints it.
+function expectedStage(kind) {
+  const bytes = fs.readFileSync(path.join(SITE, 'cats', kind + '-cat.glb'));
+  const gltf = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
+  const counts = {};
+  let total = 0;
+  for (const mesh of gltf.meshes) for (const part of mesh.primitives) {
+    const name = gltf.materials[part.material].name;
+    const triangles = gltf.accessors[part.indices].count / 3;
+    counts[name] = (counts[name] || 0) + triangles;
+    total += triangles;
+  }
+  assert(total <= 5500 && counts['Soft eye catchlight'] > 0, kind + ' standing mesh budget');
+  return {
+    coat: counts['Watercolor fur · runtime atlas'], detail: counts['Sepia facial detail'],
+    visible: total - counts['Soft eye catchlight']
+  };
+}
+const stageCounts = Object.fromEntries(['orange', 'calico', 'black', 'tabby'].map(kind => [kind, expectedStage(kind)]));
+
 function inspectCoat(pose) {
   const coats = pose.parts.filter(p => p.visible && p.material.name.startsWith('Watercolor fur'));
   const detail = pose.parts.find(p => p.visible && p.material.name === 'Sepia facial detail');
   const shell = pose.shellFur, layers = window.GardenCatFur.getLayers();
   const mesh = shell && shell.mesh;
   return {
-    coats: coats.length, coatTriangles: coats[0]?.geometry.index.count / 3,
+    skinParts: pose.parts.length, coats: coats.length, coatTriangles: coats[0]?.geometry.index.count / 3,
     detailTriangles: detail?.geometry.index.count / 3,
     shellOK: !!shell && shell.baseMesh === coats[0] && (layers === 0
       ? !mesh || (!mesh.visible && mesh.geometry.drawRange.count === 0)
@@ -72,10 +91,16 @@ function inspectIris(mesh) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + '/';
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-  const errors = [];
+  // SwiftShader can take longer to compile the first frame on shared CI.
+  const errors = [], timeout = 120000;
+  const seek = t => {
+    window.__l2Cutscene.pause(); window.__l2Cutscene.seek(t);
+    GardenPlay.update(0, t, .4);
+  };
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     const page = await context.newPage();
+    page.setDefaultTimeout(timeout);
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); });
     await page.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
@@ -85,9 +110,12 @@ function inspectIris(mesh) {
     // The standalone preview is not level 2: the stage rig must not depend on the gameplay `active` flag.
     assert.notEqual(await page.evaluate(() => window.__kittens.state().level), 2, 'preview runs outside level 2');
     const at = async (t, shot) => {
-      await page.evaluate(t => { window.__l2Cutscene.pause(); window.__l2Cutscene.seek(t); }, t);
-      await page.waitForTimeout(160);
-      if (shot) await page.screenshot({ path: path.join(OUT, 't' + String(t).replace('.', '_') + '.png') });
+      await page.evaluate(seek, t);
+      if (shot) {
+        // Wait for an actual display frame before reading the canvas.
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await page.screenshot({ path: path.join(OUT, 't' + String(t).replace('.', '_') + '.png') });
+      }
       return page.evaluate(() => ({ frame: window.__l2Cutscene.frame().cats, rig: window.__l2Cutscene.stage().rig }));
     };
     // Cast: 0 orange, 1 calico, 2 black (the chaser), 3 white (no Blender coat), 4 tabby, 5 orange, 6 glow (procedural).
@@ -191,14 +219,8 @@ function inspectIris(mesh) {
       const a = (await at(t)).frame, b = (await at(t + 0.1)).frame;
       a.forEach((c, i) => { if (c.walk < 0.9) return; const dir = Math.atan2(b[i].x - c.x, b[i].z - c.z), off = Math.abs(((c.yaw - dir + 9.42477796) % 6.28318531) - 3.14159265); assert(off < 0.5, 'cat ' + i + ' side-slides @' + t + ': ' + off.toFixed(2)); });
     }
-    /* Tails (尾巴偏离). tails() gives, per actor in world metres: root (TailRoot bone / first joint of the procedural
-     * chain), rump (rear end of the spine on the body midline), dist = |root - rump|, lat = sideways offset from the
-     * midline, surf = distance from the root to the nearest drawn body vertex.
-     * Before the fix a walking Blender coat measured dist 0.168-0.176, lat 0.156-0.164 (the tail left the side of the
-     * hip); now the walking root is re-seated on the rump: dist 0.000, lat 0.000, surf 0.011. Procedural: dist 0.000,
-     * surf 0.006. Thresholds: walking and procedural dist <= 0.03, |lat| <= 0.02, surf <= 0.03.
-     * The seated sculpt is drawn as authored (tail laid along the right flank, round the paws, rooted in the haunch):
-     * surf 0.038-0.042, dist 0.164-0.188; it must stay buried in the haunch (surf <= 0.05) and never drift (dist <= 0.2). */
+    // In Walk the tail socket follows the pelvis. The seated shape wraps
+    // it around the right hip. Both endpoints stay inside the coat.
     const checkTails = (list, t, label) => list.forEach((o, i) => {
       const id = label + ' cat ' + i + ' @' + t + ': ' + JSON.stringify(o);
       assert(o.visible, 'tail measured, ' + id);
@@ -301,17 +323,13 @@ function inspectIris(mesh) {
           assert(b.lo > -0.02, 'paws stay on the grass through the blend, ' + at + ' lo=' + b.lo);
           if (s.blender) {
             assert(Math.abs(s.stand - c.stand) < 3e-3 && Math.abs(s.surface - c.stand) < 3e-3, 'stage shows the model stand amount, ' + at);
-            assert(s.opaque && s.coats === 1 && s.coatTriangles === 5254, 'one opaque fur surface throughout the transition, ' + at);
+            const expected = stageCounts[c.kind];
+            assert(s.opaque && s.coats === 1 && s.skinParts === 2 &&
+              s.coatTriangles === expected.coat, 'single continuous fur surface, ' + at);
             assert(s.shellOK, 'shell draw range follows the active tier independently of the coat, ' + at);
             assert.equal(s.face, 3, 'one set of eyes, nose and whiskers, ' + at);
-            assert.equal(s.detailTriangles, 2072, 'one batched set of paw pads and facial details, ' + at);
-            // The stage hides the 120 glint triangles and replaces the 216 baked
-            // details with the batch above. Opening the fused seated foreleg
-            // needs the 650 closure triangles. Only Walk adds the 216 shins.
-            const closures = s.surface || s.pawAction > .0001 ? 650 : 0;
-            const shins = s.surface ? 216 : 0;
-            assert.equal(s.triangles, 7362 - 120 - 216 + 2072 - 866 + closures + shins,
-              'transition draws each surface exactly once, ' + at);
+            assert.equal(s.detailTriangles, expected.detail, 'one batched set of paw pads and facial details, ' + at);
+            assert.equal(s.triangles, expected.visible, 'transition draws each surface exactly once, ' + at);
           } else assert(s.legs <= 0.65 * c.stand + 0.3 * c.bat + 1e-3 || c.bat > 0.5, 'procedural stride follows the stand ramp, ' + at);
           if (!n) continue;
           const p = rows[n - 1].f[i], q = rows[n - 1].s[i], a = rows[n - 1].b[i];
@@ -355,7 +373,7 @@ function inspectIris(mesh) {
     midA.cats.forEach((c, i) => assert(c[1] <= 1 - c[0] + 1e-9, 'cat ' + i + ' sits before it curls'));
     await at(56);
 
-    // Stopping the Walk hands back the exact seated bind pose (checked through the mixer, with the layer off).
+    // The mixer stops completely while the seated shape takes over.
     const restored = await page.evaluate(() => {
       const cs = window.__l2Cutscene; cs.seek(9.8);
       return new Promise(done => setTimeout(() => { cs.seek(56); setTimeout(() => done(cs.stage().rig.filter(Boolean).map(r => r.walking || r.running)), 200); }, 200));
@@ -382,6 +400,7 @@ function inspectIris(mesh) {
     failGlb = true;
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     const p2 = await ctx2.newPage();
+    p2.setDefaultTimeout(timeout);
     p2.on('pageerror', e => errors.push('fallback: ' + e.message));
     await p2.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
     await p2.goto(url + '?cutscene=1&mute=1');
@@ -391,8 +410,7 @@ function inspectIris(mesh) {
     const fb = await p2.evaluate(() => window.__l2Cutscene.stage());
     assert(fb.blender === 0 && fb.actors === 7 && fb.rig.every(r => r === null), 'procedural fallback cast');
     for (const t of [20, 26, 28, 34, 42, 56]) {
-      await p2.evaluate(t => { window.__l2Cutscene.pause(); window.__l2Cutscene.seek(t); }, t);
-      await p2.waitForTimeout(160);
+      await p2.evaluate(seek, t);
       const tails = await p2.evaluate(() => window.__l2Cutscene.tails());
       assert(tails.length === 7 && tails.every(o => !o.blender), 'fallback tails are procedural @' + t);
       checkTails(tails, t, 'fallback');
@@ -407,6 +425,7 @@ function inspectIris(mesh) {
     failGlb = false;
     const ctx3 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     const p3 = await ctx3.newPage();
+    p3.setDefaultTimeout(timeout);
     p3.on('pageerror', e => errors.push('reduced: ' + e.message));
     await p3.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
     await p3.goto(url + '?cutscene=1&mute=1');

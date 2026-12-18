@@ -4,7 +4,7 @@
 // Run after scripts/build.py. CAT_GAIT_SITE can point at a preserved reference build.
 const assert = require('node:assert/strict');
 const f = require('./cat-models-fixture.cjs');
-const { measure, MAX_JOINT_GAP, MAX_SOCKET_EXPOSURE } = require('./cat-gait-browser.cjs');
+const { measure, checkSurface, MAX_JOINT_GAP, MAX_SOCKET_EXPOSURE } = require('./cat-gait-browser.cjs');
 const out = f.path.resolve(process.env.CAT_GAIT_OUTPUT || f.path.join(f.repo, 'output/playwright/cat-gestures'));
 const coats = [...f.kinds, 'white', 'glow'];
 
@@ -13,7 +13,7 @@ function exercise(kind) {
   const rig = !!k.catModel, result = {};
   let tick = 0;
   // The procedural coats use four solid leg meshes. Sample the actual sole
-  // instead of reporting the GLB's detached socket and rim metrics for them.
+  // instead of reporting the GLB's joint and UV seam metrics for them.
   function procedural() {
     const paws = {}, parent = k.root.parent.matrixWorld.clone().invert(), p = new THREE.Vector3();
     k.legs.forEach((leg, i) => {
@@ -130,9 +130,11 @@ function summarize(rows) {
     const dx = row.x - prev.x, dz = row.z - prev.z;
     transverse.push(Math.abs(dx * Math.cos(row.yaw) - dz * Math.sin(row.yaw)) * 60);
     if (row.stand !== 1 || prev.stand !== 1) continue;
-    // These arcs are wide enough to retain the Blender clip's full stride.
-    // The procedural gait also advances with hip travel through every bend.
-    cadence.push(Math.abs(((row.phase - prev.phase + 1) % 1) * row.stride - Math.hypot(dx, dz) - row.swept));
+    // Check cadence from measured root travel and heading. When the centre
+    // turns inside the stance radius, the rig takes shorter steps.
+    const distance = Math.hypot(dx, dz);
+    const ground = row.joints ? Math.max(distance, .34 * step) : distance + row.swept;
+    cadence.push(Math.abs(((row.phase - prev.phase + 1) % 1) * row.stride - ground));
     for (const [name, paw] of Object.entries(row.paws)) {
       const offset = (name.startsWith('Rear') ? .25 : 0) + (name.endsWith('R') ? .5 : 0);
       const a = (prev.phase + offset) % 1, b = (row.phase + offset) % 1;
@@ -148,10 +150,9 @@ function summarize(rows) {
     maxVolumeError:Math.max(...rows.map(r => Math.abs(r.volume - 1))),
     minTailHeight:rows[0].tailFloor == null ? null : Math.min(...rows.map(r => r.tailFloor)),
     maxInitialTravel:Math.max(0, ...rows.filter(r => r.stand < .3).map(r => Math.hypot(r.x - rows[0].x, r.z - rows[0].z))),
-    hindPairs:rows[0].hindPairs ?? null, hindGap:rows[0].hindPairs ? Math.max(...rows.map(r => r.hindGap)) : null,
-    tailPairs:rows[0].tailPairs ?? null, tailGap:rows[0].tailPairs ? Math.max(...rows.map(r => r.tailGap)) : null,
-    chestPairs:rows[0].chestPairs ?? null, chestGap:rows[0].chestPairs ? Math.max(...rows.map(r => r.chestGap)) : null,
-    rimPairs: rows[0].rimPairs ?? null, rimGap: rows[0].rimPairs ? Math.max(...rows.map(r => r.rimGap)) : null,
+    surface:rows[0].surface && {...rows[0].surface,
+      seamGap:Math.max(...rows.map(r => r.surface.seamGap)),
+      elbowDeviation:Math.max(...rows.map(r => r.surface.elbowDeviation))},
     maxJointGap: Object.keys(gaps).length ? Math.max(...Object.values(gaps)) : null,
     maxSocket: Object.keys(sockets).length ? Math.max(...Object.values(sockets)) : null,
     joints:gaps, sockets, minSoleHeight:Math.min(...sole), maxForepawLift:Math.max(...front),
@@ -175,14 +176,11 @@ function check(kind, motions) {
       if (contact.n) assert(contact.p95 < .035, id + ' planted slip ' + contact.p95);
     }
     if (!f.kinds.includes(kind)) continue;
-    assert(m.rimPairs >= 1133 && m.rimGap < 1e-6, id + ' joined rim copies ' + m.rimGap);
-    assert(m.hindPairs >= 120 && m.hindGap < 1e-6, id + ' hind seam ' + m.hindGap);
-    assert(m.tailPairs >= 20 && m.tailGap < 1e-6, id + ' tail root ' + m.tailGap);
-    assert(m.chestPairs >= 80 && m.chestGap < 1e-6, id + ' bib seam ' + m.chestGap);
-    assert(Object.keys(m.joints).length >= 6 && m.maxJointGap < MAX_JOINT_GAP, id + ' joint ' + m.maxJointGap);
-    if (m.standing) {
-      assert(Object.keys(m.sockets).length === 4 && m.maxSocket <= MAX_SOCKET_EXPOSURE, id + ' socket ' + m.maxSocket);
-    }
+    checkSurface(m.surface, id);
+    assert(Object.keys(m.joints).length === 21 && m.maxJointGap < MAX_JOINT_GAP,
+      id + ' joints ' + JSON.stringify(m.joints));
+    assert(Object.keys(m.sockets).length === 9 && m.maxSocket <= MAX_SOCKET_EXPOSURE,
+      id + ' sockets ' + JSON.stringify(m.sockets));
   }
   assert(motions.hug.peakRootLift > .15 && Math.abs(motions.hug.endRootLift) < 1e-7, kind + ' lifts and lands');
   assert(motions.hug.maxVolumeError < 1e-6, kind + ' pickup preserves volume');

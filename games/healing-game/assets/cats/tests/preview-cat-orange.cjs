@@ -11,6 +11,7 @@ const { createHash } = require('node:crypto');
 const { chromium } = require('playwright');
 const { auditFurUV } = require('./cat-uv-overlap.cjs');
 const { check: checkWalkAsset } = require('./cat-walk-assets.cjs');
+const { checkCollection } = require('./cat-stand-assets.cjs');
 const { unpackGLB, ready: decoderReady } = require('./decode-cat-glb.cjs');
 const seatedRest = require('./cat-seated-rest.json');
 
@@ -50,16 +51,16 @@ const assets = Object.fromEntries(cats.map(id => {
     (node.children || []).forEach(visit);
   }
   gltf.scenes[gltf.scene || 0].nodes.forEach(visit);
-  assert(expectedTriangles > 0 && expectedTriangles <= 50000, `${id} within 50k triangles`);
   const walk = checkWalkAsset(glb, seatedRest.cats[id], id);
-  const fur = walk.rest.surfaces.find(s => s.material === 'Watercolor fur · runtime atlas');
-  assert.equal(fur.originalTriangles, 5254, `${id} retains every approved fur triangle`);
-  // Internal caps use new, non-overlapping atlas cells, so audit the whole fur mesh.
+  assert(walk.rest.gait, `${id} ships the standing rig`);
+  assert.equal(expectedTriangles, walk.triangles, `${id} draws the entire optimized mesh`);
+  // Audit the complete fur atlas, including the new inner thighs.
   const uv = auditFurUV(unpackGLB(glb), { resolution: 1024, tolerance: 1e-4 });
   assert.equal(uv.conflictingTexels, 0, `${id} fur UVs must not assign distant surfaces to the same atlas texel`);
   assert.equal(uv.degenerateTriangles, 0, `${id} fur triangles must retain nonzero UV area`);
   return [id, { gltf, base64, uv, walk, triangles: expectedTriangles, images: gltf.images.length, bytes: glb.length }];
 }));
+checkCollection(cats.map(id => assets[id].walk));
 const gltf = assets.orange.gltf, expectedTriangles = assets.orange.triangles;
 
 const contentTypes = { '.cjs': 'text/javascript', '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png' };
@@ -97,12 +98,17 @@ async function checkWalkPreview(page, id, checkPause = false, capture = false) {
   const seated = await snapshot(page);
   assert.equal(seated.motion, 'sit');
   assert.equal(seated.animationClipCount, 1);
+  const head = assets[id].gltf.nodes.find(node => node.name === 'Head');
+  assert.deepEqual(seated.boneTransforms.find(b => b.name === 'Head').position, head.extras.seat,
+    `${id} face sits at the seated pivot before Walk`);
   assert(seated.skinnedMeshes > 0 && seated.boneTransforms.length > 0, `${id} is actually skinned`);
   assert(await page.locator('[data-motion="walk"]').isEnabled());
   await page.locator('[data-motion="walk"]').click();
   await page.waitForFunction(() => __catPreview.animationRunning && __catPreview.animationTime > .15);
   const walking = await snapshot(page);
   assert.notDeepEqual(walking.boneTransforms, seated.boneTransforms, `${id} visible rig articulates`);
+  assert(Math.abs(walking.boneTransforms.find(b => b.name === 'Head').position[2] - head.translation[2]) < .02,
+    `${id} walking face follows the standing head`);
   if (capture) {
     for (const [view, name] of [['front', '正面'], ['side', '侧面']]) {
       await page.getByRole('button', { name, exact: true }).click();

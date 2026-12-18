@@ -85,11 +85,12 @@ def make(kind,work,stage):
     (work/(kind+'.json')).write_text(json.dumps(obj,default=lambda x:x.tolist(),separators=(',',':')))
     print(kind,count,'triangles,',len(rig),'bones,',len(cloth),'bytes of coat texture')
     if stage>=4:
-        import export
+        import export, metrics
         raw = work/(kind+'-raw.glb')
         export.write(obj,raw,materials)
         subprocess.run(['node',HERE.parent/'cat-walk/compress.mjs',raw,work/(kind+'-cat.glb')],
                        stdout=subprocess.DEVNULL,check=True)
+        metrics.record(obj,work/(kind+"-cat.glb"))
 
 
 if __name__ == '__main__':

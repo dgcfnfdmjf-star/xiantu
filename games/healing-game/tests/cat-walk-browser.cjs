@@ -4,6 +4,7 @@
 // Run after scripts/build.py: node games/healing-game/tests/cat-walk-browser.cjs
 const assert = require('node:assert/strict');
 const f = require('./cat-models-fixture.cjs');
+const { measure, checkSurface } = require('./cat-gait-browser.cjs');
 const output = f.path.join(f.repo, 'output/playwright/cat-walk');
 f.fs.mkdirSync(output, { recursive: true });
 const report = { checks: [], scenes: [] };
@@ -63,7 +64,7 @@ function maxDifference(a, b) {
   return difference;
 }
 function pawMarkers(rest, pose) {
-  const fur = rest.meshes.findIndex(m => /Fur|articulated_contact_surfaces$/.test(m.name));
+  const fur = rest.meshes.findIndex(m => /Fur/.test(m.name));
   assert(fur >= 0, 'fur surface exists');
   const before = rest.meshes[fur].positions, after = pose.meshes[fur].positions;
   const paw = [{ sum: [0, 0, 0], count: 0 }, { sum: [0, 0, 0], count: 0 }];
@@ -108,111 +109,76 @@ async function hidden(page, value) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, value);
 }
-// A tucked patch can meet the fur in a full stride yet open a hole while
-// standing up. Pair the two copies of each rim in the common Walk bind
-// and sample their actual skinned + seated blend in both directions.
+// Test each step of the sit-to-stand blend in both directions. Joint
+// closures are now part of the fur, with one UV seam along each tube.
 function checkRimsAndPaws(kind) {
   const k = __kittens.list.find(k => k.kind.id === kind && k.catPose);
   const part = prefix => k.catPose.parts.find(p => p.material.name.startsWith(prefix));
-  const fur = part('Watercolor fur'), cap = part('Anatomical closures'), detail = part('Sepia facial detail');
-  const keys = new Map(), pairs = [], padCounts = {};
-  const rimPairs = { bodyAndHind: 0, front: 0, tail: 0 };
-  for (const mesh of [fur, cap, detail]) {
-    const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
-    for (const i of new Set(mesh.geometry.index.array)) {
-      const joint = mesh.skeleton.bones[skinIndex.getX(i)].name;
-      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-      if (mesh === detail) {
-        // The lowest vertices are the four digital pads and central pad.
-        if (/Paw/.test(joint) && skinWeight.getX(i) === 1 && y < .0015) {
-          padCounts[joint] = (padCounts[joint] || 0) + 1;
-        }
-      } else if (/^(Body|Haunch|RearPaw|Front|Tail)/.test(joint)) {
-        const key = [joint, x, y, z].join(',');
-        if (mesh === fur) keys.set(key, i);
-        else if (keys.has(key)) {
-          pairs.push([keys.get(key), i]);
-          rimPairs[joint.startsWith('Front') ? 'front' : joint.startsWith('Tail') ? 'tail' : 'bodyAndHind']++;
-        }
-      }
+  const fur = part('Watercolor fur'), detail = part('Sepia facial detail');
+  const {position, skinIndex, skinWeight} = detail.geometry.attributes;
+  const attrs = fur.geometry.attributes, p = new THREE.Vector3(), seat = new THREE.Vector3();
+  // Count drawable digit and pad components, not vertices at a fixed
+  // height. Each toe must extend beyond the rounded outline of its paw.
+  const index = detail.geometry.index.array, links = Array.from({length:position.count}, (_, i) => i);
+  const root = i => links[i] === i ? i : (links[i] = root(links[i]));
+  for (let i = 0; i < index.length; i += 3) {
+    const a = root(index[i]);
+    links[root(index[i+1])] = a;
+    links[root(index[i+2])] = a;
+  }
+  const paws = {};
+  for (const [key, [first, count]] of Object.entries(fur.userData.charts)) {
+    if (!key.includes('Paw')) continue;
+    const x = attrs.position.getX(first), z = attrs.position.getZ(first);
+    const distance = (points,i) => Math.hypot(points.getX(i)-x, points.getZ(i)-z);
+    let radius = 0;
+    for (let i = first; i < first+count; i++) radius = Math.max(radius, distance(attrs.position,i));
+    const pieces = new Map();
+    for (const i of new Set(index)) {
+      const joint = detail.skeleton.bones[skinIndex.getX(i)].name;
+      if (key.replace('.', '') !== joint.replace('.', '')) continue;
+      if (skinWeight.getX(i) !== 1) throw Error('Loose digit on ' + key);
+      const id = root(i);
+      if (!pieces.has(id)) pieces.set(id, {low:Infinity, reach:0});
+      const part = pieces.get(id);
+      part.low = Math.min(part.low, position.getY(i));
+      part.reach = Math.max(part.reach, distance(position,i));
     }
+    const parts = [...pieces.values()];
+    paws[key] = {pads:parts.filter(a => a.low < .0015).length,
+      toes:parts.filter(a => a.low >= .0015 && a.reach > radius).length};
   }
-  const seat = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
-  function point(mesh, i, p) {
-    const attrs = mesh.geometry.attributes;
-    __catTestSkinVertex(mesh, i, p.fromBufferAttribute(attrs.position, i));
-    seat.fromBufferAttribute(attrs.l2SeatPosition, i);
-    GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
-    return p.lerp(seat, 1 - GardenCatPose.standAt(k.catStand, attrs.l2SeatPosition, attrs.catAnatomy, i));
-  }
-  // A single pinned boundary cannot detect spikes inside the elbow closure.
-  // Measure each interior point against its surrounding ring in actual poses.
-  const rim = new Set(pairs.map(pair => pair[1])), elbows = new Map(), byIndex = [];
-  const {position, skinIndex} = cap.geometry.attributes;
-  const index = cap.geometry.index.array;
-  for (let i = 0; i < position.count; i++) {
-    const name = cap.skeleton.bones[skinIndex.getX(i)].name;
-    if (!/^Front/.test(name)) continue;
-    const key = a.fromBufferAttribute(position, i).toArray().join(',');
-    byIndex[i] = key;
-    if (!rim.has(i) && /^Front(Upper|Lower)/.test(name)) elbows.set(key, { i, ring: new Map() });
-  }
-  for (let t = 0; t < index.length; t += 3) {
-    const tri = [index[t], index[t + 1], index[t + 2]];
-    for (const i of tri) {
-      const v = elbows.get(byIndex[i]);
-      if (v) for (const j of tri) if (i !== j) v.ring.set(byIndex[j], j);
-    }
-  }
-  let elbowDeviation = 0;
-  const centre = new THREE.Vector3();
-  // Even a watertight join can have a lighting seam. Compare the two sets
-  // of normal attributes that the shader blends along the shared rim.
-  let gap = 0, normalGap = 0, tailClearance = Infinity, tailRadius = 0;
-  const tail = [];
-  const skin = fur.geometry.attributes.skinIndex;
-  for (let i = 0; i < skin.count; i++) {
-    if (fur.skeleton.bones[skin.getX(i)].name.startsWith('Tail')) tail.push(i);
-  }
-  for (const attr of ['normal', 'l2SeatNormal']) {
-    for (const [i, j] of pairs) {
-      a.fromBufferAttribute(fur.geometry.attributes[attr], i).normalize();
-      b.fromBufferAttribute(cap.geometry.attributes[attr], j).normalize();
-      normalGap = Math.max(normalGap, a.distanceTo(b));
-    }
-  }
+  const [start,count] = fur.userData.charts.Tail;
+  const samples = [];
+  let tailClearance = Infinity, tailRadius = 0;
   for (const [frame, stand] of [.25, .5, .75, 1, .75, .5, .25].entries()) {
-    GardenCatMotion.seek(k, frame * .1, stand, frame / 7, 1);
-    // Match the renderer: refresh inverse binds on newly visible closures.
+    GardenCatMotion.seek(k, frame*.1, stand, frame/7, 1);
     __catTestScene.updateMatrixWorld(true);
-    k.catModel.updateMatrixWorld(true);
-    fur.skeleton.update();
-    cap.skeleton.update();
-    // Linear interpolation used to fold the whole tail into the haunch.
-    // At half-rise it should sweep beyond the hip yet stay inside the Walk footprint.
+    const {surface, joints} = walkProbe(k, true);
+    const maxSocket = Math.max(...Object.entries(joints).filter(([key]) => key.endsWith('Embed')).map(([,d]) => d));
+    samples.push({stand, ...surface, maxSocket});
+    // At half-rise the tail should sweep beyond the hip while staying
+    // inside the same radius the moving actor reserves for collisions.
     let reach = -Infinity;
-    for (const i of tail) {
-      point(fur, i, a);
-      reach = Math.max(reach, a.x);
-      tailRadius = Math.max(tailRadius, Math.hypot(a.x, a.z));
-    }
-    for (const {i, ring} of elbows.values()) {
-      centre.set(0, 0, 0);
-      for (const j of ring.values()) centre.add(point(cap, j, b));
-      centre.divideScalar(ring.size);
-      elbowDeviation = Math.max(elbowDeviation, point(cap, i, a).distanceTo(centre));
+    for (let i = start; i < start+count; i++) {
+      __catTestSkinVertex(fur, i, p.fromBufferAttribute(attrs.position, i));
+      seat.fromBufferAttribute(attrs.l2SeatPosition, i);
+      GardenCatPose.seatPoint(k.catPose, seat, attrs.catAnatomy, i);
+      p.lerp(seat, 1 - GardenCatPose.standAt(k.catStand, attrs.l2SeatPosition, attrs.catAnatomy, i));
+      reach = Math.max(reach, p.x);
+      tailRadius = Math.max(tailRadius, Math.hypot(p.x, p.z));
     }
     if (stand === .5) tailClearance = Math.min(tailClearance, reach);
-    for (const [i, j] of pairs) gap = Math.max(gap, point(fur, i, a).distanceTo(point(cap, j, b)));
   }
   GardenCatMotion.reset(k);
-  return { kind, pairs: pairs.length, rimPairs, gap, normalGap, elbowInteriors: elbows.size, elbowDeviation, tailClearance, tailRadius, padCounts };
+  return {kind, samples, tailClearance, tailRadius, paws};
 }
 
 async function checkScene(browser, server, mobile) {
   const test = await f.fresh(browser, { mobile, randomSeed: 638471 });
   const { page } = test, label = mobile ? 'phone' : 'desktop';
   try {
+    await page.addInitScript({content:'window.walkProbe = ' + measure.toString()});
     await f.start(test, server.url);
     await page.waitForFunction(() => __kittens.list.every(k => k.catModel && k.catMixer && k.catWalkAction));
     const savedBefore = await page.evaluate(() => localStorage.getItem('healingGarden.kittens.v1'));
@@ -254,15 +220,13 @@ async function checkScene(browser, server, mobile) {
     const surfaces = [];
     for (const kind of f.kinds) {
       const result = await page.evaluate(checkRimsAndPaws, kind);
-      assert.equal(result.rimPairs.bodyAndHind, 791, kind + ': every body, thigh and rear-foot patch edge matches the coat');
-      assert.equal(result.rimPairs.front, 278, kind + ': every foreleg and front-foot patch edge matches the coat');
-      assert.equal(result.rimPairs.tail, 64, kind + ': both tail sections match the coat');
-      assert(result.gap < 1e-6, kind + ': joined surfaces ' + JSON.stringify(result));
+      for (const sample of result.samples) {
+        checkSurface(sample, kind);
+        assert(sample.maxSocket <= 0, kind + ': embedded leg and tail roots ' + JSON.stringify(sample));
+      }
       assert(result.tailClearance > .25 && result.tailRadius <= .71, kind + ': uncoiling tail clears the haunch within Walk radius ' + JSON.stringify(result));
-      assert.equal(result.elbowInteriors, 12, kind + ': covering both elbow closures');
-      assert(result.elbowDeviation < .005, kind + ': no elbow spikes during rise or settling ' + JSON.stringify(result));
-      assert(result.normalGap < 1e-6, kind + ': continuous rim normals ' + JSON.stringify(result));
-      assert.deepEqual(Object.values(result.padCounts), [5, 5, 5, 5], kind + ': four toes and a central pad on each paw');
+      assert.deepEqual(Object.values(result.paws), Array(4).fill({toes:4,pads:5}),
+        kind + ': four projecting toes, four digital pads and one central pad on each paw');
       surfaces.push(result);
       await stop(page, kind);
     }
