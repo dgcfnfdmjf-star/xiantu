@@ -100,14 +100,10 @@
       data[at + 2] = Math.sign(x) * fore * (1 - smooth(.08, .6, tailFraction));
       if (joints) {
         var joint = bones[joints.getX(i)].name;
-        // The seated bib, arm and haunch share a welded border. Evaluate
-        // the same field on every copy, tapering behind the bib and above
-        // the shoulder. The wrapped tail and rear toes remain independent.
-        var arm = (1 - smooth(.065, .325, y)) * smooth(.002, .064, z);
-        if (!/^Front/.test(joint)) {
-          arm *= /^(Body|Haunch)/.test(joint) ? smooth(.101, .118, y) : 0;
-        }
-        data[at + 2] = Math.sign(x) * arm * smooth(0, .022, Math.abs(x));
+        // The standing rig has independent arm and haunch shells. The
+        // wrapped tail and rear thigh can touch a paw but never join a swat.
+        var arm = /^Front/.test(joint) ? 1 - smooth(.09, .315, y) : 0;
+        data[at + 2] = Math.sign(x) * arm;
         if (!/^Tail/.test(joint)) tailFraction = 0;
       }
       data[at + 3] = tailFraction;
@@ -223,9 +219,9 @@
     return p;
   }
 
-  var q, euler, rump;
+  var q, euler;
   function turn(x, y, z) {
-    if (!q) { q = new T.Quaternion(); euler = new T.Euler(); rump = new T.Vector3(); }
+    if (!q) { q = new T.Quaternion(); euler = new T.Euler(); }
     return q.setFromEuler(euler.set(x, y, z, 'YXZ'));
   }
 
@@ -265,37 +261,18 @@
     window.GardenCatSurface.captureSeat(pose);
   }
 
-  // Flat glTF bones are siblings. Rotate about the Walk's planted rump and carry
-  // the tip about the middle joint before applying its own delayed bend.
+  // The standing clip carries the full spine motion and delayed tail wave.
+  // Only add the live look target, cornering and route-specific tail clearance.
   function gait(pose, cycle, strength, gesture) {
     if (strength === undefined) strength = 1;
-    var g = gesture || {}, yaw = g.yaw || 0, bank = g.bank || 0, rush = g.rush || 0;
-    var phase = cycle*TAU, bob = Math.sin(2 * phase);
-    var rotation = turn((.033 + .009*rush)*bob*strength, .012*Math.cos(phase)*strength,
-      (.032*Math.sin(phase) - .018*bank)*strength);
-    var body = pose.body;
-    rump.set(0, -.135, -.113).multiply(body.scale).applyQuaternion(body.quaternion);
-    body.position.add(rump);
-    body.position.sub(rump.applyQuaternion(rotation));
-    body.quaternion.premultiply(rotation);
-    // The authored head already counters the spine. Follow the step a beat
-    // late and let the chin lead into a bend, without moving the contact bones.
-    pose.head.position.y -= .0025 * Math.sin(2*phase - .85) * strength;
+    var g = gesture || {}, bank = g.bank || 0, phase = cycle * TAU;
     pose.head.quaternion.premultiply(turn(
-      (.027*Math.sin(2*phase - 1.1) + (g.pitch || 0))*strength,
-      (.042*Math.sin(phase - .5) + yaw)*strength, (-.024*Math.sin(phase + .3) - .055*bank)*strength));
-    var mid = pose.tailMid, tip = pose.tailTip;
-    if (!mid || !tip) return; // previous coats had only TailRoot
-    rotation = turn(.04 * Math.sin(phase-.7) * strength, .14 * Math.sin(phase-.8) * strength, .10 * Math.sin(phase-.6) * strength);
-    tip.position.sub(mid.position).applyQuaternion(rotation).add(mid.position);
-    mid.quaternion.premultiply(rotation);
-    tip.quaternion.premultiply(rotation);
-    tip.quaternion.premultiply(turn(.055 * Math.sin(phase-1.4) * strength, .22 * Math.sin(phase-1.65) * strength, .12 * Math.sin(phase-1.2) * strength));
-    // Carry the curve slightly higher at the rump so the tip sweeps inside the
-    // authored walk radius. The three flat sibling joints rotate together.
+      (g.pitch || 0)*strength, (.042*Math.sin(phase - .5) + (g.yaw || 0))*strength,
+      (-.024*Math.sin(phase + .3) - .055*bank)*strength));
+    var mid = pose.tailMid, tip = pose.tailTip, base = pose.tailRoot;
     var tuck = pose.owner.catRoute && pose.owner.catRoute.tuck || 0;
-    rotation = turn((.47 + .065*Math.sin(2*phase-.8) + .09*rush)*strength + (.43 + .47*(1-strength))*tuck, .21*bank*strength, 0);
-    var base = pose.tailRoot;
+    if (!mid || !tip || !(bank || tuck || g.rush)) return;
+    var rotation = turn(.43*tuck + .09*(g.rush || 0)*strength, .21*bank*strength, 0);
     mid.position.sub(base.position).applyQuaternion(rotation).add(base.position);
     tip.position.sub(base.position).applyQuaternion(rotation).add(base.position);
     base.quaternion.premultiply(rotation);

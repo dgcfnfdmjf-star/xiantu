@@ -96,7 +96,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path)
     parser.add_argument('--kind', choices=master.KINDS)
-    parser.add_argument('--stage',type=int,choices=[2,3],default=3)
+    parser.add_argument('--stage',type=int,choices=[2,3,4,5],default=5)
     parser.add_argument('--blender', action='store_true')
     options=parser.parse_args()
     work = options.work.resolve()

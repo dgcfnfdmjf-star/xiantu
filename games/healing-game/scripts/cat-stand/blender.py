@@ -258,6 +258,8 @@ def main():
         ('-seat', -1, (0, -4., .69), (0, 0, .432), 1.06),
         ('-cat-preview', -2, (1.45, -4., .90), (0, 0, .416), 1.07)
     ]:
+        if frames and suffix != "-cat-preview":
+            continue
         scene.frame_set(frame)
         camera.location = location
         camera.data.ortho_scale = width

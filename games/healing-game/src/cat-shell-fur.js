@@ -179,9 +179,9 @@
           var j = k === 0 ? si.getX(i) : k === 1 ? si.getY(i) : k === 2 ? si.getZ(i) : si.getW(i);
           var w = k === 0 ? sw.getX(i) : k === 1 ? sw.getY(i) : k === 2 ? sw.getZ(i) : sw.getW(i);
           if (j === 2) wHead += w;
-          else if (j === 19) wTail += w;
-          else if (j === 20 || j === 21) { wTail += w; wTailOuter += w; }
-          else if (j === 5 || j === 9 || j === 12 || j === 16) wPaw += w;
+          else if (j === 23) wTail += w;
+          else if (j === 24 || j === 25) { wTail += w; wTailOuter += w; }
+          else if (j === 9 || j === 13 || j === 17 || j === 21) wPaw += w;
         }
       }
 
