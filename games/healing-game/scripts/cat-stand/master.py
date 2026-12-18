@@ -230,3 +230,36 @@ def details(kind):
                                   (u,.012,v+.004,0,0)],7,pads)
             yield from patch([(0,.001,-.006,0,0),(0,.003,-.006,.035,.032),
                               (0,.020,-.006,0,0)],14,pads,True)
+
+
+def blend_contacts(name, xyz, directions, seated):
+    """Round the shoulder and haunch where their upper rings enter the coat.
+
+    Transfer the local torso gradient to the cap. Taper along the limb so
+    the elbow, stifle and lower legs keep their own moving highlights.
+    """
+    if not name.startswith(('Front.', 'Rear.', 'Neck')):
+        return directions
+    x,y,z = xyz.T
+    if seated:
+        if name=='Neck':
+            return directions
+        front = name.startswith('Front.')
+        centre = [0,.25,-.005] if front else [0,.14,-.025]
+        radius = [.195,.225,.144] if front else [.222,.188,.146]
+        influence = (y-(.15 if front else .153))/(.118 if front else .092)
+    else:
+        front = name.startswith('Front.')
+        if name=='Neck':
+            centre,radius = [0,.34,.188],[.146,.146,.123]
+            influence = (.435-y)/.075
+        else:
+            centre = [0,.328,.162 if front else -.221]
+            radius = [.146,.138,.127 if front else .18]
+            influence = (y-(.208 if front else .248))/.110
+    influence = np.clip(influence,0,1)[:,None]
+    influence = .96*influence**2*(3-2*influence)
+    grad = (xyz-centre)/np.square(radius)
+    grad /= np.linalg.norm(grad,axis=1)[:,None].clip(1e-9)
+    out = directions*(1-influence)+grad*influence
+    return out/np.linalg.norm(out,axis=1)[:,None].clip(1e-9)

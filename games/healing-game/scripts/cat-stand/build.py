@@ -49,10 +49,11 @@ def make(kind,work,stage):
             color=[1,1,1] if name==DETAIL else tint,weights=[{'Head':1.}]*len(seat),
             normal=n,seatNormal=n,image=tex,charts={})
 
-    def append(part,xyz,seat,base,faces,w,uv=None,tint=None):
+    def append(part,xyz,seat,base,faces,w,uv=None,tint=None,chart=""):
         first = len(part['xyz'])
         arrays = dict(xyz=xyz,base=base,seat=seat,faces=faces+first,
-                      normal=master.normals(xyz,faces),seatNormal=master.normals(seat,faces))
+                      normal=master.blend_contacts(chart,xyz,master.normals(xyz,faces),False),
+                      seatNormal=master.blend_contacts(chart,seat,master.normals(seat,faces),True))
         if tint is not None:
             arrays['colors'] = np.tile(tint,(len(xyz),1))
         if uv is not None:
@@ -70,7 +71,7 @@ def make(kind,work,stage):
             w = diffuse(name,xyz,faces,uv,ring)
         else:
             w = [{} for _ in xyz]
-        append(fur,xyz,seat,base[1],faces,w,uv=relax)
+        append(fur,xyz,seat,base[1],faces,w,uv=relax,chart=name)
     for name,xyz,seat,faces,tint in master.details(kind):
         append(parts[DETAIL],xyz,seat,xyz,faces,[{name:1.}]*len(xyz),tint=tint)
     meshes = list(parts.values())
@@ -95,7 +96,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path)
     parser.add_argument('--kind', choices=master.KINDS)
-    parser.add_argument('--stage',type=int,choices=[2],default=2)
+    parser.add_argument('--stage',type=int,choices=[2,3],default=3)
     parser.add_argument('--blender', action='store_true')
     options=parser.parse_args()
     work = options.work.resolve()
