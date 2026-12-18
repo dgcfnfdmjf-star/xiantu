@@ -6,7 +6,7 @@
 
 每个毛色的交付文件
 ------------------
-{orange,calico,black,tabby}-cat.glb          内嵌毛色、和虹膜贴图
+{orange,calico,black,tabby}-cat.glb          内嵌毛色和虹膜贴图
 {orange,calico,black,tabby}-cat.blend        Blender 场景与打包纹理
 {orange,calico,black,tabby}-cat-preview.png  实际 Blender 站姿渲染
 {orange,calico,black,tabby}-cat-metrics.json 构建时记录的面数、尺寸、大小和 SHA-256

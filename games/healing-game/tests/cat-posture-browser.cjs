@@ -12,7 +12,7 @@ function installFurProbe() {
   window.furMask = function (visual) {
     let fur;
     visual.traverse(mesh => {
-      if (mesh.isSkinnedMesh && mesh.visible && (!fur || mesh.geometry.index.count > fur.geometry.index.count)) fur = mesh;
+      if (mesh.isSkinnedMesh && !mesh.userData.isCatShellFur && mesh.visible && (!fur || mesh.geometry.index.count > fur.geometry.index.count)) fur = mesh;
     });
     const camera = new T.OrthographicCamera(-.49, .49, .49, -.49, .1, 10);
     camera.position.set(1.45, .78, 2.1);
@@ -135,8 +135,8 @@ function installFurProbe() {
     assert.deepEqual(stage.external, []);
     assert(snow.visiblePixels.every(n => n > 1000) && l2.visiblePixels > 1000, 'actual fur drawn in every probe');
     assert(snow.traveled > .4, 'cat travels down the lit path');
-    for (const duration of [snow.rise, snow.settle]) assert(duration >= .3 - 1 / 60 && duration <= .5 + 1 / 60,
-      'the snow cat blends both ways in 0.3–0.5 s: ' + JSON.stringify(snow));
+    for (const duration of [snow.rise, snow.settle]) assert(duration >= .35 - 1 / 60 && duration <= .5 + 1 / 60,
+      'the snow cat blends both ways in 0.35–0.5 s: ' + JSON.stringify(snow));
     assert.equal(snow.finalWeight, 0, 'the returned cat sits down');
     assert(snow.pawRange > .025, 'Walk advances while the snow cat is traveling');
     assert(snow.tailBendRange > .01, 'walking tail mid and tip bend relative to each other');

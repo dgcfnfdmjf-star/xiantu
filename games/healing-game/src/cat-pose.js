@@ -254,7 +254,8 @@
     if (pose.uPaws) {
       pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .043*stretch,
         .073*play + .048*stretch + .064*lift + .044*hug).multiplyScalar(motionStrength);
-      pose.uTorso.value.set(drop, lean, .048*wiggle, .043*sit).multiplyScalar(motionStrength);
+      // Keep the upper thigh over the planted haunch during the pre-pounce crouch.
+      pose.uTorso.value.set(drop, lean, .032*wiggle, .043*sit).multiplyScalar(motionStrength);
     }
     pose.uMotion.value.set(breath, paw, .011 * motion.tail * motionStrength,
       (.039 * motion.tailTip + .026*wiggle) * motionStrength);
@@ -271,6 +272,8 @@
       (-.024*Math.sin(phase + .3) - .055*bank)*strength));
     var mid = pose.tailMid, tip = pose.tailTip, base = pose.tailRoot;
     var tuck = pose.owner.catRoute && pose.owner.catRoute.tuck || 0;
+    // Pull the head back over the chest as the tail rises on the narrow porch.
+    pose.head.position.z -= .040 * tuck;
     if (!mid || !tip || !(bank || tuck || g.rush)) return;
     var rotation = turn(.43*tuck + .09*(g.rush || 0)*strength, .21*bank*strength, 0);
     mid.position.sub(base.position).applyQuaternion(rotation).add(base.position);

@@ -229,11 +229,16 @@
     var sn = Math.sin(here.yaw), cs = Math.cos(here.yaw);
     // The stage centres the longer walking cat inside its personal space.
     var origin = k.catVisual ? k.catVisual.position.z / k.catWalkScale : 0;
+    // During a cinematic rise the chest may still face the viewer.
+    // Ease onto the tangent as the body turns to take the first step.
+    var alignment = here.stand === undefined ? 1 : P.smooth(.6, 1, here.stand);
     for (var i = 0; i < 4; i++) {
       var rear = i >= 2, side = i%2 ? 'R' : 'L';
       var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
       if (u > .82) u -= 1;
-      var support = P.pulse(u, -.17, .092, .50, .735);
+      // Finish the swing before steering into a tight corner. Contact
+      // stays locked over the full mid-stance interval on either route.
+      var support = alignment * P.pulse(u, -.06, .098, .50, .735);
       if (!support) continue;
       var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
       var lead = (.30 - u)*k.catWalkStride;

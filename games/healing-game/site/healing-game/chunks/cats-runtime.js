@@ -4410,7 +4410,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     if (pose.uPaws) {
       pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .043*stretch,
         .073*play + .048*stretch + .064*lift + .044*hug).multiplyScalar(motionStrength);
-      pose.uTorso.value.set(drop, lean, .048*wiggle, .043*sit).multiplyScalar(motionStrength);
+      // Keep the upper thigh over the planted haunch during the pre-pounce crouch.
+      pose.uTorso.value.set(drop, lean, .032*wiggle, .043*sit).multiplyScalar(motionStrength);
     }
     pose.uMotion.value.set(breath, paw, .011 * motion.tail * motionStrength,
       (.039 * motion.tailTip + .026*wiggle) * motionStrength);
@@ -4427,6 +4428,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       (-.024*Math.sin(phase + .3) - .055*bank)*strength));
     var mid = pose.tailMid, tip = pose.tailTip, base = pose.tailRoot;
     var tuck = pose.owner.catRoute && pose.owner.catRoute.tuck || 0;
+    // Pull the head back over the chest as the tail rises on the narrow porch.
+    pose.head.position.z -= .040 * tuck;
     if (!mid || !tip || !(bank || tuck || g.rush)) return;
     var rotation = turn(.43*tuck + .09*(g.rush || 0)*strength, .21*bank*strength, 0);
     mid.position.sub(base.position).applyQuaternion(rotation).add(base.position);
@@ -5461,11 +5464,16 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     var sn = Math.sin(here.yaw), cs = Math.cos(here.yaw);
     // The stage centres the longer walking cat inside its personal space.
     var origin = k.catVisual ? k.catVisual.position.z / k.catWalkScale : 0;
+    // During a cinematic rise the chest may still face the viewer.
+    // Ease onto the tangent as the body turns to take the first step.
+    var alignment = here.stand === undefined ? 1 : P.smooth(.6, 1, here.stand);
     for (var i = 0; i < 4; i++) {
       var rear = i >= 2, side = i%2 ? 'R' : 'L';
       var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
       if (u > .82) u -= 1;
-      var support = P.pulse(u, -.17, .092, .50, .735);
+      // Finish the swing before steering into a tight corner. Contact
+      // stays locked over the full mid-stance interval on either route.
+      var support = alignment * P.pulse(u, -.06, .098, .50, .735);
       if (!support) continue;
       var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
       var lead = (.30 - u)*k.catWalkStride;

@@ -1214,7 +1214,8 @@
       // The seat is a separate bind. Drive its visible foreleg patch as well
       // as the keyed bones, keeping the supporting paw under the shoulder.
       var bat = m.bat * (1 - m.chase), groom = m.groom * (1 - bat);
-      var swipe = .97*bat + groom*(.97 + .08*Math.sin(7*t + ph)), support = .39*m.hop;
+      // The leap already lifts both paws. Leave some reach in the shoulder.
+      var swipe = (.97 - .22*m.hop)*bat + groom*(.97 + .08*Math.sin(7*t + ph)), support = .39*m.hop;
       var right = ph % 2.74 > 1.37;
       catPose.seat(rig.pose, m.motion, (1 - m.look) * (1 - m.curl) * (1 - m.groom) * soft, 0.4 + 0.6 * soft, {
         left: right ? support : swipe, right: right ? swipe : support, stretch: m.stretch,
@@ -1233,7 +1234,7 @@
       rigKeep(rig);
       catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft);
       rigLayers(k, rig, m, t, 1);
-      root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist},
+      root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist, stand:a},
         function (d) { return printAt(k.castIndex, t, d); });
     }
     catPose.blend(rig.pose, a);
