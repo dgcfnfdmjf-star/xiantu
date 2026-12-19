@@ -42,7 +42,7 @@
       var geometry = node.geometry;
       if (!geometries.has(geometry)) {
         geometries.add(geometry);
-        ['position', 'uv', 'uv2', 'skinWeight'].forEach(function (name) {
+        ['position', 'normal', 'uv', 'uv2', 'skinWeight'].forEach(function (name) {
           var attribute = geometry.getAttribute(name);
           if (attribute) geometry.setAttribute(name, decoded(attribute));
         });

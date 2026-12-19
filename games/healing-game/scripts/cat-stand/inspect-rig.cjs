@@ -70,7 +70,7 @@ function draw(payload) {
   };
   ctx.fillStyle=paper; ctx.fillRect(0,0,sheet.width,sheet.height);
   label('橘猫站姿  /  骨架与权重', 72, 88, 50, ink, 'left', 700);
-  label('暮色浮岛　·　N3', 1448, 87, 28, grey, 'right');
+  label('暮色浮岛　·　M3', 1448, 87, 28, grey, 'right');
   line(72,126,1448,126,'#c8d0d0',2);
   label('01　关节位置',72,189,32,ink,'left',700);
   label('正交侧视，左右关节重叠。连线表示解剖位置。',1448,188,26,grey,'right');

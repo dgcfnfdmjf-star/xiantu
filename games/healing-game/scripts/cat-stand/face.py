@@ -1,112 +1,80 @@
-"""Keep the approved kitten's face, ear outline and painted UVs in seat space.
-
-The source is the decoded 685a8ea sculpt. Detail patches are polar grids
-(eyes, catchlights and nose) and four-sided tubes (whiskers and mouth).
-Resample their original rings so all four coats have identical indices.
-"""
-from pathlib import Path
-import sys
-
+"""Rounded head, ears and free-standing eyeballs. Units are local to Head."""
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'assets/cats'))
-from compact_skin_glb import accessor_values, parse_glb
+from master import tube, bind, SEAT_HEAD
 
 
-def _discs(count, spokes, rings, keep, step=1):
-    faces = []
-    for i in range(count):
-        center = i * (1 + spokes * rings)
-        previous = None
-        for ring in keep:
-            rim = center + 1 + ring * spokes + np.arange(0, spokes, step)
-            for j in range(len(rim)):
-                if previous is None:
-                    faces.append((center, rim[j-1], rim[j]))
-                else:
-                    faces.extend([(previous[j-1], rim[j-1], rim[j]),
-                                  (previous[j-1], rim[j], previous[j])])
-            previous = rim
-    return np.array(faces)
+def profile(kind):
+    h = bind(kind)['FrontUpper.L'][1]/.74
+    # Horizontal sections from chin to crown. A lower equator creates cheeks.
+    y = np.array([-1,-.91,-.76,-.56,-.31,-.10,.15,.40,.63,.81,.94,1])
+    width = np.array([0,.49,.75,.92,.988,1,.981,.922,.79,.595,.36,0])
+    if kind=='orange':
+        # Add ten percent to the jowl, without inflating the whole cranium.
+        width[1:4] *= [1.1,1.1,1.08]
+    depth = np.array([0,.52,.78,.92,.99,1,.985,.93,.79,.60,.35,0])
+    z = np.array([.022,.020,.017,.013,.008,.003,0,-.003,-.006,-.009,-.011,-.012])
+    return np.column_stack([.4*h*y,.48*h*width,.398*h*depth,z])
 
 
-def _tubes(starts, keep):
-    faces = []
-    for start in starts:
-        for lo, hi in zip(keep, keep[1:]):
-            a, b = start + 4*lo, start + 4*hi
-            for i in range(4):
-                j = (i+1) % 4
-                faces.extend([(a+i, a+j, b+j), (a+i, b+j, b+i)])
-    return np.array(faces)
+def rings(rows,n):
+    # Turn the UV cut away from the face. +Z is the midpoint of each row.
+    p,f,uv = tube([([0,y,z],[0,0,-d],[-w,0,0]) for y,w,d,z in rows],n)
+    return p,f,uv
 
 
-def _head(p, t, n, uv):
-    # Cut along the original edge loop at the base of the cheeks. Weld UV
-    # copies temporarily to get a single oriented contour for the throat.
-    t = t[p[t, 1].mean(axis=1) > .45]
-    points, first, weld = np.unique(p, axis=0, return_index=True, return_inverse=True)
-    triangles = weld[t]
-    edges = {(a, b) for tri in triangles for a, b in zip(tri, np.roll(tri, -1))}
-    boundary = sorted((b, a) for a, b in edges if (b, a) not in edges)
-    keys, rim = np.unique(boundary, return_inverse=True)
-    assert len(boundary) == len(keys) == 31
-    rim = rim.reshape(-1, 2)
+def shapes(kind):
+    origin = np.array(bind(kind)['Head'])
+    def piece(name,mesh):
+        p,f,uv = mesh
+        return name,p+origin,p+SEAT_HEAD,f,uv
 
-    # Ease the rim under the cheekbone, leaving the upper head undisturbed.
-    blend = np.clip((.48 - p[:, 1:2]) / .035, 0, 1)
-    blend = blend**2 * (3 - 2*blend)
-    radial = p[:, [0, 2]] - [0, .06]
-    radius = np.linalg.norm(radial, axis=1, keepdims=True)
-    direction = radial / np.maximum(radius, 1.e-9)
-    p[:, [0, 2]] -= blend * np.maximum(radius - .112, 0) * direction
-    down = np.column_stack((direction[:, 0], np.full(len(p), -1.65), direction[:, 1]))
-    n = n*(1-blend) + down/np.linalg.norm(down, axis=1, keepdims=True)*blend
+    yield piece('Head',rings(profile(kind),20))
+    height = .8*bind(kind)['FrontUpper.L'][1]/.74
+    width = height*1.2
+    diameter = .24*width
+    ear = .38*height*(1.08 if kind=='black' else 1)
+    for side,sign in [('L',-1),('R',1)]:
+        base = .266*width
+        rows = [(height*.245+ear*t,w*width,d*width,-.023-.013*t)
+                for t,w,d in [(0,0,0),(.04,.134,.096),(.41,.162,.110),
+                              (.73,.110,.078),(.931,.053,.041),(1,0,0)]]
+        p,f,uv = rings(rows,8)
+        p[:,0] += sign*(base+np.tan(np.radians(26))*(p[:,1]-rows[0][0]))
+        yield piece('Ear.'+side,(p,f,uv))
 
-    # Duplicate only the rim for the separate planar UV island in coat.py.
-    # Its positions and shading normals match the existing fur exactly.
-    ids = first[keys]
-    cap = np.vstack([p[ids], [0, .424, .06]])
-    cap_normal = np.vstack([n[ids], [0, -1, 0]])
-    cap_uv = (cap[:, [0, 2]] - [0, .06])*3.1 + [2.5, .5]
-    fan = np.column_stack((rim, np.full(len(keys), len(keys)))) + len(p)
-    return (np.vstack((p, cap)), np.vstack((t, fan)),
-            np.vstack((n, cap_normal)), np.vstack((uv, cap_uv)))
+        # Tilt each globe along the temple so the entire iris sits proud
+        # of the cheek and the eye closes cleanly about its own equator.
+        r = diameter/2
+        # Concentric loops avoid the corners of a latitude/longitude
+        # sphere at the silhouette. Pack the hidden back in the outer rim.
+        p,f,uv = tube([([0,0,z*r],[w*r,0,0],[0,w*r,0]) for z,w in
+                      [(-.69,0),(-.10,1),(.35,.92),(.59,.58),(.67,0)]],16)
+        uv = np.round(.5 + .45*p[:,:2]/r,12)
+        # Put the rear fan in a separate strip without reusing front UVs.
+        rear = f[f[:,0]==0].copy()
+        f = f[f[:,0]!=0]
+        n = len(p)
+        p = np.vstack([p,p[1:18]])
+        uv[:,1] = .095+.9*uv[:,1]
+        uv[0] = [.5,.005]
+        uv = np.vstack([uv,np.column_stack([np.linspace(0,1,17),np.full(17,.084)])])
+        rear[:,1:] += n-1
+        f = np.vstack([f,rear])
+        p[:,2] -= sign*.38*p[:,0]
+        p += [sign*.925*diameter,-.042*height,.374*width]
+        yield piece('Eye.'+side,(p,f,uv))
 
-
-def read(path):
-    """Return material -> (xyz, triangles, normals, UV or None), +Y up, +Z forward."""
-    doc, binary = parse_glb(Path(path).read_bytes())
-    result = {}
-    # In this sculpt the inverse head transform is baked into each rigid
-    # detail node. All POSITION streams are already in model coordinates.
-    for mesh in doc['meshes']:
-        for prim in mesh['primitives']:
-            name = doc['materials'][prim['material']]['name']
-            if name.startswith(('Anatomical closures', 'Hidden hind shins')):
-                continue
-            def attr(key):
-                return np.array(accessor_values(doc, binary, prim['attributes'][key], True))
-            p, n = attr('POSITION'), attr('NORMAL')
-            uv = attr('TEXCOORD_0') if 'TEXCOORD_0' in prim['attributes'] else None
-            if name.startswith('Watercolor fur'):
-                t = np.array(accessor_values(doc, binary, prim['indices'])).reshape(-1, 3)
-                p, t, n, uv = _head(p, t, n, uv)
-            elif name.startswith('Cat eyes'):
-                t = _discs(2, 32, 5, [1, 3, 4], 2)
-            elif name == 'Soft eye catchlight':
-                t = _discs(2, 20, 2, [1])
-            elif name == 'Muted rose nose':
-                t = _discs(1, 18, 3, [1, 2])
-            elif name == 'Sepia facial detail':
-                # Mouth arcs and philtrum. The other strips were old toe lines.
-                t = np.vstack((_tubes([0, 64], [0, 2, 4, 5, 7]), _tubes([128], [0, 1])))
-            elif name == 'Warm cream whiskers':
-                t = _tubes(range(0, 144, 24), [0, 1, 3, 5])
-            else:
-                raise ValueError(f'Unrecognized face material: {name}')
-            ids, triangles = np.unique(t, return_inverse=True)
-            normals = n[ids]
-            normals /= np.linalg.norm(normals, axis=1, keepdims=True)
-            result[name] = (p[ids], triangles.reshape(-1, 3), normals, uv[ids] if uv is not None else None)
-    return result
+    nose = .15*diameter
+    p,f,uv = rings([(y*height,w*nose,d*nose,.426*width) for y,w,d in
+                    [(-.207,0,0),(-.188,.76,.63),(-.163,1,.83),(-.142,0,0)]],8)
+    yield piece('Nose',(p,f,uv))
+    for i in range(4):
+        sign = 1 if i%2 else -1
+        slope = .009 if i<2 else -.024
+        p = np.array([[sign*x,y-.061+slope*t,z] for x,y,z,t in
+                      [(.132,-.003,.148,0),(.132,.003,.148,0),
+                       (.202,-.002,.133,.54),(.202,.003,.133,.54),(.257,0,.106,1)]])
+        f = np.array([[0,2,1],[1,2,3],[2,4,3]])
+        if sign==-1:
+            f = f[:,::-1]
+        yield piece('Whisker'+str(i),(p,f,np.array([[0,0],[0,1],[.5,0],[.5,1],[1,.5]])))

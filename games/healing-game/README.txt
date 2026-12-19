@@ -1,11 +1,11 @@
-四猫站姿与行走（V9.7 工作站点）
+四猫 B 档造型与行走（V9.7 工作站点）
 ================================
 - 橘猫、三花、小煤球和狸花以站姿为基础，坐姿由 Seat 形态键控制。四种体型
-  共用主网格和 26 骨骨架，步频随实际走过的距离和步幅变化。每只 5,424 个
-  三角面，GLB 合计 777,244 字节。详见 docs/cat-stand/N5.md。
+  共用主网格和 26 骨骨架，步频随实际走过的距离和步幅变化。每只 3,000 个
+  三角面，内嵌一张 512² WebP。四只 GLB 合计 336,112 字节。
 - Blender 源、独立预览和按毛色记录的尺寸、面数与 SHA-256 见 assets/cats/。
-  复建入口为 scripts/cat-stand/build.py。原型与站姿版同机位对照见
-  docs/cat-stand/N4.md。小雪团、星光猫和加载失败时的程序替身维持原样。
+  复建入口为 scripts/cat-stand/build.py。同机位对照和测试记录见
+  docs/cat-cute/。小雪团、星光猫和加载失败时的程序替身维持原样。
 - python3 games/healing-game/scripts/build.py 重建分包站点及历史 V9.5 结构的
   腾讯压缩包。再运行 python3 games/healing-game/scripts/single-file.py 生成
   site/healing-game-single/index.html。V9.7 单文件包含全部章节及当前表现代码。

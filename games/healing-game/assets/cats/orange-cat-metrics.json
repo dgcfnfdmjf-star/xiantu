@@ -1,27 +1,19 @@
 {
   "asset": "orange-cat",
-  "generator": "Healing Garden standing kitten",
-  "triangles": 5424,
-  "triangleBudget": 5500,
+  "generator": "Healing Garden kitten B",
+  "triangles": 3000,
+  "triangleBudget": 3000,
   "trianglesByMaterial": {
-    "Cat eyes · runtime": 160,
-    "Watercolor fur · runtime atlas": 3946,
-    "Sepia facial detail": 1080,
-    "Muted rose nose": 54,
-    "Soft eye catchlight": 40,
-    "Warm cream whiskers": 144
+    "Watercolor fur · runtime atlas": 2808,
+    "Cat eyes · runtime": 192
   },
-  "meshes": 6,
-  "materials": 6,
-  "textures": 2,
+  "meshes": 2,
+  "materials": 2,
+  "textures": 1,
   "textureResolutions": [
     [
-      128,
-      128
-    ],
-    [
-      1024,
-      1024
+      512,
+      512
     ]
   ],
   "allImagesEmbedded": true,
@@ -30,29 +22,29 @@
   "pivot": "Ground origin (0,0,0)",
   "standBounds": {
     "min": [
-      -0.2584613,
+      -0.257,
       0.001,
-      -0.6336279
+      -0.6363528
     ],
     "max": [
-      0.2584613,
-      0.8192454,
-      0.5534153
+      0.257,
+      0.788,
+      0.5681031
     ]
   },
   "seatedBounds": {
     "min": [
-      -0.2584613,
+      -0.267,
       0.001,
-      -0.168
+      -0.1688279
     ],
     "max": [
-      0.3253335,
-      0.8802454,
-      0.31815
+      0.3601843,
+      0.849,
+      0.2881031
     ]
   },
-  "height": 0.8792454,
+  "height": 0.848,
   "shoulderJointY": 0.3404,
   "hipJointY": 0.391,
   "bones": 26,
@@ -62,6 +54,6 @@
     "stride": 0.39,
     "frames": 48
   },
-  "glbBytes": 193120,
-  "glbSha256": "75850efb65e51f1701e1e55a5174155794ef8e64722bc9eb8a5a8546c91dd933"
+  "glbBytes": 84516,
+  "glbSha256": "0958a3c52b5a32ce6d02715f3a84222c10e8d0d8c186004366e79c21628695f8"
 }

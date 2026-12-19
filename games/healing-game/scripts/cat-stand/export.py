@@ -1,5 +1,4 @@
 """Standalone glTF 2.0 writer for the standing bind, Seat key and Walk."""
-from copy import deepcopy
 from pathlib import Path
 import json
 import struct
@@ -7,7 +6,7 @@ import numpy as np
 from master import SEAT_HEAD
 
 
-def write(model, path, source):
+def write(model, path):
     nodes, meshes, materials = [],[],[]
     accessors, views, images, textures = [],[],[],[]
     data = bytearray()
@@ -24,9 +23,13 @@ def write(model, path, source):
         a = np.ascontiguousarray(values,dtype='<'+dtype)
         width = a.shape[1] if a.ndim==2 else 1
         assert np.isfinite(a).all()
-        desc = dict(bufferView=view(a.tobytes(),target),count=len(a),
+        # glTF requires four-byte alignment for each normal in a vertex stream.
+        payload = np.pad(a,((0,0),(0,1))) if dtype=='b' else a
+        desc = dict(bufferView=view(payload.tobytes(),target),count=len(a),
                     type={1:'SCALAR',2:'VEC2',3:'VEC3',4:'VEC4',16:'MAT4'}[width],
-                    componentType={'f':5126,'B':5121,'H':5123}[dtype])
+                    componentType={'f':5126,'B':5121,'b':5120,'H':5123}[dtype])
+        if dtype=='b':
+            views[-1]['byteStride'] = 4
         if normalized:
             desc['normalized'] = True
         if bounds:
@@ -62,40 +65,38 @@ def write(model, path, source):
     roots = [0]
     for part in model['parts']:
         name = part['name']
-        dynamic = name.startswith(('Watercolor','Sepia'))
-        pos = pack(part['xyz'] if dynamic else part['seat']-SEAT_HEAD,65536)
-        norm = pack(part['normal'],2048)
-        attrs = dict(POSITION=add(pos,target=34962,bounds=True),NORMAL=add(norm,target=34962))
+        dynamic = bool(part['charts'])
+        pos = pack(part['xyz'] if dynamic else part['seat']-SEAT_HEAD,16384)
+        norm = np.rint(part['normal']*127)
+        attrs = dict(POSITION=add(pos,target=34962,bounds=True),NORMAL=add(norm,'b',34962,True))
         primitive = dict(material=len(materials),attributes=attrs,indices=add(part['faces'].ravel(),'H',34963))
         mesh = dict(name=name,primitives=[primitive])
         node = dict(name=name,mesh=len(meshes))
-        material = deepcopy(source[name])
+        material = dict(name=name,pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.95))
+        if not dynamic:
+            material.update(emissiveTexture=dict(index=0),emissiveFactor=[.72]*3)
+            material['pbrMetallicRoughness']['baseColorFactor'] = [.28,.28,.28,1]
+        node['extras'] = dict(features=part['features'])
         pbr = material['pbrMetallicRoughness']
         if dynamic:
             attrs.update(skinned(part['weights']))
             primitive['targets'] = [dict(
-                POSITION=add(pack(part['seat'],65536)-pos,target=34962,bounds=True),
-                NORMAL=add(pack(part['seatNormal'],2048)-norm,target=34962))]
+                POSITION=add(pack(part['seat'],16384)-pos,target=34962,bounds=True),
+                NORMAL=add(pack(part['seatNormal']-norm/127,512),target=34962))]
             mesh.update(weights=[0],extras=dict(targetNames=['Seat']))
             node['skin'] = 0
             if part['charts']:
-                node.update(name=model['kind'].capitalize()+'Cat_Fur',extras=dict(charts=part['charts']))
+                node['name'] = model['kind'].capitalize()+'Cat_Fur'
+                node['extras']['charts'] = part['charts']
             roots.append(len(nodes))
         else:
             head['children'].append(len(nodes))
-        if part['image']:
-            uv = np.rint(part['uv']*65535).clip(0,65535)
-            attrs['TEXCOORD_0'] = add(uv,'H',34962,True)
-            texture = dict(index=len(textures))
-            pbr['baseColorTexture'] = texture
-            if 'emissiveTexture' in material:
-                material['emissiveTexture'] = texture
-            textures.append(dict(source=len(images)))
-            images.append(dict(mimeType='image/jpeg',bufferView=view(Path(part['image']).read_bytes())))
-        if part['colors'] is not None:
-            pbr['baseColorFactor'] = [1]*4
-            rgba = np.column_stack([part['colors'],np.ones(len(pos))])
-            attrs['COLOR_0'] = add(np.rint(rgba*255),'B',34962,True)
+        uv = np.rint(part['uv']*4096)*16
+        attrs['TEXCOORD_0'] = add(uv,'H',34962,True)
+        pbr['baseColorTexture'] = dict(index=0)
+        if not images:
+            textures.append(dict(extensions={'EXT_texture_webp':dict(source=0)}))
+            images.append(dict(mimeType='image/webp',bufferView=view(Path(part['image']).read_bytes())))
         materials.append(material)
         nodes.append(node)
         meshes.append(mesh)
@@ -103,18 +104,30 @@ def write(model, path, source):
     frames = model['frames']
     times = add(np.linspace(0,model['duration'],len(frames)),bounds=True)
     animation = dict(name='Walk',samplers=[],channels=[])
-    for j,name in enumerate(names):
-        for i,key in enumerate(['translation','rotation']):
-            values = np.array([f[name][i] for f in frames])
+    # Pack like-sized channels together. Identical joint curves (such as
+    # pelvis and chest pitch) can safely read the very same sampler.
+    for i,key in enumerate(['translation','rotation']):
+        curves,lookup = [],{}
+        for j,name in enumerate(names):
+            values = np.array([f[name][i] for f in frames],dtype='<f')
             if np.all(values==values[0]):
                 continue
-            animation['channels'].append(dict(sampler=len(animation['samplers']),target=dict(node=j,path=key)))
-            animation['samplers'].append(dict(input=times,output=add(values)))
+            which = values.tobytes()
+            if which not in lookup:
+                lookup[which] = len(animation['samplers'])
+                curves.append(values)
+                animation['samplers'].append(dict(input=times,output=len(accessors)))
+                accessors.append(dict(bufferView=len(views),byteOffset=(len(curves)-1)*values.nbytes,
+                                      componentType=5126,type='VEC'+str(3+i),count=len(frames)))
+            animation['channels'].append(dict(sampler=lookup[which],target=dict(node=j,path=key)))
+        view(np.vstack(curves).tobytes())
     nodes.append(dict(name='CatWalkRig',children=roots,extras=dict(standPose=True,
         catWalkRadius=.71,catWalkStride=model['stride'],catWalkDuration=model['duration'],
         catWalkForward='+Z',catWalkStanceFraction=.60)))
     data.extend(bytes(-len(data)%4))
-    doc = dict(asset=dict(version='2.0',generator='Healing Garden standing kitten'),
+    doc = dict(asset=dict(version='2.0',generator='Healing Garden kitten B'),
+               extensionsUsed=['EXT_texture_webp','KHR_mesh_quantization'],
+               extensionsRequired=['EXT_texture_webp','KHR_mesh_quantization'],
                scenes=[dict(nodes=[len(nodes)-1])],scene=0,nodes=nodes,meshes=meshes,
                skins=[skin],materials=materials,images=images,textures=textures,
                animations=[animation],accessors=accessors,bufferViews=views,buffers=[dict(byteLength=len(data))])

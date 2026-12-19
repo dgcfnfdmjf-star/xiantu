@@ -9,18 +9,18 @@ def landmarks(name):
     # shoulder instead of assigning the entire cap to a single moving limb.
     side = name[-2:]
     if name=='Torso':
-        return [(0,'Pelvis'), (5,'Pelvis'), (9,'Body'), (11,'Spine'), (13,'Chest'), (17,'Chest')]
+        return [(0,'Pelvis'), (4,'Pelvis'), (6,'Body'), (7,'Spine'), (9,'Chest'), (13,'Chest')]
     if name=='Neck':
-        return [(0,'Chest'),(2,'Chest'),(4,'Neck'),(6,'Head'),(8,'Head')]
+        return [(0,'Chest'),(1,'Chest'),(2,'Neck'),(4,'Head'),(6,'Head')]
     if name=='Tail':
-        return [(0,'Pelvis'),(2,'TailRoot'),(6,'TailRoot'),(10,'TailMid'),(16,'TailTip'),(20,'TailTip')]
+        return [(0,'Pelvis'),(2,'TailRoot'),(5,'TailRoot'),(9,'TailMid'),(14,'TailTip'),(18,'TailTip')]
     # Percentages painted along longitudinal rows. Spread the transfer
     # over several rings so a planted paw can turn independently of the
     # shoulder without pulling the entire change into one strip of UVs.
     if name.startswith('Front'):
         bones = ['Chest', 'FrontUpper'+side, 'FrontLower'+side, 'FrontPaw'+side]
         rows = [
-            (100, 0, 0, 0), (75,25, 0, 0), (54,46, 0, 0),
+            (100, 0, 0, 0), (81,19, 0, 0), (57,43, 0, 0),
             ( 36,64, 0, 0), (20,79, 1, 0), ( 8,91, 1, 0),
             (  0,98, 2, 0), ( 0,83,16, 1), ( 0,54,42, 4),
             (  0,26,68, 6), ( 0, 8,74,18), ( 0, 0,66,34),
@@ -29,7 +29,7 @@ def landmarks(name):
         bones = ['Pelvis', 'Haunch'+side, 'RearUpper'+side,
                  'RearLower'+side, 'RearAnkle'+side, 'RearPaw'+side]
         rows = [
-            (100, 0, 0, 0, 0, 0), (70, 5,25, 0, 0, 0), (47, 9,44, 0, 0, 0),
+            (100, 0, 0, 0, 0, 0), (75, 5,20, 0, 0, 0), (51, 9,40, 0, 0, 0),
             ( 28,17,50, 5, 0, 0), (14,31,45,10, 0, 0), ( 5,39,39,17, 0, 0),
             (  2,28,40,30, 0, 0), ( 0, 7,46,47, 0, 0), ( 0, 0,36,61, 3, 0),
             (  0, 0,23,71, 6, 0), ( 0, 0, 8,82,10, 0), ( 0, 0, 0,79,15, 6),

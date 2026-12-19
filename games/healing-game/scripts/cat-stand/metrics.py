@@ -7,7 +7,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from face import parse_glb
+def parse_glb(blob):
+    n = int.from_bytes(blob[12:16],'little')
+    return json.loads(blob[20:20+n]),blob[28+n:]
 
 
 def bounds(parts, pose):
@@ -35,7 +37,7 @@ def record(model, path):
     seated = bounds(model['parts'], 'seat')
     report = dict(
         asset=path.stem, generator=doc['asset']['generator'],
-        triangles=sum(triangles.values()), triangleBudget=5500, trianglesByMaterial=triangles,
+        triangles=sum(triangles.values()), triangleBudget=3000, trianglesByMaterial=triangles,
         meshes=len(doc['meshes']), materials=len(doc['materials']), textures=len(doc['textures']),
         textureResolutions=sizes, allImagesEmbedded=True,
         gltfUpAxis='+Y', gltfForwardAxis='+Z', pivot='Ground origin (0,0,0)',

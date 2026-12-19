@@ -222,24 +222,12 @@ function check(bytes, expected, kind) {
   const standing = gltf.nodes.some(n => n.extras?.standPose);
   let rest;
   if (standing) {
-    prepareReference();
-    rest = checkStand(asset, approvedSurfaces[kind], kind, expected.images[2]);
-    const head = gltf.nodes.find(n => n.name === 'Head');
-    const toSeat = new T.Vector3().fromArray(head.extras.seat).sub(new T.Vector3().fromArray(head.translation));
-    for (const ni of head.children) {
-      for (const p of gltf.meshes[gltf.nodes[ni].mesh].primitives) {
-        const material = gltf.materials[p.material].name;
-        if (material !== 'Cat eyes · runtime' && material !== 'Soft eye catchlight') continue;
-        const positions = accessor(p.attributes.POSITION).map(v =>
-          new T.Vector3().fromArray(v).applyMatrix4(worlds[ni]).add(toSeat).toArray());
-        checkEyeShape(material, positions, kind);
-      }
-    }
+    rest = checkStand(asset,kind);
   } else {
     rest = checkRestSurfaces(bytes, expected, kind);
     assert.equal(rest.triangles, 7362, `${kind}: kitten fur, refitted face and internal closures`);
   }
-  assert((gltf.extensionsRequired || []).every(name => ['KHR_mesh_quantization','EXT_meshopt_compression'].includes(name)), 'only the bundled compression and standard quantization extensions');
+  assert((gltf.extensionsRequired || []).every(name => ['KHR_mesh_quantization','EXT_meshopt_compression','EXT_texture_webp'].includes(name)), 'bundled meshopt, WebP and standard quantization only');
   assert(gltf.skins?.length, `${kind}: real skin rig`);
   assert.equal(gltf.animations?.length, 1, `${kind}: one exported walk clip`);
   const clip = gltf.animations[0]; assert.equal(clip.name, 'Walk');
@@ -301,5 +289,5 @@ if (require.main === module) ready.then(() => {
   const bytes = results.reduce((n, a) => n + a.bytes, 0);
   if (results.some(r => r.rest.gait)) checkCollection(results);
   assert(bytes <= 1200000, 'four animated cats stay within 1.20 MB including skin and animation');
-  console.log(JSON.stringify({ baseline: expected.baseline, totalBytes: bytes, assets: results }, null, 2));
+  console.log(JSON.stringify({ baseline: 'kitten-B', totalBytes: bytes, assets: results }, null, 2));
 }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -24,7 +24,7 @@ def bind(kind):
             ('RearAnkle',.121,.123+lift*.3,-.284),
             ('RearPaw',.115,.045,-.209)]:
             joints[name+'.'+side] = [sign*x,y,z]
-    joints.update(TailRoot=[0,.36+lift,.182-1.28*shoulder+.014], TailMid=[.026,.43+lift,-.565],
+    joints.update(TailRoot=[0,.36+lift,.182-1.32*shoulder+.014], TailMid=[.026,.43+lift,-.565],
                   TailTip=[.08,.57+lift,-.60])
     assert len(joints) == 26
     return joints
@@ -72,11 +72,15 @@ def cross_y(x,y,z,rx,rz,down=False):
     return ([x,y,z], [rx,0,0], [0,0,rz if down else -rz])
 
 
+def girth(kind, z):
+    return {'orange':1.16, 'black':.89, 'calico':1.}.get(kind, 1+.04*np.clip((z+.05)/.14,0,1))
+
+
 def trunk(kind):
     # Withers and croup are level. A shallow quartic arch between them
     # leaves room for the transfer of weight between shoulder and pelvis.
     h = bind(kind)['FrontUpper.L'][1]/.74
-    dz = .182-1.28*h
+    dz = .182-1.32*h
     # z, half breadth, top, underside, all relative to a .46 m kitten
     profile = [(dz,0,.318,.318), (dz+.009,.052,.367,.276),
                (dz+.034,.102,.410,.230), (dz+.075,.140,.440,.195),
@@ -94,17 +98,23 @@ def trunk(kind):
             (.096,.149,-.159,.068),(.134,.173,-.167,.092),
             (.166,.186,-.168,.107),(.199,.194,-.163,.119),
             (.233,.202,-.153,.128),(.27,.194,-.142,.132),
-            (.30,.187,-.132,.134),(.333,.182,-.124,.143),
-            (.37,.174,-.115,.152),(.402,.164,-.103,.154),
+            (.30,.187,-.132,.134),(.333,.182,-.124,.167),
+            (.37,.174,-.115,.174),(.402,.164,-.103,.175),
             (.435,.154,-.094,.146),(.464,.138,-.084,.135),
             (.498,.105,-.058,.118),(.523,0,.038,.038)]
+    # Preserve the chest, deepest point of the belly, arch and haunch.
+    keep = [0,2,3,4,5,6,8,10,11,12,13,14,15,17]
+    seat = [seat[i] for i in keep]
     walk = []
-    for z,rx,top,bottom in profile:
-        # Apply the girth key about the dorsal line, keeping H fixed.
-        girth = {'orange':1.14, 'black':.90, 'calico':1.}.get(kind,1+.04*np.clip((z+.05)/.14,0,1))
-        ry = (top-bottom)*.415*girth
-        walk.append(([0,top-ry+h-.46,z],[rx*girth,0,0],[0,ry,0]))
-    return walk, [cross_y(0,y,(lo+hi)/2,rx,(hi-lo)/2) for y,rx,lo,hi in seat]
+    for z,rx,top,bottom in (profile[i] for i in keep):
+        # Scale transverse breadth only. Keep the keel clear of the elbow
+        # and retain the same ground clearance for all three build keys.
+        upper = top+h-.46
+        lower = .45*h + bottom-.153
+        if not rx:
+            lower = upper
+        walk.append(([0,(upper+lower)/2,z],[rx*girth(kind,z),0,0],[0,(upper-lower)/2,0]))
+    return walk, [cross_y(0,y,(lo+hi)/2,rx*girth(kind,y-.22)*(1-.22*max(0,(y-.19)/.30)),(hi-lo)/2) for y,rx,lo,hi in seat]
 
 
 def limbs(kind, side, rear):
@@ -129,8 +139,8 @@ def limbs(kind, side, rear):
                 (98,224,140,60,66),(96,198,132,55,60),(96,175,141,50,56),
                 (95,149,151,46,52),(94,124,165,43,49),(94,100,177,42,48),
                 (94,81,187,44,48),(94,64,196,43,43),(94,47,211,0,0)]
-        seat = [(81,305,77,0,0),(84,327,96,29,36),(86,311,103,42,48),
-                (87,285,110,48,52),(87,258,117,50,54),(86,222,126,52,55),
+        seat = [(81,305,77,0,0),(84,327,80,29,36),(86,311,89,42,48),
+                (87,285,103,48,52),(87,258,117,50,54),(86,222,126,52,55),
                 (86,200,132,54,56),(88,180,136,53,54),(89,158,139,51,52),
                 (91,135,146,48,53),(92,114,152,47,57),(93,97,160,46,57),
                 (94,82,164,48,59),(94,60,172,42,49),(94,49,178,0,0)]
@@ -150,10 +160,10 @@ def paw(kind, side, rear):
     side_sign = -1 if side=='L' else 1
     def shape(x,z):
         return [cross_y(x*side_sign,y,z+offset,rx,rz)
-                for y,offset,rx,rz in [(.005,0,0,0),(.006,0,.047,.056),(.018,0,.062,.073),
-                     (.041,0,.066,.078),(.067,-.005,.061,.071),(.088,-.014,.046,.051),
-                     (.101,-.017,.026,.030),(.106,-.020,0,0)]]
-    return (shape(.115,-.209),shape(.162,.054)) if rear else (shape(.094,.211),shape(.094,.178))
+                for y,offset,rx,rz in [(.005,0,0,0),(.008,0,.054,.060),
+                     (.033,0,.071,.076),(.070,-.006,.065,.068),(.094,-.014,.043,.046),
+                     (.108,-.020,0,0)]]
+    return (shape(.115,-.209),shape(.196,.080)) if rear else (shape(.094,.211),shape(.094,.178))
 
 
 def tail(kind):
@@ -162,12 +172,12 @@ def tail(kind):
     def curve(ctrl,axis):
         f = CubicSpline(np.linspace(0,1,len(ctrl)),ctrl)
         rows = []
-        for t in np.linspace(0,1,21):
+        for t in np.linspace(0,1,19):
             origin = f(t)
             direction = f(t,1)/np.linalg.norm(f(t,1))
             b = np.cross(direction,axis)
             b /= np.linalg.norm(b)
-            radius = .041-.015*t
+            radius = .044-.009*t
             if t>.90:
                 radius *= np.sqrt(max(0,1-((t-.90)/.1)**2))
             rows.append((origin,radius*np.cross(b,direction),radius*b))
@@ -175,9 +185,9 @@ def tail(kind):
     standing = np.array([[0,.330,-.299],[0,.345,-.36],[.003,.366,-.432],
                          [.012,.388,-.503],[.026,.430,-.565],[.05,.49,-.599],
                          [.080,.57,-.6],[.096,.634,-.571],[.101,.667,-.526]])
-    sitting = [[.092,.155,-.075],[.162,.142,-.115],[.230,.112,-.104],[.283,.082,-.025],
-               [.291,.057,.096],[.273,.047,.217],[.201,.049,.284],[.131,.057,.280],[.111,.065,.242]]
-    return curve(standing+[0,lift,0], [1,0,0]), curve(sitting, [0,1,0])
+    sitting = [[.092,.155,-.075],[.162,.142,-.115],[.24,.130,-.127],[.292,.151,-.115],
+               [.321,.198,-.101],[.325,.262,-.081],[.302,.317,-.053],[.260,.334,-.038],[.237,.314,-.025]]
+    return curve(standing+[0,lift,0], [1,0,0]), curve(sitting, [0,0,1])
 
 
 def charts(kind):
@@ -185,51 +195,73 @@ def charts(kind):
     def add(name, n, shapes):
         pos, faces, uv = tube(shapes[0],n)
         seat = tube(shapes[1],n)[0]
+        if name.startswith('RearPaw'):
+            seat = soles_up(seat)
         result.append((name,pos,seat,faces,uv))
-    add('Torso',16,trunk(kind))
+    add('Torso',12,trunk(kind))
     lift = .0136 if kind=='black' else 0
     neck = [(325,180,0),(337,185,101),(363,197,124),(398,221,126),(432,252,122),
             (466,280,119),(501,309,116),(533,337,98),(548,347,0)]
     seated = [(338,18,0),(369,17,103),(394,22,121),(419,26,122),(441,30,120),
               (467,39,116),(495,51,110),(514,61,88),(534,64,0)]
     def collar(rows,dy):
-        return [cross_y(0,.001*y+dy,.001*z,.001*r,.001*r) for y,z,r in rows]
-    add('Neck',12,(collar(neck,lift),collar(seated,0)))
+        return [cross_y(0,.001*y+dy,.001*z,.001*r,.001*r) for i,(y,z,r) in enumerate(rows) if i not in (2,6)]
+    add('Neck',8,(collar(neck,lift),collar(seated,0)))
     for side in ('L','R'):
         for leg in ('Front','Rear'):
-            add(leg+'.'+side,10,limbs(kind,side,leg=='Rear'))
-            add(leg+'Paw.'+side,10,paw(kind,side,leg=='Rear'))
-    add('Tail',9,tail(kind))
+            add(leg+'.'+side,8,limbs(kind,side,leg=='Rear'))
+            add(leg+'Paw.'+side,8,paw(kind,side,leg=='Rear'))
+    add('Tail',6,tail(kind))
     return result
 
 
+def soles_up(points):
+    """Roll the two rear soles toward the viewer when sitting."""
+    a = np.radians(56)
+    c,s = np.cos(a),np.sin(a)
+    return (points-[0,.05,.080]) @ [[1,0,0],[0,c,-s],[0,s,c]] + [0,.085,.080]
+
+
 def details(kind):
-    """Rounded fan of four toes, four small beans and a scalloped central pad."""
-    from coat import COLOURS
-    fur = (np.array(COLOURS[kind][:2])/255)**2.2
-    pads = (np.array([146,91,109] if kind=='black' else [209,117,119])/255)**2.2
+    """A rounded four-toe fan and five distinct convex pads on every paw."""
     for side in ('L','R'):
         for part in ('Front','Rear'):
             name = part+'Paw.'+side
             x,_,z = bind(kind)[name]
-            dx = np.sign(x)*(.094 if part=='Front' else .162)-x
-            dz = (.178 if part=='Front' else .054)-z
-            def patch(rows,count,colour,palm=False):
-                v,f,_ = tube([cross_y(x+ox,y,z+oz,w,d) for ox,y,oz,w,d in rows],count)
-                if palm:
-                    a = np.arange(count+1)*2*np.pi/count
-                    v[1:-1] += (v[1:-1]-v[0])*np.column_stack([np.sin(3*a)*.1,0*a,np.sin(3*a)*.1])
-                yield name,v,v+[dx,0,dz],f,colour
-            for digit in [-1.5,-.5,.5,1.5]:
-                u = digit*.027
-                v = .042 if abs(digit)>1 else .055
-                yield from patch([(u,y,v,w,d) for y,w,d in [
-                    (.005,0,0),(.010,.019,.030),(.032,.024,.037),(.052,.019,.026),(.063,0,0)]],
-                    7,fur[0]*.7+fur[1]*.3)
-                yield from patch([(u,.001,v+.004,0,0),(u,.003,v+.004,.012,.017),
-                                  (u,.012,v+.004,0,0)],7,pads)
-            yield from patch([(0,.001,-.006,0,0),(0,.003,-.006,.035,.032),
-                              (0,.020,-.006,0,0)],14,pads,True)
+            dx = np.sign(x)*(.094 if part=='Front' else .196)-x
+            dz = (.178 if part=='Front' else .080)-z
+
+            def piece(label, v, f, uv):
+                seat = v+[dx,0,dz]
+                if part=='Rear':
+                    seat = soles_up(seat)
+                return name+label,v,seat,f,uv
+
+            def bean(label,u,v,n,w,d):
+                a = np.arange(n)*2*np.pi/n
+                uv = np.vstack([[0.,0.],np.column_stack([np.cos(a),np.sin(a)])])
+                if n==12:
+                    uv[1:] *= 1+.15*np.sin(3*a[:,None])
+                p = np.column_stack([x+u+w*uv[:,0],np.full(n+1,.0056 if n==7 else .007),z+v+d*uv[:,1]])
+                p[0,1] = .001
+                f = np.array([[0,i+1,(i+1)%n+1] for i in range(n)])
+                return piece(label,p,f,.5+.42*uv)
+
+            for i,digit in enumerate([-1.5,-.5,.5,1.5]):
+                u = digit*.029
+                v = .046 if abs(digit)>1 else .059
+                # Twin bottom vertices make a flat sole just over the pad.
+                p,f,uv = tube([([x+u,y,z+v+dz],[0,h,0],[-w,0,0]) for y,dz,w,h in
+                    [(.036,-.034,0,0),(.033,-.005,.027,.034),(.030,.028,.023,.028),(.030,.040,0,0)]],5)
+                # Keep both longitudinal sole edges coplanar. A tilted toe
+                # underside would cut the small pad into two pink slivers.
+                for first in (1,7):
+                    p[first+2:first+4,1] = .005
+                    p[first:first+6:5,1] -= .003
+                    p[[first+1,first+4],1] += .005
+                yield piece('Toe'+str(i),p,f,uv)
+                yield bean('Pad'+str(i),u,v+.011,7,.014,.016)
+            yield bean('Palm',0,-.008,12,.038,.032)
 
 
 def blend_contacts(name, xyz, directions, seated):

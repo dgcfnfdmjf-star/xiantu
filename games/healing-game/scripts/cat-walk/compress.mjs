@@ -40,9 +40,9 @@ async function compress(input,output) {
    else if(old.byteStride) stride=old.byteStride;
    else {
     const accessors=accessorsByView.get(i)||[];
-    if(accessors.length&&accessors.every(a=>!(a.byteOffset||0))) {
+    if(accessors.length) {
      const a=accessors[0],width=sizes[a.componentType]*components[a.type];
-     if(accessors.every(x=>x.count===a.count&&sizes[x.componentType]*components[x.type]===width)&&a.count*width===source.length)stride=width;
+     if(accessors.every(x=>(x.byteOffset||0)%width===0&&sizes[x.componentType]*components[x.type]===width))stride=width;
     }
    }
   }

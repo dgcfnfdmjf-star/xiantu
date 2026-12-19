@@ -1,0 +1,391 @@
+===== Build, WebP and meshopt =====
+orange 3000 triangles, 26 bones, 8516 bytes WebP, 84516 bytes GLB
+calico surface coverage % (white, orange, charcoal) [58. 23. 19.]
+calico 3000 triangles, 26 bones, 10852 bytes WebP, 86864 bytes GLB
+black 3000 triangles, 26 bones, 5044 bytes WebP, 80904 bytes GLB
+tabby 3000 triangles, 26 bones, 7812 bytes WebP, 83828 bytes GLB
+Four animated, textured GLBs: 336112 bytes
+Updated four embedded models and hashes in preview-cat-orange.html (476497 bytes).
+Split V9.7 bundle: first-screen index.html = 1,105,713 bytes (1.05 MiB), 13 chunks, 1 L7 image
+Built V9.5 package + V9.7 working site: 1105713 bytes; cats: 336112 bytes; ZIP: 2624540 bytes
+
+===== Blender source render =====
+Info: Saved "orange-cat.blend"
+STANDING_CAT orange bones 26 frames 49
+
+Blender quit
+Info: Saved "calico-cat.blend"
+STANDING_CAT calico bones 26 frames 49
+
+Blender quit
+Info: Saved "black-cat.blend"
+STANDING_CAT black bones 26 frames 49
+
+Blender quit
+Info: Saved "tabby-cat.blend"
+STANDING_CAT tabby bones 26 frames 49
+
+Blender quit
+
+===== Reopen the four packed Blender scenes =====
+black-cat.blend keys ['Basis', 'Orange build', 'Black build', 'Tabby build', 'Seat'] joints 26 faces 3000 image black-fur.webp (512, 512) packed bytes 5044
+calico-cat.blend keys ['Basis', 'Orange build', 'Black build', 'Tabby build', 'Seat'] joints 26 faces 3000 image calico-fur.webp (512, 512) packed bytes 10852
+orange-cat.blend keys ['Basis', 'Orange build', 'Black build', 'Tabby build', 'Seat'] joints 26 faces 3000 image orange-fur.webp (512, 512) packed bytes 8516
+tabby-cat.blend keys ['Basis', 'Orange build', 'Black build', 'Tabby build', 'Seat'] joints 26 faces 3000 image tabby-fur.webp (512, 512) packed bytes 7812
+Blender 4.3.2
+Read blend: "/workspace/xiantu/games/healing-game/assets/cats/black-cat.blend"
+Read blend: "/workspace/xiantu/games/healing-game/assets/cats/calico-cat.blend"
+Read blend: "/workspace/xiantu/games/healing-game/assets/cats/orange-cat.blend"
+Read blend: "/workspace/xiantu/games/healing-game/assets/cats/tabby-cat.blend"
+
+Blender quit
+
+===== node assets/cats/tests/cat-uv-overlap.cjs assets/cats/*-cat.glb =====
+{"file":"assets/cats/black-cat.glb","mesh":"Watercolor fur · runtime atlas","node":26,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":2808,"occupiedTexels":747278,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/black-cat.glb","mesh":"Cat eyes · runtime","node":27,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":192,"occupiedTexels":37660,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/calico-cat.glb","mesh":"Watercolor fur · runtime atlas","node":26,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":2808,"occupiedTexels":747278,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/calico-cat.glb","mesh":"Cat eyes · runtime","node":27,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":192,"occupiedTexels":37660,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/orange-cat.glb","mesh":"Watercolor fur · runtime atlas","node":26,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":2808,"occupiedTexels":747278,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/orange-cat.glb","mesh":"Cat eyes · runtime","node":27,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":192,"occupiedTexels":37660,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/tabby-cat.glb","mesh":"Watercolor fur · runtime atlas","node":26,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":2808,"occupiedTexels":747278,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+{"file":"assets/cats/tabby-cat.glb","mesh":"Cat eyes · runtime","node":27,"primitive":0,"resolution":1024,"tolerance":0.0001,"triangles":192,"occupiedTexels":37660,"overlappingSamples":0,"conflictingTexels":0,"maxSurfaceSeparation":0,"degenerateTriangles":0}
+
+===== Binary, dimensions, animation, reset, weights and packaging =====
++ python3 assets/cats/tests/test_compact_skin_glb.py
+..............................
+----------------------------------------------------------------------
+Ran 30 tests in 0.060s
+
+OK
++ node assets/cats/tests/cat-walk-assets.cjs
+{
+  "baseline": "kitten-B",
+  "totalBytes": 336112,
+  "assets": [
+    {
+      "kind": "orange",
+      "bytes": 84516,
+      "triangles": 3000,
+      "rest": {
+        "triangles": 3000,
+        "surfaces": [
+          {
+            "material": "Watercolor fur · runtime atlas",
+            "triangles": 2808
+          },
+          {
+            "material": "Cat eyes · runtime",
+            "triangles": 192
+          }
+        ],
+        "profile": {
+          "height": 0.46002197265625,
+          "ratio": 1.3198736897970014,
+          "arch": 0.009950908849674938,
+          "girth": 0.3341064453125,
+          "belly": 0.4499137587899695,
+          "headWidth": 0.9600636858166379,
+          "headHeight": 0.7999203927292026,
+          "aspect": 1.2001990379830818,
+          "eye": 0.23991155334438916,
+          "gap": 0.8502304147465438,
+          "nose": 0.2995391705069124,
+          "ear": 0.38016254768618346,
+          "angle": 25.982163864949406,
+          "cheek": 0.3643798828125
+        },
+        "atlas": "de424559c8ea5ccb9f840517128b1b551225845dcab96203a841d85b7071b669",
+        "topology": "0dd795ba28dd90e112522ee2fcea25d77a418441f5893f8ec71a7109d3198600",
+        "gait": {
+          "maxPitch": 1.9999999529342662,
+          "maxSlip": 2.2649765014925993e-8,
+          "bob": {
+            "FrontUpper.L": 0.024998805631472536,
+            "RearUpper.L": 0.02499881000387635,
+            "lagL": 0.29999999240397146,
+            "FrontUpper.R": 0.024998805631472536,
+            "RearUpper.R": 0.02499881000387635,
+            "lagR": 0.29999999240397146
+          }
+        }
+      },
+      "duration": 1.600000023841858,
+      "stride": 0.39,
+      "walkRadius": 0.71,
+      "skinnedMeshes": 1,
+      "joints": 26,
+      "channels": 46
+    },
+    {
+      "kind": "calico",
+      "bytes": 86864,
+      "triangles": 3000,
+      "rest": {
+        "triangles": 3000,
+        "surfaces": [
+          {
+            "material": "Watercolor fur · runtime atlas",
+            "triangles": 2808
+          },
+          {
+            "material": "Cat eyes · runtime",
+            "triangles": 192
+          }
+        ],
+        "profile": {
+          "height": 0.46002197265625,
+          "ratio": 1.3198736897970014,
+          "arch": 0.009950908849674938,
+          "girth": 0.2879638671875,
+          "belly": 0.4499137587899695,
+          "headWidth": 0.9600636858166379,
+          "headHeight": 0.7999203927292026,
+          "aspect": 1.2001990379830818,
+          "eye": 0.23991155334438916,
+          "gap": 0.8502304147465438,
+          "nose": 0.2995391705069124,
+          "ear": 0.38016254768618346,
+          "angle": 25.982163864949406,
+          "cheek": 0.3311767578125
+        },
+        "atlas": "9d00e1ab5647bc02ae9fd643b6ca985a5e72efdec0f55ffb8427aa049e3850b3",
+        "topology": "0dd795ba28dd90e112522ee2fcea25d77a418441f5893f8ec71a7109d3198600",
+        "gait": {
+          "maxPitch": 1.9999999529342662,
+          "maxSlip": 1.2596448262930382e-8,
+          "bob": {
+            "FrontUpper.L": 0.024998805631472536,
+            "RearUpper.L": 0.02499881000387635,
+            "lagL": 0.29999999240397146,
+            "FrontUpper.R": 0.024998805631472536,
+            "RearUpper.R": 0.02499881000387635,
+            "lagR": 0.29999999240397146
+          }
+        }
+      },
+      "duration": 1.600000023841858,
+      "stride": 0.416,
+      "walkRadius": 0.71,
+      "skinnedMeshes": 1,
+      "joints": 26,
+      "channels": 46
+    },
+    {
+      "kind": "black",
+      "bytes": 80904,
+      "triangles": 3000,
+      "rest": {
+        "triangles": 3000,
+        "surfaces": [
+          {
+            "material": "Watercolor fur · runtime atlas",
+            "triangles": 2808
+          },
+          {
+            "material": "Cat eyes · runtime",
+            "triangles": 192
+          }
+        ],
+        "profile": {
+          "height": 0.47357177734375,
+          "ratio": 1.320129913648666,
+          "arch": 0.009795076685139837,
+          "girth": 0.25634765625,
+          "belly": 0.45005799716458306,
+          "headWidth": 0.9601752803196288,
+          "headHeight": 0.8001031060703699,
+          "aspect": 1.2000644329896908,
+          "eye": 0.24,
+          "gap": 0.8501118568232662,
+          "nose": 0.29977628635346754,
+          "ear": 0.4104381443298969,
+          "angle": 26.004674925132104,
+          "cheek": 0.3409423828125
+        },
+        "atlas": "b4812ce1b04d913134861034c6f70870033fc17283a52f5cf816a582768066da",
+        "topology": "0dd795ba28dd90e112522ee2fcea25d77a418441f5893f8ec71a7109d3198600",
+        "gait": {
+          "maxPitch": 1.9999999529342662,
+          "maxSlip": 2.082188924230899e-8,
+          "bob": {
+            "FrontUpper.L": 0.02500148023633077,
+            "RearUpper.L": 0.02500149639290745,
+            "lagL": 0.29999997789734034,
+            "FrontUpper.R": 0.02500148023633077,
+            "RearUpper.R": 0.02500149639290745,
+            "lagR": 0.29999997789734034
+          }
+        }
+      },
+      "duration": 1.600000023841858,
+      "stride": 0.448,
+      "walkRadius": 0.71,
+      "skinnedMeshes": 1,
+      "joints": 26,
+      "channels": 46
+    },
+    {
+      "kind": "tabby",
+      "bytes": 83828,
+      "triangles": 3000,
+      "rest": {
+        "triangles": 3000,
+        "surfaces": [
+          {
+            "material": "Watercolor fur · runtime atlas",
+            "triangles": 2808
+          },
+          {
+            "material": "Cat eyes · runtime",
+            "triangles": 192
+          }
+        ],
+        "profile": {
+          "height": 0.46002197265625,
+          "ratio": 1.3198736897970014,
+          "arch": 0.009950908849674938,
+          "girth": 0.299560546875,
+          "belly": 0.4499137587899695,
+          "headWidth": 0.9600636858166379,
+          "headHeight": 0.7999203927292026,
+          "aspect": 1.2001990379830818,
+          "eye": 0.23991155334438916,
+          "gap": 0.8502304147465438,
+          "nose": 0.2995391705069124,
+          "ear": 0.38016254768618346,
+          "angle": 25.982163864949406,
+          "cheek": 0.3311767578125
+        },
+        "atlas": "99ee9f5fda7486dc58ec1c3d05d1f05b55f64134a1182326305d55daffed2d81",
+        "topology": "0dd795ba28dd90e112522ee2fcea25d77a418441f5893f8ec71a7109d3198600",
+        "gait": {
+          "maxPitch": 1.9999999529342662,
+          "maxSlip": 2.344449361209311e-8,
+          "bob": {
+            "FrontUpper.L": 0.024998805631472536,
+            "RearUpper.L": 0.02499881000387635,
+            "lagL": 0.29999999240397146,
+            "FrontUpper.R": 0.024998805631472536,
+            "RearUpper.R": 0.02499881000387635,
+            "lagR": 0.29999999240397146
+          }
+        }
+      },
+      "duration": 1.600000023841858,
+      "stride": 0.43,
+      "walkRadius": 0.71,
+      "skinnedMeshes": 1,
+      "joints": 26,
+      "channels": 46
+    }
+  ]
+}
++ node tests/cat-walk-runtime.cjs
+PASS cat Walk runtime: private skeletons, exact rest, speed cadence, state/exit cleanup, shared resources and load fallback
++ node tests/garden-reset.cjs
+garden reset: namespace isolation, backup removal, save barrier, rollback and retry OK
++ node scripts/cat-stand/inspect-rig.cjs /workspace/work/cute/orange.json ../../output/playwright/cute/screens/M3-rig.webp
+{"H":0.46000000000000013,"rear":-0.4252000000000001,"shoulder":0.7399999999999999,"hip":0.8499999999999998,"ratio":1.3199999999999998,"histogram":[1038,257,410,175]}
++ python3 tests/test_package.py
+Split V9.7 bundle: first-screen index.html = 1,105,713 bytes (1.05 MiB), 13 chunks, 1 L7 image
+Built V9.5 package + V9.7 working site: 1105713 bytes; cats: 336112 bytes; ZIP: 2624540 bytes
+.....Split V9.7 bundle: first-screen index.html = 1,105,713 bytes (1.05 MiB), 13 chunks, 1 L7 image
+Built V9.5 package + V9.7 working site: 1105713 bytes; cats: 336112 bytes; ZIP: 2624540 bytes
+....
+----------------------------------------------------------------------
+Ran 9 tests in 24.688s
+
+OK
+single file: /workspace/work/cute/standalone.html 5808404 bytes (5.54 MB)
+
+===== node tests/cat-cute-evidence.cjs =====
+{"kind":"orange","samples":[{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.001359766244459189,"maxSocket":-0.013846844648072235},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0005955940243449406,"maxSocket":-0.018477506849736244},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.00278096732795817,"maxSocket":-0.029237163662975105},{"stand":1,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0009931082390378498,"maxSocket":-0.03990835607624641},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0008179615839207649,"maxSocket":-0.02797357874094414},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0019116901050676548,"maxSocket":-0.017742215016337767},{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0018276958430772467,"maxSocket":-0.015401214477378956}],"tailClearance":0.33315813983374365,"tailRadius":0.6518394102033926,"paws":{"FrontPaw.L":{"pads":5,"toes":4},"RearPaw.L":{"pads":5,"toes":4},"FrontPaw.R":{"pads":5,"toes":4},"RearPaw.R":{"pads":5,"toes":4}}}
+{"kind":"calico","samples":[{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0007673667443683606,"maxSocket":-0.013706748147585145},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.00012258404181651403,"maxSocket":-0.018413779602112167},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0026043408842816185,"maxSocket":-0.02917581986205151},{"stand":1,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.000986407544979485,"maxSocket":-0.03990835488540161},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.000551587987484733,"maxSocket":-0.02800090737564746},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0014244218531034337,"maxSocket":-0.01762946778267845},{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0007591445261021525,"maxSocket":-0.015139377426802516}],"tailClearance":0.34642722429004946,"tailRadius":0.6518395070387841,"paws":{"FrontPaw.L":{"pads":5,"toes":4},"RearPaw.L":{"pads":5,"toes":4},"FrontPaw.R":{"pads":5,"toes":4},"RearPaw.R":{"pads":5,"toes":4}}}
+{"kind":"black","samples":[{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.000303265230621626,"maxSocket":-0.013533893301269818},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0,"maxSocket":-0.01833534688689916},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.002571864423010271,"maxSocket":-0.02317915455494211},{"stand":1,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.001040888484302201,"maxSocket":-0.03990835679352031},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.00030612759204643163,"maxSocket":-0.02443245085427295},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0010603066057260826,"maxSocket":-0.01749071525850541},{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.00020194964678096894,"maxSocket":-0.014815801054413723}],"tailClearance":0.3292766997624361,"tailRadius":0.6520179536759579,"paws":{"FrontPaw.L":{"pads":5,"toes":4},"RearPaw.L":{"pads":5,"toes":4},"FrontPaw.R":{"pads":5,"toes":4},"RearPaw.R":{"pads":5,"toes":4}}}
+{"kind":"tabby","samples":[{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0002983787907892728,"maxSocket":-0.013631181208947829},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0,"maxSocket":-0.01837946104662892},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.002505284270782412,"maxSocket":-0.02914278577087898},{"stand":1,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0009838429601152446,"maxSocket":-0.03990835345503628},{"stand":0.75,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0003769418701278261,"maxSocket":-0.0280156218966722},{"stand":0.5,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.0010911832537273194,"maxSocket":-0.01756876467715907},{"stand":0.25,"closed":11,"pairedEdges":2634,"seamCopies":108,"seamGap":0,"normalGap":0,"elbowSamples":16,"elbowDeviation":0.00017584115811805027,"maxSocket":-0.014997990737609306}],"tailClearance":0.3471993910220664,"tailRadius":0.6396300634572416,"paws":{"FrontPaw.L":{"pads":5,"toes":4},"RearPaw.L":{"pads":5,"toes":4},"FrontPaw.R":{"pads":5,"toes":4},"RearPaw.R":{"pads":5,"toes":4}}}
+{
+  "orange": {
+    "draws": {
+      "high": 2,
+      "mid": 2,
+      "low": 1
+    },
+    "irisVertices": 140,
+    "blinkPixels": 307,
+    "restored": true,
+    "frames": 48,
+    "peakArch": 0.010254502200159351
+  },
+  "calico": {
+    "draws": {
+      "high": 2,
+      "mid": 2,
+      "low": 1
+    },
+    "irisVertices": 140,
+    "blinkPixels": 275,
+    "restored": true,
+    "frames": 48,
+    "peakArch": 0.010254502200159351
+  },
+  "black": {
+    "draws": {
+      "high": 2,
+      "mid": 2,
+      "low": 1
+    },
+    "irisVertices": 140,
+    "blinkPixels": 150,
+    "restored": true,
+    "frames": 48,
+    "peakArch": 0.010097439960844988
+  },
+  "tabby": {
+    "draws": {
+      "high": 2,
+      "mid": 2,
+      "low": 1
+    },
+    "irisVertices": 140,
+    "blinkPixels": 302,
+    "restored": true,
+    "frames": 48,
+    "peakArch": 0.010254502200159351
+  }
+}
+02-tabby 46784
+07-tabby-walk 36328
+03-orange 50396
+04-calico 44630
+05-black 37454
+08-rear 34380
+M1-clay 30254
+09-family 156056
+
+===== 009eebe, identical camera settings =====
+01-before 44100
+06-before-walk 37838
+
+===== Repository root, npm test | failures and summary =====
+FAIL v2868107-test-heal-guard
+FAIL v286894-test-heal-batch2
+FAIL v286890-test-heal-batch1
+FAIL v286887-test-sword-batch3
+176 game regression scripts + rate-limit, save/error and wrapper-tool suites + packaging tests; failed: 4
+
+===== Repository root, npm run test:browser | launcher error, first occurrence =====
+    Error: browserType.launch: Executable doesn't exist at /home/agent/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell
+
+===== Repository root, browser retry with system Chromium | two cases =====
+> xiantu@28.68.126 test:browser
+> playwright test tests/browser/alchemy-show.spec.cjs --timeout=150000 --grep a late frame|alchemy stage shows
+
+
+Running 2 tests using 1 worker
+
+(node:12248) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 tests/browser/alchemy-show.spec.cjs:12:1 › a late frame hides the herb trails until the next replay (50.3s)
+  ✓  2 tests/browser/alchemy-show.spec.cjs:22:1 › alchemy stage shows one pill per pill made, thunder only on a full x10, and keeps materials exact (41.1s)
+
+  2 passed (1.6m)

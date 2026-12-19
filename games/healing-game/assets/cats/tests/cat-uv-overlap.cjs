@@ -1,7 +1,7 @@
 'use strict';
 
-// Detect unrelated fur surfaces painted into the same atlas texel. Eye meshes
-// intentionally reuse iris UVs, so inspect only the largest textured primitive.
+// Detect unrelated surfaces painted into the same atlas texel. The default
+// is the largest textured primitive, or select a specific material by name.
 const assert = require('node:assert/strict');
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -26,7 +26,7 @@ function localMatrix(node) {
     tx, ty, tz, 1];
 }
 
-function auditFurUV(glb, { resolution = 1024, tolerance = 1e-4 } = {}) {
+function auditFurUV(glb, { resolution = 1024, tolerance = 1e-4, material } = {}) {
   assert(Buffer.isBuffer(glb), 'GLB must be a Buffer');
   assert(Number.isInteger(resolution) && resolution > 0, 'positive atlas resolution');
   assert(Number.isFinite(tolerance) && tolerance > 0, 'positive surface tolerance');
@@ -81,7 +81,7 @@ function auditFurUV(glb, { resolution = 1024, tolerance = 1e-4 } = {}) {
     const node = gltf.nodes[index], world = multiply(parent, localMatrix(node));
     if (node.mesh !== undefined) gltf.meshes[node.mesh].primitives.forEach((primitive, primitiveIndex) => {
       const map = gltf.materials[primitive.material]?.pbrMetallicRoughness?.baseColorTexture;
-      if (!map) return;
+      if (!map || (material && gltf.materials[primitive.material].name !== material)) return;
       const count = gltf.accessors[primitive.indices ?? primitive.attributes.POSITION].count;
       if (!largest || count > largest.count) largest = { primitive, map, count, world, node: index, mesh: node.mesh, primitiveIndex };
     });
@@ -154,12 +154,17 @@ function auditFurUV(glb, { resolution = 1024, tolerance = 1e-4 } = {}) {
 }
 
 module.exports = { auditFurUV };
-if (require.main === module) {
+if (require.main === module) (async () => {
+  const {ready,unpackGLB} = require('./decode-cat-glb.cjs');
+  await ready;
   const fs = require('node:fs');
   assert(process.argv.length > 2, 'Usage: node cat-uv-overlap.cjs <model.glb> [model.glb ...]');
   for (const file of process.argv.slice(2)) {
-    const result = auditFurUV(fs.readFileSync(file));
-    console.log(JSON.stringify({ file, ...result }));
-    if (result.conflictingTexels) process.exitCode = 1;
+    const glb = unpackGLB(fs.readFileSync(file));
+    for (const material of ['Watercolor fur · runtime atlas','Cat eyes · runtime']) {
+      const result = auditFurUV(glb,{material});
+      console.log(JSON.stringify({ file, ...result }));
+      if (result.conflictingTexels || result.degenerateTriangles) process.exitCode = 1;
+    }
   }
-}
+})().catch(e=>{console.error(e); process.exitCode=1;});

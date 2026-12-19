@@ -62,11 +62,11 @@
   // Walk weights. Nearest-segment distance makes the field continuous where the
   // fused sitting mesh was split into separate body parts for the walking pose.
   var tail = [
-    [.162,.142,-.115], [.230,.112,-.104], [.283,.082,-.025], [.291,.057,.096],
-    [.273,.047,.217], [.201,.049,.284], [.131,.057,.280], [.111,.065,.242]
+    [.162,.142,-.115], [.240,.130,-.127], [.292,.151,-.115], [.321,.198,-.101],
+    [.325,.262,-.081], [.302,.317,-.053], [.260,.334,-.038], [.237,.314,-.025]
   ];
   function tailWeight(x, y, z, tagged) {
-    if (y > .19 || x < .05) return 0;
+    if (y > .39 || x < .05) return 0;
     var nearest = Infinity, along = 0;
     for (var i = 1; i < tail.length; i++) {
       var a = tail[i - 1], b = tail[i], dx = b[0]-a[0], dy = b[1]-a[1], dz = b[2]-a[2];
@@ -93,7 +93,7 @@
       if (joints && bones[joints.getX(i)].name.startsWith('Tail')) {
         // The root is fused to the haunch up to radius .0963. Wag
         // and unwrap only beyond that collar, including on shell layers.
-        var free = smooth(.097, .174, Math.hypot(x - .162, z + .115));
+        var free = smooth(.097, .174, Math.hypot(x - .162, y - .142, z + .115));
         data[at + 1] = -free;
         tailFraction *= free;
       }
@@ -139,7 +139,7 @@
     '  float c = cos(a), s = sin(a); return mat2(c,s,-s,c);',
     '}',
     'vec3 catSeatPoint(vec3 p) {',
-    '  float neck = smoothstep(.305,.485,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float neck = smoothstep(.305,.485,p.y), chest = max(0.,catAnatomy.x) * catMotion.x;',
     '  float poseWeight = catStandAt(p);',
     '  vec2 ear = vec2(sign(p.x)*.137,.733);',
     '  p.xy = ear + catEarTurn(p) * (p.xy - ear);',
@@ -152,25 +152,27 @@
     '  }',
     '  p.z += max(0.,catAnatomy.z*catMotion.y) + arm*catPaws.z;',
     '  float back = (1. - smoothstep(-.09,.12,p.z)) * smoothstep(.035,.17,p.y) * (1.-neck);',
-    '  p += vec3(catTorso.z*back, -catTorso.w*back - catTorso.x*catAnatomy.x, catTorso.y*catAnatomy.x);',
-    // The three tail joints turn almost 180 degrees about the same axis.
+    '  p += vec3(catTorso.z*back, -catTorso.w*back - catTorso.x*max(0.,catAnatomy.x), catTorso.y*max(0.,catAnatomy.x));',
+    // The seated hook swings around the hip into the raised walking tail.
     // A linear blend collapses their cross sections into the haunch at
-    // halfway. Add the missing 90-degree rotation term about the socket.
+    // halfway. Add a partial rotation about the socket.
     // Mixing with Walk supplies the other factor in 4 * t * (1 - t).
-    '  float arc = 4.05 * poseWeight * max(0.,-catAnatomy.y);',
+    '  float arc = 2.70 * poseWeight * max(0.,-catAnatomy.y);',
     '  p += arc * cross(vec3(-.61,.78,.14),p-vec3(.162,.142,-.115));',
     '  float f = catAnatomy.w;',
     // Keep the unwrapping tip below the face until the base has turned.
+    // The raised hook clears the outside of the thigh during the turn.
+    '  p.x += .073 * arc * f;',
     '  p.y -= .104 * arc * f;',
     '  p.x += f * mix(catMotion.z,catMotion.w,f);',
     '  p.y += f*f * (.009+.22*catMotion.w) + smoothstep(.06,.79,f)*catPaws.w;',
     '  return mix(p,(catHead*vec4(p,1.0)).xyz,neck);',
     '}',
     'vec3 catSeatNormal(vec3 p, vec3 n) {',
-    '  float neck = smoothstep(.305,.485,p.y), chest = catAnatomy.x * catMotion.x;',
+    '  float neck = smoothstep(.305,.485,p.y), chest = max(0.,catAnatomy.x) * catMotion.x;',
     '  n.xy = catEarTurn(p) * n.xy;',
     '  if (catSwing() > 0.) n.yz = catBend(catSwing()) * n.yz;',
-    '  n += 4.05 * catStandAt(p) * max(0.,-catAnatomy.y) * cross(vec3(-.61,.78,.14),n);',
+    '  n += 2.70 * catStandAt(p) * max(0.,-catAnatomy.y) * cross(vec3(-.61,.78,.14),n);',
     '  n.xz /= 1.0 + vec2(.06,.09) * chest;',
     '  return normalize(mix(n,mat3(catHead)*n,neck));',
     '}'
@@ -182,7 +184,7 @@
   function seatPoint(pose, p, mask, i) {
     var motion = pose.uMotion.value, ears = pose.uEars.value;
     var poseWeight = pose.stand ? standAt(pose.stand.value, mask.rest, mask, i) : 0;
-    var chest = mask.getX(i) * motion.x, neck = smooth(.305,.485,p.y);
+    var chest = Math.max(0, mask.getX(i)) * motion.x, neck = smooth(.305,.485,p.y);
     var pivot = Math.sign(p.x) * .137, angle = (p.x < 0 ? ears.x : ears.y) * Math.max(0, mask.getY(i));
     var c = Math.cos(angle), s = Math.sin(angle), x = p.x - pivot, y = p.y - .733;
     p.x = pivot + c*x - s*y; p.y = .733 + s*x + c*y;
@@ -199,9 +201,9 @@
       }
       p.z += arm * paws.z + Math.max(0, mask.getZ(i)*motion.y);
       var back = (1 - smooth(-.09,.12,p.z)) * smooth(.035,.17,p.y) * (1-neck);
-      p.x += torso.z*back; p.y -= torso.w*back + torso.x*mask.getX(i); p.z += torso.y*mask.getX(i);
+      p.x += torso.z*back; p.y -= torso.w*back + torso.x*Math.max(0, mask.getX(i)); p.z += torso.y*Math.max(0, mask.getX(i));
     } else p.z += Math.max(0, mask.getZ(i)*motion.y);
-    var arc = 4.05 * poseWeight * Math.max(0, -mask.getY(i));
+    var arc = 2.70 * poseWeight * Math.max(0, -mask.getY(i));
     if (arc) {
       var dx = p.x - .162, dy = p.y - .142, dz = p.z + .115;
       p.x += arc * (.78*dz - .14*dy);
@@ -209,6 +211,7 @@
       p.z -= arc * (.61*dy + .78*dx);
     }
     var f = mask.getW(i);
+    p.x += .073 * arc * f;
     p.y -= .104 * arc * f;
     p.x += f * (motion.z + (motion.w-motion.z)*f);
     p.y += f*f * (.009+.22*motion.w) + smooth(.06,.79,f)*(paws ? paws.w : 0);

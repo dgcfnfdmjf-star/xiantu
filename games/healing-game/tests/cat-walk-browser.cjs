@@ -114,19 +114,22 @@ async function hidden(page, value) {
 function checkRimsAndPaws(kind) {
   const k = __kittens.list.find(k => k.kind.id === kind && k.catPose);
   const part = prefix => k.catPose.parts.find(p => p.material.name.startsWith(prefix));
-  const fur = part('Watercolor fur'), detail = part('Sepia facial detail');
-  const {position, skinIndex, skinWeight} = detail.geometry.attributes;
+  const fur = part('Watercolor fur');
+  const {position, skinIndex, skinWeight} = fur.geometry.attributes;
   const attrs = fur.geometry.attributes, p = new THREE.Vector3(), seat = new THREE.Vector3();
   // Count drawable digit and pad components, not vertices at a fixed
   // height. Each toe must extend beyond the rounded outline of its paw.
-  const index = detail.geometry.index.array, links = Array.from({length:position.count}, (_, i) => i);
+  const index = fur.geometry.index.array, links = Array.from({length:position.count}, (_, i) => i);
   const root = i => links[i] === i ? i : (links[i] = root(links[i]));
   for (let i = 0; i < index.length; i += 3) {
     const a = root(index[i]);
     links[root(index[i+1])] = a;
     links[root(index[i+2])] = a;
   }
-  const paws = {};
+  const paws = {}, shell = new Uint8Array(position.count);
+  // The merged material includes ankle and wrist support rings whose
+  // strongest (but deliberately non-rigid) influence is also the paw.
+  for (const [start,n] of Object.values(fur.userData.charts)) shell.fill(1,start,start+n);
   for (const [key, [first, count]] of Object.entries(fur.userData.charts)) {
     if (!key.includes('Paw')) continue;
     const x = attrs.position.getX(first), z = attrs.position.getZ(first);
@@ -135,7 +138,8 @@ function checkRimsAndPaws(kind) {
     for (let i = first; i < first+count; i++) radius = Math.max(radius, distance(attrs.position,i));
     const pieces = new Map();
     for (const i of new Set(index)) {
-      const joint = detail.skeleton.bones[skinIndex.getX(i)].name;
+      if (shell[i]) continue;
+      const joint = fur.skeleton.bones[skinIndex.getX(i)].name;
       if (key.replace('.', '') !== joint.replace('.', '')) continue;
       if (skinWeight.getX(i) !== 1) throw Error('Loose digit on ' + key);
       const id = root(i);
@@ -315,12 +319,13 @@ async function checkScene(browser, server, mobile) {
       return page.evaluate(() => {
         const k = __kittens.list.find(k => k.kind.id === 'orange');
         k.catModel.updateWorldMatrix(true, true);
-        let nose; k.catModel.traverse(n => { if (n.isMesh && /nose/i.test(n.name)) nose = n; });
+        let nose; k.catModel.traverse(n => { if (n.isMesh && n.userData.features?.Nose) nose = n; });
         if (!nose) throw Error('Actual visible nose mesh is required for input test');
         const point = new THREE.Vector3(), vertex = new THREE.Vector3(), a = nose.geometry.attributes.position;
         if (nose.isSkinnedMesh) nose.skeleton.update();
-        for (let i = 0; i < a.count; i++) { vertex.fromBufferAttribute(a, i); if (nose.isSkinnedMesh) __catTestSkinVertex(nose, i, vertex); point.add(vertex.applyMatrix4(nose.matrixWorld)); }
-        point.multiplyScalar(1 / a.count).project(__catTestCamera);
+        const [start, count] = nose.userData.features.Nose;
+        for (let i = start; i < start+count; i++) { vertex.fromBufferAttribute(a, i); if (nose.isSkinnedMesh) __catTestSkinVertex(nose, i, vertex); point.add(vertex.applyMatrix4(nose.matrixWorld)); }
+        point.multiplyScalar(1 / count).project(__catTestCamera);
         return { x: (point.x + 1) / 2 * innerWidth, y: (1 - point.y) / 2 * innerHeight, uuid: k.root.uuid };
       });
     }
@@ -346,7 +351,8 @@ async function checkScene(browser, server, mobile) {
     console.log('PASS ' + label + ' animated cats');
   } finally { await test.context.close(); }
 }
-(async () => {
+module.exports = { checkRimsAndPaws };
+if (require.main === module) (async () => {
   const server = await f.server({ spawnSequence: ['orange', 'calico', 'black', 'tabby', 'orange', 'calico', 'black', 'tabby'] });
   const browser = await f.browser();
   try {

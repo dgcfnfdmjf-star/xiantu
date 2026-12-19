@@ -53,7 +53,7 @@ def material(part):
     return mat
 
 
-def sculpt(part, group, kind, rig):
+def sculpt(part, group, kind, rig, variants):
     # Store UVs and colour per corner. Weld only render duplicates that
     # follow exactly the same morph trajectory and skin influences.
     lookup, remap, keep = {}, [], []
@@ -87,14 +87,18 @@ def sculpt(part, group, kind, rig):
     mesh.materials.append(material(part))
     obj = bpy.data.objects.new(part['name'], mesh)
     group.objects.link(obj)
-    obj.shape_key_add(name='Basis', from_mix=False)
-    build = obj.shape_key_add(name=kind.title() + ' build', from_mix=False)
+    basis = obj.shape_key_add(name='Basis', from_mix=False)
+    keys = {'calico':basis}
+    for build, coords in variants.items():
+        key = obj.shape_key_add(name=build.title()+' build', from_mix=False)
+        for i, original in enumerate(keep):
+            key.data[i].co = point(coords[original])
+        key.value = float(kind==build)
+        keys[build] = key
     seat = obj.shape_key_add(name='Seat', from_mix=False)
-    seat.relative_key = build
+    seat.relative_key = keys[kind]
     for i, original in enumerate(keep):
-        build.data[i].co = point(part['xyz'][original])
         seat.data[i].co = point(part['seat'][original])
-    build.value = 1
     for frame, value in [(-2, 0), (-1, 1), (0, 0)]:
         seat.value = value
         seat.keyframe_insert('value', frame=frame)
@@ -241,11 +245,17 @@ def main():
     group = bpy.data.collections.new(kind.title()+' kitten')
     scene.collection.children.link(group)
     rig = None if args.mesh_only else skeleton(data['bind'], group)
-    for part in data['parts']:
-        obj = sculpt(part, group, kind, rig)
+    variants = {k:json.loads((args.source.parent/(k+'.json')).read_text())['parts']
+                for k in ('orange','black','tabby')}
+    for i,part in enumerate(data['parts']):
+        obj = sculpt(part, group, kind, rig, {k:v[i]['xyz'] for k,v in variants.items()})
         if not rig and 'fur' in obj.name.lower():
             obj.select_set(True)
             bpy.context.view_layer.objects.active = obj
+    # Change the path only after both materials have reused the same
+    # packed image. A relative path during construction defeats check_existing.
+    atlas, = [i for i in bpy.data.images if i.packed_file]
+    atlas.filepath = '//' + Path(atlas.filepath).name
     if frames:
         animate(rig, frames)
     scene.timeline_markers.new('Stand', frame=-2)
