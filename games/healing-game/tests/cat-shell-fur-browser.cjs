@@ -40,6 +40,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
       localStorage.setItem('healingGarden.journey.v1', JSON.stringify({ completed: [1] }));
     });
     const page = await context.newPage();
+    // Software WebGL may spend over 30 s compiling all shell layers at startup.
+    page.setDefaultTimeout(120000);
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push('console: ' + m.text()); });
     await page.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());

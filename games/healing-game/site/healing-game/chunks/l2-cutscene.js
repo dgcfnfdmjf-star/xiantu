@@ -274,7 +274,7 @@
   /* ------------------------------ Model ------------------------------
    * Island-local metres; y is height above the grass. Nothing here keeps state between calls. */
   /* Personal space at stage scale, measured by __l2Cutscene.bounds() without tails. Including the curved
-   * whiskers, the new coats reach about 0.42 m curled and 0.49 m in the chase. The procedural cats fit
+   * whiskers, the coats reach about 0.37 m curled and 0.50 m in the chase. The procedural cats fit
    * the same seats. Both the paths and the ring keep a 5% margin around the design radii below. */
   var BODY = 0.5, BODY_GLOW = 0.54, COMFORT = 1.05, PROC = 0.8, BUSH_R = 0.56, RIM = 4.55;
   // The pile sits in the widest clearing between three bushes; the play ring and the sleep hexagon both fit inside it.
@@ -1085,51 +1085,28 @@
     for (i = 0; i < st.flies.length; i++) if (st.flies[i].g.visible) st.flies[i].glow.material.opacity *= faceVeil(st.flies[i].glow.getWorldPosition(v));
   }
   /* ---- Rig layer (Blender coats) ----
-   * The exported rig is flat: every bone is a child of Root with an identity rest orientation, and the rest pose is
-   * the approved seated cat. Each frame goes rest -> Walk clip (time set from distance walked, mixer.update(0)) ->
-   * procedural offsets composed on top. Nothing is integrated, so a seek lands on the same pose as playback. */
-  // Rear end of the spine, in Body-bone space (glTF axes: +Y up the seated back, +Z towards the chest). Blender rest
-  // (0, 0.16, 0.10) minus the Body centre (0, 0.047, 0.235); the walking pelvis carries it to the top of the rump.
-  var RUMP = null, PROC_RUMP = null, TAIL_Q = null;
-  /* Tail (Blender coats). TailRoot's rest sits where the seated
-   * sculpt's tail leaves the right haunch: 0.155 model units off the midline. Seated that is right (the tail lies along
-   * the flank and round the paws, and the seated surface is drawn unskinned), but the Walk clip carries the same
-   * offset onto the standing cat, so the tail stuck out of the side of the hip. While the walking surface is up the
-   * bone is therefore re-seated every frame: root on the rump midline at the end of the spine (carried by the Body
-   * bone), and the rigid curl turned into the sagittal plane so it leaves the rump backwards, rises and hooks at the
-   * tip. TAIL_Q maps the rest curl (chord base->tip, bulge) onto chord = up, bulge = back; lean/sway/twist then
-   * rotate it about the root only - nothing translates the root off the body.
-   * New Walk assets also have TailMid/Tip; carry their authored delayed bends
-   * through the same root relocation instead of leaving the tail behind. */
+   * The standing bind and Walk share one frame. Each seek restores the bind
+   * before layering the seated cues or sampling Walk by distance travelled. */
+  var PROC_RUMP = null;
   function tailInit() {
-    if (RUMP) return;
-    RUMP = new T.Vector3(0, -0.135, -0.113); PROC_RUMP = new T.Vector3(0, 0.05, -0.272);
-    // Rest tail polyline from scripts/cat-walk/rig.py in glTF axes (x, z, -y): base, middle knot, tip.
-    var base = new T.Vector3(0.155, 0.137, -0.113), mid = new T.Vector3(0.292, 0.044, 0.092), tip = new T.Vector3(0.111, 0.056, 0.239);
-    var c = tip.clone().sub(base).normalize(), b = mid.clone().sub(base); b.addScaledVector(c, -b.dot(c)).normalize();
-    var from = new T.Matrix4().makeBasis(c, b, c.clone().cross(b)), to = new T.Matrix4().makeBasis(new T.Vector3(0, 1, 0), new T.Vector3(0, 0, -1), new T.Vector3(-1, 0, 0));
-    TAIL_Q = new T.Quaternion().setFromRotationMatrix(to.multiply(from.transpose()));
+    if (!PROC_RUMP) PROC_RUMP = new T.Vector3(0, 0.05, -0.272);
   }
-  // lean > 0 tips the raised tail back and down (a chase), yaw is the slow side-to-side sway, twist rolls the hook.
+  // The raised tail and delayed bends already come from Walk. Turn all
+  // three siblings about its animated socket to stream back in the chase.
   function rigTail(rig, lean, yaw, twist) {
-    var B = rig.by.Body.bone, Tr = rig.by.TailRoot;
-    rv2.copy(Tr.bone.position); rq2.copy(Tr.bone.quaternion).invert();
-    rv.copy(RUMP).multiply(B.scale).applyQuaternion(B.quaternion).add(B.position);
-    Tr.bone.position.copy(rv);
-    Tr.bone.quaternion.setFromEuler(re.set(-lean, yaw, twist, 'YXZ')).multiply(TAIL_Q).multiply(Tr.q);
-    rq2.premultiply(Tr.bone.quaternion);
-    ['TailMid', 'TailTip'].forEach(function (name) {
-      var joint = rig.by[name];
-      if (!joint) return; // original single-bone coats remain supported
-      joint.bone.position.sub(rv2).applyQuaternion(rq2).add(Tr.bone.position);
-      joint.bone.quaternion.premultiply(rq2);
-    });
+    var base = rig.by.TailRoot.bone;
+    rq2.setFromEuler(re.set(-lean, yaw, twist, 'YXZ'));
+    base.quaternion.premultiply(rq2);
+    for (var i = 0; i < 2; i++) {
+      var bone = (i ? rig.by.TailTip : rig.by.TailMid).bone;
+      bone.position.sub(base.position).applyQuaternion(rq2).add(base.position);
+      bone.quaternion.premultiply(rq2);
+    }
   }
   /* The procedural coats (white, glow and failed GLBs) have a fixed curled tail in the game. On stage the
    * tail bends through TAIL_N tapered links between joints that are placed each frame
    * along a curve in body space (so it follows the squash, the curl tilt and PROC with the body), link lengths kept
    * fixed outward from the root. Root joint = the rear pole of the torso ellipsoid, on the midline. */
-  var TAIL_LEAN = 0.1;
   var TAIL_N = 6, TAIL_LEN = 0.075, tailGeo = null;
   function buildTail(k) {
     if (!k.tail || !k.body || k.l2tail) return;
@@ -1175,7 +1152,7 @@
     }
     for (i = 0; i <= TAIL_N; i++) tl.joints[i].position.copy(p[i]);
   }
-  var RIG_BONES = ['Body', 'Head', 'TailRoot', 'FrontUpper.L', 'FrontLower.L', 'FrontPaw.L', 'FrontUpper.R', 'FrontLower.R', 'FrontPaw.R', 'Haunch.L', 'Haunch.R'];
+  var RIG_BONES = ['Body', 'Head', 'Pelvis', 'TailRoot', 'TailMid', 'TailTip', 'FrontUpper.L', 'FrontLower.L', 'FrontPaw.L', 'FrontUpper.R', 'FrontLower.R', 'FrontPaw.R', 'Haunch.L', 'Haunch.R'];
   var rq = null, rq2 = null, re = null, rv = null, rv2 = null;
   function boneKey(name) { return String(name).replace(/[^A-Za-z]/g, ''); } // three sanitizes "FrontUpper.L" to "FrontUpperL"
   function rigOf(k) {
@@ -1193,6 +1170,8 @@
     if (!rq) { rq = new T.Quaternion(); rq2 = new T.Quaternion(); re = new T.Euler(); rv = new T.Vector3(); rv2 = new T.Vector3(); }
     var pose = catPose.create(k);
     if (!pose) return null;
+    // create() has restored Head from the seated template to standing bind.
+    by.Head.p.copy(pose.head.position);
     k.l2rig = { all: all, by: by, walking: false, surface: false, weight: 0, pose: pose };
     return k.l2rig;
   }
@@ -1227,13 +1206,16 @@
     if (a < 0.002) a = 0; if (a > 0.998) a = 1;
     if (a < 1) {
       // Capture the seated head after the directed look/tuck so face details and fur turn together.
-      if (a === 0 && rig.walking) { act.stop(); rig.walking = false; } // stop() restores the seated bind pose
+      if (a === 0 && rig.walking) { act.stop(); rig.walking = false; }
       rigRest(rig);
-      rigLayers(k, rig, m, t, 0, 1);
+      var head = rig.pose.head;
+      if (head.userData.seat) head.position.fromArray(head.userData.seat);
+      rigLayers(k, rig, m, t, 0);
       // The seat is a separate bind. Drive its visible foreleg patch as well
       // as the keyed bones, keeping the supporting paw under the shoulder.
       var bat = m.bat * (1 - m.chase), groom = m.groom * (1 - bat);
-      var swipe = .97*bat + groom*(.97 + .08*Math.sin(7*t + ph)), support = .39*m.hop;
+      // The leap already lifts both paws. Leave some reach in the shoulder.
+      var swipe = (.97 - .22*m.hop)*bat + groom*(.97 + .08*Math.sin(7*t + ph)), support = .39*m.hop;
       var right = ph % 2.74 > 1.37;
       catPose.seat(rig.pose, m.motion, (1 - m.look) * (1 - m.curl) * (1 - m.groom) * soft, 0.4 + 0.6 * soft, {
         left: right ? support : swipe, right: right ? swipe : support, stretch: m.stretch,
@@ -1251,26 +1233,18 @@
       k.catMixer.update(0);
       rigKeep(rig);
       catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft);
-      rigLayers(k, rig, m, t, 1, a);
-      root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist},
+      rigLayers(k, rig, m, t, 1);
+      root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist, stand:a},
         function (d) { return printAt(k.castIndex, t, d); });
     }
     catPose.blend(rig.pose, a);
     rig.surface = a >= 0.5; rig.weight = a;
   }
-  // Bone layer on top of the clip (w = 1, walking endpoint) or of the seated rest (w = 0). `a` is the stand amount:
-  // below 1 the walking endpoint settles - hind end and rump sink, the chest tips up, the head draws back, the tail drops.
-  function rigLayers(k, rig, m, t, w, a) {
-    var ph = k.phase, side = k.phase % 2.74 > 1.37 ? 'R' : 'L', sgn = side === 'R' ? 1 : -1, surface = w > 0.5;
-    if (surface && a < 1) {
-      var q = 1 - a, n, low = ['HaunchL', 'HaunchR', 'RearUpperL', 'RearUpperR'], mid = ['RearLowerL', 'RearLowerR'];
-      rigTurn(rig, 'Body', -0.2 * q, 0, 0); rigMove(rig, 'Body', 0, -0.035 * q, -0.012 * q);
-      for (n = 0; n < low.length; n++) if (rig.by[low[n]]) rigMove(rig, low[n], 0, -0.06 * q, -0.01 * q);
-      for (n = 0; n < mid.length; n++) if (rig.by[mid[n]]) rigMove(rig, mid[n], 0, -0.014 * q, 0);
-      rigMove(rig, 'Head', 0, 0.03 * q, -0.045 * q);
-    }
-    // 2. Seated beats, layered on top. `s` fades them out as the Walk takes over; head and tail keep a little life.
-    var s = 1 - w, c = m.curl, hs = 1 - 0.6 * w, play = m.state === 'play' ? 1 : 0, st2 = surface ? 1 - a : 0;
+  // Sample the two endpoints independently. The seated shape already lowers
+  // the haunch and draws the head back while the stand amount falls.
+  function rigLayers(k, rig, m, t, w) {
+    var ph = k.phase, side = k.phase % 2.74 > 1.37 ? 'R' : 'L', sgn = side === 'R' ? 1 : -1;
+    var s = 1 - w, c = m.curl, hs = 1 - 0.6 * w, play = m.state === 'play' ? 1 : 0;
     var bat = m.bat * s * (1 - m.chase), str = m.stretch * s, gr = m.groom * s * (1 - bat);
     var breath = Math.sin(t * (1.5 - 0.6 * c) + ph), amp = (0.012 + 0.03 * c) * (0.4 + 0.6 * soft);
     var B = rig.by.Body.bone;
@@ -1294,10 +1268,10 @@
     rigMove(rig, 'Head', sgn * 0.035 * c, (-0.11 * c - 0.09 * str - 0.03 * gr) * hs, (0.05 * str + 0.03 * gr + 0.02 * c) * hs);
     // Tail: sway (quicker while playing), a lift in the stretch, wrapped close in sleep.
     var sway = Math.sin(t * (play ? 3.6 : 1.7) + ph) * (1 - 0.75 * c) * (0.4 + 0.6 * soft);
-    if (surface) {
+    if (w) {
       // Walking surface (skinned): tail up on the rump midline, a slow sway from the root, lower and streaming in the chase.
       var slow = Math.sin(t * 1.9 + ph) * (0.4 + 0.6 * soft);
-      rigTail(rig, TAIL_LEAN + 0.5 * m.chase + 0.35 * st2 + 0.05 * Math.sin(t * 1.3 + ph * 2), 0.2 * slow + 0.06 * m.tail, 0.1 * Math.sin(t * 1.9 + ph - 0.9));
+      rigTail(rig, 0.34 * m.chase + 0.05 * Math.sin(t * 1.3 + ph * 2), 0.2 * slow + 0.06 * m.tail, 0.1 * Math.sin(t * 1.9 + ph - 0.9));
     } else {
       // Seated sculpt: the tail already lies along the flank and round the paws, rooted in the haunch; only turn it there.
       rigTurn(rig, 'TailRoot', (-0.22 * str - 0.07 * play * Math.abs(sway)) * hs, (0.3 * sway + 0.1 * m.tail - 0.22 * c) * hs, 0.06 * sway * hs);
@@ -1340,6 +1314,9 @@
   }
   // Same derived pose as kittens.js updateOne, driven by the model instead of a state machine.
   function poseCat(k, m, t) {
+    // Keep the longer standing rig centred inside its reserved circle.
+    // Size is fixed for the whole shot, including the seated poses.
+    k.size = CAST[k.castIndex].size * (k.catVisual ? .87 : 1);
     // stride eases with the stand ramp (no instant leg cut-off); settle = the dip in the middle of a sit-down / stand-up.
     var c = m.curl, wob = TAU*m.dist/(.32*k.size*PROC) + k.phase, stride = clamp(m.stand || 0, 0, 1), settle = Math.sin(Math.PI * stride), idle = (1 - stride) * (1 - c), breathe = m.motion.breath * (0.4 + 0.6 * soft), i;
     // Procedural actors (white, glow, or any coat whose GLB failed) are a standing shape: PROC brings their length
@@ -1357,6 +1334,7 @@
       var seated = 1 - stride;
       k.root.scale.set(sc * (1 + c * 0.05), sc * (1 - c * 0.04 - m.crouch * 0.08 * seated - 0.025 * settle), sc * (1 + c * 0.05));
       k.catVisual.scale.y = 1; k.catVisual.position.y = 0;
+      k.catVisual.position.z = -.068 * k.catWalkScale * stride;
       k.catVisual.rotation.z = c * 0.07 * (k.phase % 2 > 1 ? 1 : -1);
       k.catVisual.rotation.x = 0;
       k.catVisual.rotation.y = 0;
@@ -1781,7 +1759,7 @@
           o.surface = +r.pose.stand.value.toFixed(4);
           var action = r.pose.uPaws.value;
           o.pawAction = action.x + action.y + action.z;
-          o.fur = r.pose.parts.filter(function (p) { return p.visible && p.geometry.index.count > 3000; }).length;
+          o.fur = r.pose.parts.filter(function (p) { return p.visible && /^Watercolor fur/.test(p.material.name); }).length;
           o.triangles = r.pose.parts.concat(r.pose.face).reduce(function (n, p) { return n + (p.visible ? p.geometry.index.count / 3 : 0); }, 0);
           o.face = r.pose.face.filter(function (f) { return f.visible; }).length;
           o.opaque = r.pose.parts.every(function (p) { return !p.material.transparent && p.material.opacity === 1; });
@@ -1794,7 +1772,7 @@
     },
     /* Tail probe for tests (seek-pure, read-only): per actor, in world metres at stage scale,
      * root = where the tail starts (TailRoot bone / first joint of the procedural chain), rump = the rear end of the
-     * spine on the body midline (Body bone carried to the tail base / rear pole of the torso ellipsoid),
+     * spine on the body midline (tail socket in Pelvis space / rear pole of the torso ellipsoid),
      * dist = |root - rump|, lat = sideways offset of the root from the body's midline plane, surf = distance from the
      * root to the nearest rendered body vertex (0 = on the skin), unit = metres per model unit, px = screen position. */
     tails: function () {
@@ -1802,13 +1780,20 @@
       var a = new T.Vector3(), b = new T.Vector3(), v = new T.Vector3(), seat = new T.Vector3(), ax = new T.Vector3(), sc = new T.Vector3();
       tailInit();
       H.island.updateMatrixWorld(true);
-      function r3(n) { return +n.toFixed(4); }
+      function r3(n) { return +n.toFixed(4) + 0; } // normalize signed zero after projection
       function arr(p) { return [r3(p.x), r3(p.y), r3(p.z)]; }
       return st.cats.map(function (k) {
         var o = { blender: !!(k.catVisual && k.l2rig), visible: k.root.visible, walking: false }, rig = k.l2rig, frame, surf = 9;
         if (o.blender) {
-          var B = rig.by.Body.bone, Tb = rig.by.TailRoot.bone;
-          a.setFromMatrixPosition(Tb.matrixWorld); b.copy(RUMP).applyMatrix4(B.matrixWorld); frame = B;
+          var pelvis = rig.by.Pelvis, rootJoint = rig.by.TailRoot, Tb = rootJoint.bone;
+          frame = pelvis.bone;
+          a.setFromMatrixPosition(Tb.matrixWorld);
+          b.copy(rootJoint.p).sub(pelvis.p).applyMatrix4(frame.matrixWorld);
+          // The seat is a shape key. Its tail socket is on the right haunch
+          // and the rear midline is on the seated trunk (master.py).
+          var seatMix = 1 - rig.weight + .52*rig.weight*(1 - rig.weight);
+          a.lerp(v.set(.162,.142,-.115).applyMatrix4(Tb.parent.matrixWorld), seatMix);
+          b.lerp(v.set(0,.142,-.167).applyMatrix4(Tb.parent.matrixWorld), seatMix);
           o.walking = rig.surface;
           k.catModel.traverse(function (m) {
             if (!m.isSkinnedMesh || !m.visible) return;

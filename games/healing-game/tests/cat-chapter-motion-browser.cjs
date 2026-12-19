@@ -4,7 +4,7 @@
 // The existing chapter suites separately cover wall-clock play, saves and framing.
 const assert = require('node:assert/strict');
 const f = require('./cat-models-fixture.cjs');
-const { measure } = require('./cat-gait-browser.cjs');
+const { measure, checkSurface } = require('./cat-gait-browser.cjs');
 
 // The authored stride has four offset support intervals. Include bends in
 // the same world-space measurement as straight travel, even on film seeks.
@@ -46,10 +46,7 @@ function checkStage(owner, tick, moving) {
     const ok = name.includes('Embed') ? gap <= 0 : gap < .015;
     if (!ok) throw Error(owner.root.name + ' tick ' + tick + ' ' + name + ' ' + gap);
   }
-  if (r.rimPairs < 1133 || r.chestPairs < 80 ||
-      Math.max(r.chestGap, r.hindGap, r.tailGap, r.rimGap) >= 1e-6) {
-    throw Error(owner.root.name + ' open seam at tick ' + tick);
-  }
+  checkSurface(r.surface, owner.root.name + ' tick ' + tick);
   return moving && stand === 1 ? r.paws : null;
 }
 
@@ -223,6 +220,7 @@ function springPoses() {
           lotus:{light:[3,3,3,3,3,3]}, snow:{lit:[],home:[]}}});
       const {page} = test;
       await page.addInitScript({content:'window.stageProbe = ' + measure.toString()});
+      await page.addInitScript({content:'window.checkSurface = ' + checkSurface.toString()});
       await page.addInitScript({content:'window.checkStage = ' + checkStage.toString()});
       if (scene === 'l2') {
         await page.goto(server.url + '?cutscene=1&mute=1');

@@ -42,7 +42,7 @@
       var geometry = node.geometry;
       if (!geometries.has(geometry)) {
         geometries.add(geometry);
-        ['position', 'uv', 'uv2', 'skinWeight'].forEach(function (name) {
+        ['position', 'normal', 'uv', 'uv2', 'skinWeight'].forEach(function (name) {
           var attribute = geometry.getAttribute(name);
           if (attribute) geometry.setAttribute(name, decoded(attribute));
         });
@@ -54,6 +54,20 @@
       if (shared) node.bind(shared, node.bindMatrix);
       else skeletons.push(node.skeleton);
       node.frustumCulled = false;
+    });
+    // Template bounds and selection use the familiar seated silhouette.
+    // The skeleton inverse binds still belong to the standing mesh.
+    scene.traverse(function (node) {
+      if (node.isBone && node.userData.seat) node.position.fromArray(node.userData.seat);
+      if (!node.isSkinnedMesh || !node.morphTargetDictionary || node.morphTargetDictionary.Seat !== 0) return;
+      var original = node.geometry;
+      var pair = { rest: fixedSurface(original, true), walk: fixedSurface(original, false) };
+      poseGeometries.set(pair.rest, pair);
+      poseGeometries.set(pair.walk, pair);
+      node.geometry = pair.rest;
+      node.material.morphTargets = false;
+      node.material.morphNormals = false;
+      node.material.needsUpdate = true;
     });
     return scene;
   }
@@ -70,12 +84,12 @@
     return box;
   }
 
-  function fixedSurface(original, walking) {
+  function fixedSurface(original, applyTarget) {
     var geometry = new T.BufferGeometry();
     geometry.setIndex(original.index);
     Object.keys(original.attributes).forEach(function (name) { geometry.setAttribute(name, original.attributes[name]); });
     original.groups.forEach(function (group) { geometry.addGroup(group.start, group.count, group.materialIndex); });
-    if (walking) ['position', 'normal'].forEach(function (name) {
+    if (applyTarget) ['position', 'normal'].forEach(function (name) {
       var delta = original.morphAttributes[name] && original.morphAttributes[name][0];
       if (!delta) return;
       var basis = decoded(original.attributes[name]), values = new Float32Array(basis.count * 3);
@@ -134,6 +148,7 @@
 
   function setWalk(scene, walking) {
     scene.traverse(function (node) {
+      if (node.isBone && node.userData.seat) node.position.fromArray(walking ? node.userData.stand : node.userData.seat);
       if (!node.isMesh) return;
       var pair = poseGeometries.get(node.geometry);
       if (pair) node.geometry = walking ? pair.walk : pair.rest;

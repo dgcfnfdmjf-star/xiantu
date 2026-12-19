@@ -1,6 +1,5 @@
-/* Pose the two surfaces of a Blender cat without changing its game actor.
- * The seated sculpt and corrected Walk have different binds. Keep the action
- * at full weight and blend the rendered endpoints with separate rise and settle cues. */
+/* Walk runs at full weight in standing bind space. Interpolate the drawn
+ * surface toward the seated shape without changing the gameplay actor. */
 (function (window) {
   'use strict';
   var P = window.GardenCatPose;
@@ -62,11 +61,15 @@
     // unchanged tracks, so restore its previous output before sampling again.
     var bones = [];
     k.catModel.traverse(function (b) {
-      if (!b.isBone || !/^(Body|Head|(Front|Rear)(Upper|Paw|Lower|Ankle)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
+      if (!b.isBone || !/^(Body|Head|Haunch\.?[LR]|(Front|Rear)(Upper|Paw|Lower|Ankle)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
       bones.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone(),
         walkP: b.position.clone(), walkQ: b.quaternion.clone(), walkS: b.scale.clone() });
     });
-    return (k.catMotion = { pose: pose, bones: bones, progress: 0, running: false });
+    // Aim a turning foot at the actual mid-stance point of this rig.
+    var pawZ = ['FrontPawL', 'FrontPawR', 'RearPawL', 'RearPawR'].map(function (name) {
+      return pose.bones[name].position.z;
+    });
+    return (k.catMotion = { pose: pose, bones: bones, pawZ: pawZ, progress: 0, running: false });
   }
 
   function restore(m, clip) {
@@ -76,6 +79,12 @@
       b.bone.quaternion.copy(clip ? b.walkQ : b.q);
       b.bone.scale.copy(clip ? b.walkS : b.s);
     }
+  }
+
+  function restoreSeat(m) {
+    restore(m, false);
+    var head = m.pose.head;
+    if (head.userData.seat) head.position.fromArray(head.userData.seat);
   }
 
   // Keep each contact in island space through support. During swing, blend
@@ -131,7 +140,7 @@
         }
         var tx = 0, tz = 0, a = 0;
         if (turning) {
-          var lead = k.catWalkStride*.30, center = rear ? -.164 : .136;
+          var lead = k.catWalkStride*.30, center = m.pawZ[i];
           a = curve*lead;
           var R = d/dyaw;
           tx = x*Math.cos(a) + center*Math.sin(a) + R*(1-Math.cos(a)) - x;
@@ -158,36 +167,32 @@
   }
   var up = new window.THREE.Vector3(0,1,0), turn = new window.THREE.Quaternion();
 
-  // Distribute reach through the chain. Since all the limb joints are
-  // siblings, rotating just the paw would pull it off the ankle socket.
+  // The deform joints are siblings. Rotate the whole bent leg about the
+  // shoulder/hip, distributing any small change in reach along the chain.
+  // Share some yaw with the limb so it meets the turned paw at the wrist.
+  var from = new window.THREE.Vector3(), to = from.clone(), reach = from.clone();
+  var bend = new window.THREE.Quaternion();
+  function steer(joint, pivot, weight) {
+    joint.position.sub(pivot).applyQuaternion(bend).add(pivot).addScaledVector(reach,weight);
+    joint.quaternion.premultiply(bend);
+  }
   function placeFoot(b, rear, side, paw, dx, dz, angle) {
+    var leg = rear ? 'Rear' : 'Front', upper = b[leg+'Upper'+side], pivot = upper.position;
+    from.subVectors(paw.position,pivot);
+    to.copy(from); to.x += dx; to.z += dz;
+    turn.setFromAxisAngle(up,.35*angle);
+    from.applyQuaternion(turn);
+    var extra = to.length() - from.length();
+    bend.setFromUnitVectors(from.normalize(),to.normalize()).multiply(turn);
+    reach.copy(to).multiplyScalar(extra);
+    upper.quaternion.premultiply(bend);
+    steer(b[leg+'Lower'+side],pivot,.48);
     if (rear) {
-      turn.setFromAxisAngle(up,angle);
-      var ankle = b['RearAnkle'+side];
-      ankle.position.sub(paw.position).applyQuaternion(turn).add(paw.position);
-      ankle.position.x += dx; ankle.position.z += dz;
-      ankle.quaternion.premultiply(turn);
-      var shin = b['RearLower'+side];
-      shin.position.x += dx*.45; shin.position.z += dz*.45;
-    } else {
-      var lower = b['FrontLower'+side], upper = b['FrontUpper'+side];
-      turn.setFromAxisAngle(up,angle*.31);
-      upper.position.sub(lower.position).applyQuaternion(turn).add(lower.position);
-      upper.quaternion.premultiply(turn);
-      lower.quaternion.premultiply(turn);
-      // Glide the scapula with the elbow on push-off, tucking it closer
-      // to the chest as the wrist extends. Keep their shared skin together.
-      var reach = P.smooth(.055,.219,paw.position.z);
-      // On an inside step the paw crosses under the chest. Let the elbow
-      // follow it farther in, or the reach pulls the wrist seam taut.
-      var inward = side === 'L' ? dx > 0 : dx < 0;
-      var lateral = dx*(.60-(inward ? .08 : .26)*reach), forward = dz*(.87-.06*reach);
-      upper.position.x += lateral; upper.position.z += forward;
-      lower.position.x += lateral; lower.position.z += forward;
-      turn.setFromAxisAngle(up,angle);
+      steer(b['Haunch'+side],pivot,.20);
+      steer(b['RearAnkle'+side],pivot,.79);
     }
     paw.position.x += dx; paw.position.z += dz;
-    paw.quaternion.premultiply(turn);
+    paw.quaternion.premultiply(turn.setFromAxisAngle(up,angle));
   }
 
   // A short toe curl leaves the grass, then opens into the reach. Preserve
@@ -222,19 +227,26 @@
     var b = pose.bones, scale = k.catWalkScale*k.size;
     flex(b, cycle, strength);
     var sn = Math.sin(here.yaw), cs = Math.cos(here.yaw);
+    // The stage centres the longer walking cat inside its personal space.
+    var origin = k.catVisual ? k.catVisual.position.z / k.catWalkScale : 0;
+    // During a cinematic rise the chest may still face the viewer.
+    // Ease onto the tangent as the body turns to take the first step.
+    var alignment = here.stand === undefined ? 1 : P.smooth(.6, 1, here.stand);
     for (var i = 0; i < 4; i++) {
       var rear = i >= 2, side = i%2 ? 'R' : 'L';
       var u = (cycle + (rear ? .25 : 0) + (i%2 ? .5 : 0)) % 1;
       if (u > .82) u -= 1;
-      var support = P.pulse(u, -.17, .092, .50, .735);
+      // Finish the swing before steering into a tight corner. Contact
+      // stays locked over the full mid-stance interval on either route.
+      var support = alignment * P.pulse(u, -.06, .098, .50, .735);
       if (!support) continue;
       var paw = b[(rear ? 'RearPaw' : 'FrontPaw') + side];
       var lead = (.30 - u)*k.catWalkStride;
       var q = sample(here.d + lead*scale), a = q.yaw-here.yaw;
-      var x = paw.position.x, z = paw.position.z-lead;
+      var x = paw.position.x, z = paw.position.z + origin - lead;
       var dx = (q.x-here.x)/scale, dz = (q.z-here.z)/scale;
       var tx = cs*dx - sn*dz + x*Math.cos(a) + z*Math.sin(a) - x;
-      var tz = sn*dx + cs*dz - x*Math.sin(a) + z*Math.cos(a) - paw.position.z;
+      var tz = sn*dx + cs*dz - x*Math.sin(a) + z*Math.cos(a) - paw.position.z - origin;
       a = Math.atan2(Math.sin(a), Math.cos(a));
       placeFoot(b, rear, side, paw, tx*support, tz*support, a*support);
     }
@@ -250,11 +262,13 @@
       m.running = false;
     }
     if (stand < 1) {
-      restore(m, false);
+      restoreSeat(m);
       var gaze = 1 - Math.max(.85*g.curl, g.hug || 0, .88*g.play);
       P.seat(m.pose, sample, strength * gaze, strength * (1 - .5*g.curl), g);
     }
     if (stand > 0) {
+      // On the first step give the mixer the standing Head, even if the
+      // preceding sample captured a seated head for this very frame.
       restore(m, m.running);
       if (!m.running) {
         action.reset().play();
@@ -287,7 +301,7 @@
     t = Number.isFinite(t) ? t : (m.time || 0) + dt;
     m.time = t;
     m.settling = !moving;
-    var duration = moving ? RISE : k.state === 'hug' ? .16 : SETTLE;
+    var duration = moving ? RISE : k.state === 'hug' ? .35 : SETTLE;
     m.progress = Math.max(0, Math.min(1, m.progress + (moving ? dt : -dt) / duration));
     if (m.progress < 1e-8) m.progress = 0;
     if (m.progress > 1 - 1e-8) m.progress = 1;
@@ -299,7 +313,7 @@
     m.stepDistance = speed*dt;
     if (k.kind && moving && speed > 0 && m.path && isFinite(m.path.yaw)) {
       var arc = Math.abs(k.yaw - m.path.yaw);
-      if (arc < .4) m.stepDistance = Math.max(m.stepDistance, .21*arc);
+      if (arc < .4) m.stepDistance = Math.max(m.stepDistance, .34*arc);
     }
     var rate = dt ? m.stepDistance/dt : speed;
     render(k, m, t, stand, rate * k.catWalkAction.getClip().duration / stride, dt, undefined, strength);
@@ -346,7 +360,7 @@
     if (!m) return false;
     var awake = Math.max(0, Math.min(1, cat.k || 0)), sleep = 1 - awake;
     var sample = P.sample(t, 1.7);
-    restore(m, false);
+    restoreSeat(m);
     P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
       { play: awake * .55, curl: sleep, stretch: 4*awake*sleep });
     P.blend(m.pose, 0);

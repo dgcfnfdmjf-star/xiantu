@@ -942,7 +942,8 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
       var K = { id: id, i: i, root: r, inner: inner, path: path, lookSide: Math.sign(path.at(.7).yaw - path.at(0).yaw),
         owner: null, stand: standIn(inner, KIT_COL[id]) };
       st.kits.push(K);
-      if (CM && CM.snowCat) CM.snowCat(id, inner, KIT_H, i * 2.39996).then(function (o) { if (o) { K.owner = o; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
+      // The longer standing cats pass side by side on the cabin apron.
+      if (CM && CM.snowCat) CM.snowCat(id, inner, .56, i * 2.39996).then(function (o) { if (o) { K.owner = o; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
     });
   }
   // Sample by absolute score time. The head looks into the bend ahead of

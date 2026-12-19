@@ -160,15 +160,18 @@
   function computeFurMask(geo) {
     var cached = maskCache.get(geo);
     if (cached) return cached;
-    var pos = geo.getAttribute('l2SeatPosition') || geo.getAttribute('position');
+    var standing = geo.getAttribute('position');
+    var pos = geo.getAttribute('l2SeatPosition') || standing;
     var nrm = geo.getAttribute('l2SeatNormal') || geo.getAttribute('normal');
     var normal = new T.Vector3();
     var si = geo.getAttribute('skinIndex');
     var sw = geo.getAttribute('skinWeight');
+    var anatomy = geo.getAttribute('catAnatomy');
     var count = pos.count;
     var maskArr = new Float32Array(count * 2); // (furLengthMask, ruffWeight)
 
     for (var i = 0; i < count; i++) {
+      if (anatomy && anatomy.getX(i) < 0) continue; // smooth eyeballs
       var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       // Three r128's CPU readers return the raw signed shorts for GLB normals.
       // Use the direction cosine so the ear rim stays distinct from its lining.
@@ -179,9 +182,9 @@
           var j = k === 0 ? si.getX(i) : k === 1 ? si.getY(i) : k === 2 ? si.getZ(i) : si.getW(i);
           var w = k === 0 ? sw.getX(i) : k === 1 ? sw.getY(i) : k === 2 ? sw.getZ(i) : sw.getW(i);
           if (j === 2) wHead += w;
-          else if (j === 19) wTail += w;
-          else if (j === 20 || j === 21) { wTail += w; wTailOuter += w; }
-          else if (j === 5 || j === 9 || j === 12 || j === 16) wPaw += w;
+          else if (j === 23) wTail += w;
+          else if (j === 24 || j === 25) { wTail += w; wTailOuter += w; }
+          else if (j === 9 || j === 14 || j === 17 || j === 22) wPaw += w;
         }
       }
 
@@ -228,6 +231,9 @@
         var downN = smoothstep(-0.25, -0.65, normal.y);
         mask *= (1 - (1 - soleY) * (0.55 + 0.45 * downN)) * smoothstep(0.010, 0.026, y);
       }
+      // Rear soles face the camera in Seat. Use their standing height
+      // to keep all twenty pads bare through the entire roll.
+      if (wPaw > 0.95) mask *= smoothstep(0.015, 0.053, standing.getY(i));
       maskArr[i * 2] = clamp(mask, 0, 1);
       maskArr[i * 2 + 1] = clamp(ruff, 0, 1);
     }
@@ -618,7 +624,7 @@
       var cnt = p.geometry.index.count;
       if (cnt > bestCount) { best = p; bestCount = cnt; }
     }
-    return bestCount >= 6000 ? best : null; // 5,254 tris = 15,762 indices (outer fur only)
+    return bestCount >= 6000 ? best : null;
   }
 
   function attachToPose(owner, pose) {

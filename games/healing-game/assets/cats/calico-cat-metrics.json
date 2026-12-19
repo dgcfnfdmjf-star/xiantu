@@ -1,119 +1,59 @@
 {
   "asset": "calico-cat",
-  "generator": "Blender kitten sculpt and Walk IK, bounded quantization, meshopt 1.3.0",
-  "blenderVersion": "4.3.2",
-  "triangles": 7362,
-  "triangleBudget": 7500,
+  "generator": "Healing Garden kitten B",
+  "triangles": 3000,
+  "triangleBudget": 3000,
   "trianglesByMaterial": {
-    "Watercolor fur · runtime atlas": 5254,
-    "Anatomical closures • transferred fur": 650,
-    "Hidden hind shins • approved coat": 216,
-    "Cat eyes · runtime": 576,
-    "Sepia facial detail": 216,
-    "Muted rose nose": 90,
-    "Soft eye catchlight": 120,
-    "Warm cream whiskers": 240
+    "Watercolor fur · runtime atlas": 2808,
+    "Cat eyes · runtime": 192
   },
-  "meshes": 7,
-  "drawCalls": 8,
-  "materials": 8,
-  "textures": 3,
-  "images": 3,
+  "meshes": 2,
+  "materials": 2,
+  "textures": 1,
   "textureResolutions": [
     [
-      1024,
-      1024
-    ],
-    [
-      256,
-      256
-    ],
-    [
-      128,
-      128
+      512,
+      512
     ]
   ],
   "allImagesEmbedded": true,
   "gltfUpAxis": "+Y",
   "gltfForwardAxis": "+Z",
   "pivot": "Ground origin (0,0,0)",
-  "seatedBounds": {
+  "standBounds": {
     "min": [
-      -0.24866481521042513,
-      0.001098666341135899,
-      -0.16809595019379253
+      -0.257,
+      0.001,
+      -0.6363528
     ],
     "max": [
-      0.3253273110141301,
-      0.880245368816187,
-      0.3134861293374432
+      0.257,
+      0.788,
+      0.5681031
     ]
   },
-  "height": 0.8791467024750511,
-  "landmarks": {
-    "crownY": 0.8192693868831447,
-    "chinY": 0.4739524521622364,
-    "crownToChinFraction": 0.3927864755094248,
-    "cheekWidth": 0.4976958525345622,
-    "hipWidth": 0.478530228583636,
-    "cheekToHipRatio": 1.0400510204081632,
-    "eyeWidthHeight": [
-      0.10998870815149389,
-      0.09799493392742709
+  "seatedBounds": {
+    "min": [
+      -0.267,
+      0.001,
+      -0.1688279
     ],
-    "eyeCenterXY": [
-      0.09500411999877927,
-      0.6240119632557146
-    ],
-    "catchlightWidthHeight": [
-      0.023438215277565844,
-      0.021088290047914016
-    ],
-    "forelegPivotHeightFraction": 0.25820491547193397,
-    "forepawWidth": 0.12588885158848842
-  },
-  "glbBytes": 311684,
-  "glbSha256": "bd0a0aae861c79bcf6d0072c15f58f0799a51e048293cd6ec939b324faab7a63",
-  "sourcePalette": {
-    "fur": "#fff4e6",
-    "belly": "#ffffff",
-    "patches": [
-      "#e58f45",
-      "#3b3238"
-    ],
-    "eyes": "#33262a"
-  },
-  "animation": {
-    "clip": "Walk",
-    "durationSeconds": 1.6,
-    "stride": 0.42,
-    "stanceFraction": 0.6,
-    "radius": 0.71,
-    "joints": 22,
-    "defaultPose": "Seated kitten with morph weights zero"
-  },
-  "approvedStaticSource": {
-    "commit": "8812ff565b29a0f57bdcb80698f6c8b950ca3965",
-    "glbBytes": 306212,
-    "glbSha256": "ba817c93a9af52fe301b315ee650815574ec9aa17be8358660b572cb79cdc786",
-    "triangles": 6886,
-    "sourceTriangles": 35280,
-    "originalAtlasSha256": "2e1eff12603ecf47b3b5ab68fa5448641615a5b5c32f9faa68a9509bc7cf9641"
-  },
-  "preservation": {
-    "originalFurTriangles": 5254,
-    "originalImageBytesUnchanged": false,
-    "eyesAndCatchlightsRetained": false,
-    "positionQuantizationMaxError": 1.5259254737998596e-05,
-    "uvQuantizationMaxError": 7.629510948348211e-06
-  },
-  "render": {
-    "engine": "Cycles CPU",
-    "samples": 32,
-    "resolution": [
-      768,
-      768
+    "max": [
+      0.3601843,
+      0.849,
+      0.2881031
     ]
   },
-  "license": "Original generated artwork for this repository; no external model or image dependencies."
+  "height": 0.848,
+  "shoulderJointY": 0.3404,
+  "hipJointY": 0.391,
+  "bones": 26,
+  "pose": "Seat",
+  "walk": {
+    "duration": 1.6,
+    "stride": 0.416,
+    "frames": 48
+  },
+  "glbBytes": 86864,
+  "glbSha256": "0a69d5b4627f00cfa503eeadc895a85516959159ff2e1fecd3c57849bf5c087a"
 }

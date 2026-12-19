@@ -91,11 +91,12 @@ class Package(unittest.TestCase):
             self.assertEqual(chunk, 0x4E4F534A)
             data = json.loads(asset[20:20 + length])
             # Core skinning with the locally bundled official meshopt decoder.
-            self.assertLessEqual(set(data.get('extensionsRequired', [])), {'KHR_mesh_quantization', 'EXT_meshopt_compression'})
+            self.assertLessEqual(set(data.get('extensionsRequired', [])), {'KHR_mesh_quantization', 'EXT_meshopt_compression', 'EXT_texture_webp'})
             self.assertTrue(data.get('skins'), 'walking cats must retain their deformation rig')
             self.assertEqual([clip.get('name') for clip in data.get('animations', [])], ['Walk'])
             self.assertTrue(data['animations'][0].get('channels'))
-            self.assertTrue(data['images'])
+            self.assertEqual([image['mimeType'] for image in data['images']], ['image/webp'])
+            self.assertEqual(sum(len(m['primitives']) for m in data['meshes']), 2)
             self.assertTrue(all('bufferView' in image and 'uri' not in image for image in data['images']))
             self.assertTrue(all('uri' not in buffer for buffer in data['buffers']))
             triangles = 0
@@ -103,11 +104,9 @@ class Package(unittest.TestCase):
                 for primitive in mesh['primitives']:
                     self.assertEqual(primitive.get('mode', 4), 4)
                     triangles += data['accessors'][primitive['indices']]['count'] // 3
-            self.assertGreater(triangles, 0)
-            # Keep the optimized runtime mesh; the retained 35k source is Blender-only.
-            self.assertLessEqual(triangles, 7500)
-        # Keep the animated cats close to the 1,149,404-byte seated baseline.
-        self.assertLess(total_bytes, 1_200_000)
+            self.assertGreaterEqual(triangles, 2400)
+            self.assertLessEqual(triangles, 3000)
+        self.assertLessEqual(total_bytes, 350_000)
 
     def test_working_site_cutscene_stays_out_of_release(self):
         chunks_dir = ROOT / 'site/healing-game/chunks'

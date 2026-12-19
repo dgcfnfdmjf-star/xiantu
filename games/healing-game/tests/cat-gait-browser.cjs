@@ -16,8 +16,8 @@ const captureFrames = process.env.CAT_GAIT_FRAMES === '1';
 // root; #110 models still exceed 0.024 at the front shoulder, 0.023 at the
 // wrist, and 0.058 at the tail root.
 const MAX_JOINT_GAP = 0.015;
-// Minimum embedding depth (negative signed distance) for detached hind-shin
-// endpoints inside Haunch/Body (proximal ring 0) and RearPaw (distal ring 6).
+// Both ends of all four limbs and the tail root must extend into another
+// closed surface. A positive signed distance means a detached joint.
 const MAX_SOCKET_EXPOSURE = 0.0;
 
 function measure(kind, gestures = false, pawsOnly = false) {
@@ -30,183 +30,28 @@ function measure(kind, gestures = false, pawsOnly = false) {
   const inverse = new THREE.Matrix4().copy(frame.parent.matrixWorld).invert();
   const modelInverse = new THREE.Matrix4().copy(k.catModel.matrixWorld).invert();
   const point = new THREE.Vector3(), seated = new THREE.Vector3();
-  const normBone = name => (name || '').replace(/[^a-zA-Z]/g, '');
-  const boneGroup = bn => {
-    if (bn === 'Body' || bn === 'Head') return 'Body';
-    if (bn.startsWith('Front') && bn.endsWith('L')) return 'FrontL';
-    if (bn.startsWith('Front') && bn.endsWith('R')) return 'FrontR';
-    if (bn.startsWith('Tail')) return 'Tail';
-    return bn;
-  };
-  const partOf = (node, i) => {
-    const w = node.geometry.attributes.skinWeight, j = node.geometry.attributes.skinIndex;
-    const vals = [w.getX(i), w.getY(i), w.getZ(i), w.getW(i)];
-    const idxs = [j.getX(i), j.getY(i), j.getZ(i), j.getW(i)];
-    let limb = null, limbW = 0, best = -1, bestBone = 'Body';
-    for (let s = 0; s < 4; s++) {
-      if (vals[s] <= 1e-5) continue;
-      const bn = normBone(node.skeleton.bones[idxs[s]]?.name);
-      if (vals[s] > best) { best = vals[s]; bestBone = bn; }
-      const g = boneGroup(bn);
-      if (g !== 'Body' && vals[s] > limbW) { limbW = vals[s]; limb = g; }
-    }
-    return limb || boneGroup(bestBone);
-  };
   if (!k.gaitMarkers) {
     k.gaitMarkers = {};
-    k.catModel.traverse(n=>{
-      if (!n.isSkinnedMesh || n.material.name !== 'Watercolor fur · runtime atlas') return;
-      const p=n.geometry.attributes.position,w=n.geometry.attributes.skinWeight,j=n.geometry.attributes.skinIndex;
-      for(let i=0;i<p.count;i++) {
-        for(const get of ['getX','getY','getZ','getW']) {
-          const bone=n.skeleton.bones[j[get](i)]?.name;
-          if(w[get](i)>.98 && /^(Front|Rear)Paw[.]?[LR]$/.test(bone)) {
-            (k.gaitMarkers[bone] ||= []).push({node:n,index:i,y:p.getY(i)}); break;
+    for (const node of k.catPose.parts) {
+      if (!node.visible) continue;
+      const {position, skinWeight, skinIndex} = node.geometry.attributes;
+      for (const index of new Set(node.geometry.index.array)) {
+        for (const get of ['getX','getY','getZ','getW']) {
+          const bone = node.skeleton.bones[skinIndex[get](index)].name;
+          if (skinWeight[get](index) > .98 && /^(Front|Rear)Paw[.]?[LR]$/.test(bone)) {
+            (k.gaitMarkers[bone] ||= []).push({node, index, y:position.getY(index)});
+            break;
           }
         }
       }
-    });
-    for(const bone of Object.keys(k.gaitMarkers)) k.gaitMarkers[bone]=k.gaitMarkers[bone].sort((a,b)=>a.y-b.y).slice(0,8);
-  }
-  if (!k.jointRig) {
-    let fur = null, cap = null, shin = null;
-    k.catModel.traverse(n => {
-      if (!n.isSkinnedMesh) return;
-      const mn = n.material?.name || '';
-      if (mn === 'Watercolor fur · runtime atlas') fur = n;
-      else if (mn === 'Anatomical closures • transferred fur') cap = n;
-      else if (mn === 'Hidden hind shins • approved coat') shin = n;
-    });
-    const furPos = fur.geometry.attributes.l2SeatPosition || fur.geometry.attributes.position;
-    const furIdx = fur.geometry.index.array;
-    const furPart = Array.from({length: furPos.count}, (_, i) => partOf(fur, i));
-    const capPart = cap ? Array.from({length: cap.geometry.attributes.position.count}, (_, i) => partOf(cap, i)) : [];
-    const capIdx = cap ? cap.geometry.index.array : [];
-    const grpTris = {}, capTris = {};
-    for (let t = 0; t < furIdx.length; t += 3) {
-      const g = furPart[furIdx[t]];
-      (grpTris[g] ||= []).push(furIdx[t], furIdx[t + 1], furIdx[t + 2]);
     }
-    for (let t = 0; t < capIdx.length; t += 3) {
-      const g = capPart[capIdx[t]];
-      (capTris[g] ||= []).push(capIdx[t], capIdx[t + 1], capIdx[t + 2]);
-    }
-    const largestBoundaryLoop = g => {
-      const tris = grpTris[g] || [], keys = new Map(), vidW = new Map(), ecnt = new Map();
-      for (let i = 0; i < tris.length; i++) {
-        const v = tris[i];
-        if (vidW.has(v)) continue;
-        const key = `${Math.round(furPos.getX(v)*2000)},${Math.round(furPos.getY(v)*2000)},${Math.round(furPos.getZ(v)*2000)}`;
-        if (!keys.has(key)) keys.set(key, v);
-        vidW.set(v, keys.get(key));
-      }
-      for (let i = 0; i < tris.length; i += 3) {
-        const a = vidW.get(tris[i]), b = vidW.get(tris[i + 1]), c = vidW.get(tris[i + 2]);
-        for (const [u, v] of [[a, b], [b, c], [c, a]]) {
-          const ek = u < v ? `${u},${v}` : `${v},${u}`;
-          ecnt.set(ek, (ecnt.get(ek) || 0) + 1);
-        }
-      }
-      const adj = new Map();
-      for (const [ek, cnt] of ecnt) {
-        if (cnt !== 1) continue;
-        const [u, v] = ek.split(',').map(Number);
-        if (!adj.has(u)) adj.set(u, []);
-        if (!adj.has(v)) adj.set(v, []);
-        adj.get(u).push(v); adj.get(v).push(u);
-      }
-      const seen = new Set(); let best = [];
-      for (const u of adj.keys()) {
-        if (seen.has(u)) continue;
-        const stack = [u], loop = []; seen.add(u);
-        while (stack.length) {
-          const cur = stack.pop(); loop.push(cur);
-          for (const nb of adj.get(cur)) if (!seen.has(nb)) { seen.add(nb); stack.push(nb); }
-        }
-        if (loop.length > best.length) best = loop;
-      }
-      return best;
-    };
-    // Sample the same shoulder and elbow bands after the Hermite chest compression.
-    const shoulder = {}, hip = {};
-    for (const s of ['L', 'R']) {
-      const loop0 = largestBoundaryLoop('Front' + s).filter(v => furPos.getY(v) >= 0.256);
-      const set = new Set(loop0);
-      for (let i = 0; i < furPos.count; i++) {
-        if (furPart[i] === 'Front' + s && furPos.getY(i) >= 0.276) set.add(i);
-      }
-      shoulder[s] = [...set];
-      hip[s] = largestBoundaryLoop('Haunch' + s);
-    }
-    const tailRoot = largestBoundaryLoop('Tail');
-    const edgeSets = { upperArmL: [], upperArmR: [], elbowL: [], elbowR: [], wristL: [], wristR: [] };
-    const seenEdge = new Set();
-    for (let t = 0; t < furIdx.length; t += 3) {
-      const vs = [furIdx[t], furIdx[t + 1], furIdx[t + 2]];
-      for (const [a, b] of [[vs[0], vs[1]], [vs[1], vs[2]], [vs[2], vs[0]]]) {
-        const pa = furPart[a];
-        if (pa !== furPart[b] || (pa !== 'FrontL' && pa !== 'FrontR')) continue;
-        const ek = a < b ? `${a},${b}` : `${b},${a}`;
-        if (seenEdge.has(ek)) continue;
-        seenEdge.add(ek);
-        const midY = 0.5 * (furPos.getY(a) + furPos.getY(b));
-        const restLen = Math.hypot(furPos.getX(a)-furPos.getX(b), furPos.getY(a)-furPos.getY(b), furPos.getZ(a)-furPos.getZ(b));
-        const s = pa.endsWith('L') ? 'L' : 'R';
-        if (midY > .224 && midY <= .30) {
-          // The separate Walk collar is longer than the fused bib even
-          // before skinning. Use each bind's own lengths at that endpoint.
-          const p = fur.geometry.attributes.position;
-          const walkLen = Math.hypot(p.getX(a)-p.getX(b), p.getY(a)-p.getY(b), p.getZ(a)-p.getZ(b));
-          edgeSets['upperArm' + s].push([a, b, restLen, walkLen]);
-        } else if (midY >= 0.145 && midY <= 0.224) edgeSets['elbow' + s].push([a, b, restLen]);
-        else if (midY >= 0.06 && midY < 0.145) edgeSets['wrist' + s].push([a, b, restLen]);
-      }
-    }
-    // Determine L/R halves of HindShins (56 verts per side = 7 rings x 8 verts)
-    const shinPos = shin ? (shin.geometry.attributes.l2SeatPosition || shin.geometry.attributes.position) : null;
-    const shinSide = { L: 0, R: 1 };
-    if (shinPos && shinPos.count === 112) {
-      let mx = 0; for (let i = 0; i < 56; i++) mx += shinPos.getX(i);
-      if (mx > 0) { shinSide.L = 1; shinSide.R = 0; }
-    }
-    for (const s of ['L', 'R']) {
-      if (!shoulder[s].length || !hip[s].length || !tailRoot.length || !edgeSets['elbow'+s].length || !edgeSets['wrist'+s].length) throw Error('Missing anatomical landmarks: '+s);
-    }
-    k.jointRig = { fur, cap, shin, grpTris, capTris, shoulder, hip, tailRoot, edgeSets, shinSide };
-    if (gestures && !pawsOnly) {
-      // Match physical rim copies by their shared Walk bind, never proximity
-      // in the presented frame. A detached cap must remain detectable.
-      const keys = new Map(), pairs = [];
-      for (const mesh of [fur, cap]) {
-        const { position, skinIndex } = mesh.geometry.attributes;
-        for (const v of new Set(mesh.geometry.index.array)) {
-          const name = mesh.skeleton.bones[skinIndex.getX(v)].name;
-          if (!/^(Body|Haunch|RearPaw|Front|Tail)/.test(name)) continue;
-          const key = [name, position.getX(v), position.getY(v), position.getZ(v)].join(',');
-          if (mesh === fur) keys.set(key, v);
-          else if (keys.has(key)) pairs.push([keys.get(key), v]);
-        }
-      }
-      k.jointRig.pairs = pairs;
-      // Independent of the closure caps: the bib and forelegs are a single
-      // surface in the seated sculpt, but are separate pieces in the Walk.
-      const chest = new Map(), seam = [];
-      const bindKey = v => [furPos.getX(v), furPos.getY(v), furPos.getZ(v)].join(',');
-      for (const v of new Set(furIdx)) if (furPart[v] === 'Body') chest.set(bindKey(v), v);
-      for (const v of new Set(furIdx)) {
-        if (!furPart[v].startsWith('Front')) continue;
-        const bib = chest.get(bindKey(v));
-        if (bib !== undefined) seam.push([v, bib]);
-      }
-      const hip = new Map(), hind = [], tail = [];
-      for (const v of new Set(furIdx)) if (furPart[v].startsWith('Haunch')) hip.set(bindKey(v), v);
-      for (const v of new Set(furIdx)) {
-        const match = hip.get(bindKey(v));
-        if (match === undefined) continue;
-        if (furPart[v] === 'Tail') tail.push([v, match]);
-        if (furPart[v] === 'Body' || furPart[v].startsWith('RearPaw')) hind.push([v, match]);
-      }
-      Object.assign(k.jointRig, {seam, hind, tail});
+    if (Object.keys(k.gaitMarkers).length !== 4) throw Error('Missing one of the four paw surfaces');
+    for (const points of Object.values(k.gaitMarkers)) {
+      if (points.length < 8) throw Error('Insufficient paw landmarks');
+      points.sort((a,b) => a.y - b.y);
+      // A stable set for slip, including the actual pads. Test the whole
+      // underside for clearance as different toes lead through toe-off.
+      points.length = Math.max(8, points.filter(p => p.y < .015).length);
     }
   }
   k.catModel.traverse(n=>{if(n.isSkinnedMesh)n.skeleton.update();});
@@ -215,7 +60,7 @@ function measure(kind, gestures = false, pawsOnly = false) {
   const paws={};
   for(const [name,markers] of Object.entries(k.gaitMarkers)) {
     const sum=new THREE.Vector3();let min=Infinity;
-    for(const m of markers) {
+    for(const [i,m] of markers.entries()) {
       point.fromBufferAttribute(m.node.geometry.attributes.position,m.index);
       __catTestSkinVertex(m.node,m.index,point);
       if (m.node.l2stand && m.node.l2stand.value < 1) {
@@ -225,12 +70,86 @@ function measure(kind, gestures = false, pawsOnly = false) {
         point.lerp(seated, 1 - standAt(m.node.l2stand.value, attrs, m.index));
       }
       point.applyMatrix4(m.node.matrixWorld).applyMatrix4(inverse);
-      sum.add(point);min=Math.min(min,point.y-frame.position.y);
+      if (i < 8) sum.add(point);
+      min=Math.min(min,point.y-frame.position.y);
     }
-    paws[name]={p:sum.divideScalar(markers.length).toArray(),min,vertices:markers.length};
+    paws[name]={p:sum.divideScalar(8).toArray(),min,vertices:markers.length};
   }
   if (pawsOnly) return paws;
-  // Skin all vertices of Fur, Closures, and HindShins into catModel space (glTF model units)
+  // Inspect the actual indexed triangles. Each closed tube has a pole,
+  // rings with one duplicate UV column, then the other pole. Weld only
+  // those known UV copies, keeping them as pairs for every posed sample.
+  if (!k.jointRig) {
+    const fur = k.catPose.parts.find(n => n.material.name === 'Watercolor fur · runtime atlas');
+    const {position, l2SeatPosition:rest, normal, l2SeatNormal} = fur.geometry.attributes;
+    const index = fur.geometry.index.array, charts = fur.userData.charts;
+    const shells = ['Torso','Neck','Tail','Front.L','Front.R','Rear.L','Rear.R',
+      'FrontPaw.L','FrontPaw.R','RearPaw.L','RearPaw.R'];
+    const parts = {}, pairs = [], bands = {}, elbows = [];
+    const distance = (attr, a, b) => point.fromBufferAttribute(attr,a).distanceTo(seated.fromBufferAttribute(attr,b));
+    const bend = (attr, a, b, c) => Math.hypot(...['getX','getY','getZ'].map(get =>
+      attr[get](b) - (attr[get](a)+attr[get](c))*.5));
+    let pairedEdges = 0, normalGap = 0;
+    for (const name of shells) {
+      const [start, count, width] = charts[name];
+      const rings = (count-2)/width, last = start+count-1, tris = [], edges = new Map();
+      if (!Number.isInteger(rings) || rings < 2 || width < 4 || last >= position.count)
+        throw Error('Invalid ring chart: ' + name);
+      const ring = i => Math.ceil((i-start)/width); // 1-based. Poles are 0 and rings+1.
+      const weld = i => (i-start) % width === 0 && i !== start ? i-width+1 : i;
+      const has = i => start <= i && i <= last;
+      for (let i = start+1; i < last; i += width) {
+        const j = i+width-1;
+        pairs.push([i,j]);
+        for (const attr of [normal, l2SeatNormal]) {
+          point.fromBufferAttribute(attr,i).normalize();
+          seated.fromBufferAttribute(attr,j).normalize();
+          normalGap = Math.max(normalGap,point.distanceTo(seated));
+        }
+      }
+      for (let t = 0; t < index.length; t+=3) {
+        const tri = [index[t], index[t+1], index[t+2]];
+        if (!tri.some(has)) continue;
+        if (!tri.every(has)) throw Error('Triangle crossing the boundary of ' + name);
+        tris.push(...tri);
+        for (let j = 0; j < 3; j++) {
+          const a = weld(tri[j]), b = weld(tri[(j+1)%3]);
+          if (a === b) throw Error('Degenerate edge: ' + name);
+          const key = Math.min(a,b)*position.count + Math.max(a,b);
+          const edge = edges.get(key);
+          if (!edge) edges.set(key, {a,b,paired:false});
+          else if (edge.paired || edge.a !== b) throw Error('Non-manifold edge: ' + name);
+          else edge.paired = true;
+        }
+      }
+      if (edges.size !== 3*rings*(width-1) || [...edges.values()].some(e => !e.paired))
+        throw Error('Open or missing surface: ' + name);
+      pairedEdges += edges.size;
+      parts[name] = {start, last, tris};
+      if (!/^(Front|Rear)\./.test(name)) continue;
+      const side = name.at(-1), front = name.startsWith('Front');
+      // Cover every limb edge. Split the bands midway between the layers
+      // at shoulder/elbow/wrist (3/7/12) and hip/knee/hock (3/8/13).
+      if (rings < (front ? 13 : 14)) throw Error('Missing joint support ring: ' + name);
+      for (const {a,b} of edges.values()) {
+        const layer = (ring(a)+ring(b))*.5;
+        const region = front ? (layer < 5 ? 'arm' : layer < 9.5 ? 'elbow' : 'wrist')
+          : (layer < 5.5 ? 'thigh' : layer < 10.5 ? 'knee' : 'hock');
+        // Keep the cycle spread measurement on the two longitudinal
+        // spans of each three-ring hind joint. Circumferential edges
+        // and diagonals contribute to the all-edge extension check.
+        const span = Math.abs(a-b) === width &&
+          (Math.abs(layer-8) === .5 || Math.abs(layer-13) === .5);
+        (bands[region+side] ||= []).push([a,b,distance(rest,a,b),distance(position,a,b),span]);
+      }
+      if (front) for (let j=0; j<width-1; j++) {
+        const b = start+1+6*width+j, a = b-width, c = b+width;
+        elbows.push([a,b,c,bend(rest,a,b,c),bend(position,a,b,c)]);
+      }
+    }
+    k.jointRig = {fur, parts, bands, pairs, elbows, normalGap, pairedEdges};
+  }
+  // Skin the actual coat, including the closed leg roots and sole rings.
   const skinMeshToModel = node => {
     const pos = node.geometry.attributes.position, attrs = node.geometry.attributes;
     const outArr = new Float32Array(pos.count * 3);
@@ -251,40 +170,22 @@ function measure(kind, gestures = false, pawsOnly = false) {
   };
   const jr = k.jointRig;
   const furP = skinMeshToModel(jr.fur);
-  const capP = jr.cap ? skinMeshToModel(jr.cap) : null;
-  const shinP = jr.shin ? skinMeshToModel(jr.shin) : null;
-
-  let rimGap = 0, chestGap = 0, hindGap = 0, tailGap = 0;
-  if (gestures) {
-    for (const [f, c] of jr.pairs) {
-      rimGap = Math.max(rimGap, Math.hypot(furP[3*f]-capP[3*c], furP[3*f+1]-capP[3*c+1], furP[3*f+2]-capP[3*c+2]));
-    }
-    const attrs = jr.fur.geometry.attributes, t = k.catPose.stand.value;
-    if (t < 1) {
-      // At rest this is the distance on the drawn skin. During a blend
-      // isolate the seated contribution: the two Walk sides separate
-      // intentionally and are joined by the individually tested caps.
-      const seatVertex = (i, p) => {
-        p.fromBufferAttribute(attrs.l2SeatPosition, i);
-        GardenCatPose.seatPoint(k.catPose, p, attrs.catAnatomy, i);
-        const w = standAt(t, attrs, i);
-        return p.multiplyScalar(1 - w);
-      };
-      function seamGap(pairs) {
-        let gap = 0;
-        for (const [a, b] of pairs) gap = Math.max(gap, seatVertex(a, point).distanceTo(seatVertex(b, seated)));
-        return gap;
-      }
-      chestGap = seamGap(jr.seam);
-      hindGap = seamGap(jr.hind);
-      tailGap = seamGap(jr.tail);
-    }
+  const stand = k.catPose.stand.value;
+  const distance = (a,b) => Math.hypot(furP[3*a]-furP[3*b],furP[3*a+1]-furP[3*b+1],furP[3*a+2]-furP[3*b+2]);
+  let seamGap = 0;
+  for (const [a,b] of jr.pairs) seamGap = Math.max(seamGap, distance(a,b));
+  // Elbows now have three continuous rings. Detect a raised spike
+  // relative to the authored curvature in each bind, along every column.
+  let elbowDeviation = 0;
+  for (const [a,b,c,rest,walk] of jr.elbows) {
+    const mid = i => furP[3*b+i] - (furP[3*a+i]+furP[3*c+i])*.5;
+    elbowDeviation = Math.max(elbowDeviation, Math.hypot(mid(0),mid(1),mid(2)) - (rest + stand*(walk-rest)));
   }
 
-  // Build flat triangle buffer + AABBs for a closed part (Fur + Closure cap)
+  // Build flat triangle buffers and AABBs for signed-distance queries.
   const buildSurface = g => {
-    const ft = jr.grpTris[g] || [], ct = jr.capTris[g] || [];
-    const nTri = (ft.length + ct.length) / 3;
+    const ft = jr.parts[g].tris;
+    const nTri = ft.length / 3;
     const v = new Float32Array(nTri * 9), bb = new Float32Array(nTri * 6);
     let mMinX = Infinity, mMinY = Infinity, mMinZ = Infinity, mMaxX = -Infinity, mMaxY = -Infinity, mMaxZ = -Infinity;
     let ti = 0;
@@ -306,7 +207,6 @@ function measure(kind, gestures = false, pawsOnly = false) {
       }
     };
     pushTris(ft, furP);
-    if (capP) pushTris(ct, capP);
     return { nTri, v, bb, box: [mMinX, mMaxX, mMinY, mMaxY, mMinZ, mMaxZ] };
   };
   const RAYS = [[1, .371, .127], [-.213, 1, .419], [.317, -.229, 1]].map(d => {
@@ -380,84 +280,54 @@ function measure(kind, gestures = false, pawsOnly = false) {
     return (inside ? -1 : 1) * Math.sqrt(bestSq);
   };
 
-  // The signed-distance surfaces exist in the fully extended bind.
-  // On the fused sculpt test actual shoulder, elbow and wrist edges.
-  const extended = k.catPose.stand.value === 1;
-  const bodySurf = extended && buildSurface('Body');
-  const joints = {};
-  const maxOutside = (verts, arr, surf) => {
-    let m = -Infinity;
-    for (const vi of verts) {
-      const sd = signedDistToSurface(arr[vi*3], arr[vi*3+1], arr[vi*3+2], surf);
-      if (sd > m) m = sd;
-    }
-    return m;
+  const body = buildSurface('Torso'), joints = {};
+  // The two fan centres are inside the torso and paw respectively.
+  // Use the actual skinned positions, also during the transition to sit.
+  const socket = (name, vertex, target) => {
+    const p = 3*vertex;
+    const d = signedDistToSurface(furP[p], furP[p+1], furP[p+2], target);
+    if (!Number.isFinite(d)) throw Error('Invalid socket sample: ' + name);
+    joints[name+'Embed'] = d;
+    joints[name] = Math.max(0,d);
   };
-  const maxEdgeStretch = edges => {
-    let m = 0;
-    for (const [a, b, rest, walk] of edges) {
-      const l0 = walk === undefined ? rest : rest + k.catPose.stand.value * (walk - rest);
-      const l = Math.hypot(furP[a*3]-furP[b*3], furP[a*3+1]-furP[b*3+1], furP[a*3+2]-furP[b*3+2]);
-      if (l - l0 > m) m = l - l0;
+  socket('tailRoot', jr.parts.Tail.start, body);
+  for (const side of ['L','R']) {
+    const fore = jr.parts['Front.'+side], hind = jr.parts['Rear.'+side];
+    socket('shoulder'+side, fore.start, body);
+    socket('hip'+side, hind.start, body);
+    socket('frontFoot'+side, fore.last, buildSurface('FrontPaw.'+side));
+    socket('ankle'+side, hind.last, buildSurface('RearPaw.'+side));
+  }
+  for (const [name, edges] of Object.entries(jr.bands)) {
+    let longest = -Infinity, extra = 0;
+    for (const [a,b,rest,walk,span] of edges) {
+      const d = distance(a,b);
+      if (span) longest = Math.max(longest,d);
+      extra = Math.max(extra,d - (rest + stand*(walk-rest)));
     }
-    return m;
-  };
-  for (const s of ['L', 'R']) {
-    joints['elbow' + s] = maxEdgeStretch(jr.edgeSets['elbow' + s]);
-    joints['wrist' + s] = maxEdgeStretch(jr.edgeSets['wrist' + s]);
-    if (!extended) {
-      joints['shoulder' + s] = maxEdgeStretch(jr.edgeSets['upperArm' + s]);
-      continue;
-    }
-    joints['shoulder' + s] = Math.max(0, maxOutside(jr.shoulder[s], furP, bodySurf));
-    const hipSd = maxOutside(jr.hip[s], furP, bodySurf);
-    joints['hip' + s] = Math.max(0, hipSd);
-    if (shinP) {
-      const si = jr.shinSide[s];
-      const haSurf = buildSurface('Haunch' + s);
-      const rpSurf = buildSurface('RearPaw' + s);
-      let r0Max = -Infinity;
-      for (let i = 0; i < 8; i++) {
-        const vi = si * 56 + i;
-        const sdH = signedDistToSurface(shinP[vi*3], shinP[vi*3+1], shinP[vi*3+2], haSurf);
-        const sdB = signedDistToSurface(shinP[vi*3], shinP[vi*3+1], shinP[vi*3+2], bodySurf);
-        const sdU = Math.min(sdH, sdB);
-        if (sdU > r0Max) r0Max = sdU;
-      }
-      joints['thigh' + s] = Math.max(0, r0Max);
-      joints['thighEmbed' + s] = r0Max;
-      let r6Max = -Infinity;
-      for (let i = 0; i < 8; i++) {
-        const vi = si * 56 + 48 + i;
-        const sdP = signedDistToSurface(shinP[vi*3], shinP[vi*3+1], shinP[vi*3+2], rpSurf);
-        if (sdP > r6Max) r6Max = sdP;
-      }
-      joints['ankle' + s] = Math.max(0, r6Max);
-      joints['ankleEmbed' + s] = r6Max;
-      // Hind knee (rings 1-2-3) & hock (rings 3-4-5) longitudinal edge lengths
-      const ringEdgeMax = rings => {
-        let mx = 0;
-        for (const r of rings) for (let c = 0; c < 8; c++) {
-          const a = (si*56 + r*8 + c)*3, b = (si*56 + (r+1)*8 + c)*3;
-          const d = Math.hypot(shinP[a]-shinP[b], shinP[a+1]-shinP[b+1], shinP[a+2]-shinP[b+2]);
-          if (d > mx) mx = d;
-        }
-        return mx;
-      };
-      joints['kneeEdge' + s] = ringEdgeMax([1, 2]);
-      joints['hockEdge' + s] = ringEdgeMax([3, 4]);
+    joints[name] = extra;
+    if (/^(knee|hock)/.test(name)) {
+      if (!(longest > 0)) throw Error('Missing longitudinal edges: ' + name);
+      joints[name.slice(0,-1)+'Edge'+name.at(-1)] = longest;
     }
   }
-  if (extended) joints.tailRoot = Math.max(0, maxOutside(jr.tailRoot, furP, bodySurf));
-
-  if (gestures) return { paws, rimGap, rimPairs: jr.pairs.length, chestGap, chestPairs: jr.seam.length,
-    hindGap, hindPairs: jr.hind.length, tailGap, tailPairs: jr.tail.length, joints };
-  return {kind,x:k.x,z:k.z,yaw:k.yaw,phase:k.catWalkAction.time/k.catWalkAction.getClip().duration,
+  const surface = {closed:Object.keys(jr.parts).length, pairedEdges:jr.pairedEdges, seamCopies:jr.pairs.length,
+    seamGap, normalGap:jr.normalGap, elbowSamples:jr.elbows.length, elbowDeviation};
+  if (gestures) return { paws, joints, surface };
+  return {kind,surface,x:k.x,z:k.z,yaw:k.yaw,phase:k.catWalkAction.time/k.catWalkAction.getClip().duration,
     stand:k.catStand ?? (k.catWalkActive ? 1 : 0),active:k.catWalkActive,moving:k.moving,speed:k.catWalkSpeed,actual:k.catWalkActualSpeed,
     hz:k.catWalkAction.getEffectiveTimeScale()/k.catWalkAction.getClip().duration,
     stride:k.catWalkStride*k.catWalkScale*k.size,paws,joints};
 }
-module.exports = { measure, MAX_JOINT_GAP, MAX_SOCKET_EXPOSURE };
+// Also serialized into the chapter and transition probes by Playwright.
+function checkSurface(surface, label) {
+  if (surface.closed !== 11 || !surface.pairedEdges || !surface.seamCopies ||
+      !(surface.seamGap < 1e-6) || !(surface.normalGap < 1e-6) ||
+      !surface.elbowSamples || !(surface.elbowDeviation < .005))
+    throw Error(label + ' open seam or elbow spike ' + JSON.stringify(surface));
+}
+
+module.exports = { measure, checkSurface, MAX_JOINT_GAP, MAX_SOCKET_EXPOSURE };
 if (require.main === module) (async()=>{
   const server=await f.server({root:process.env.CAT_GAIT_SITE,spawnSequence:[...f.kinds,...f.kinds]});
   const browser=await f.browser();const result={diagnosticOnly:evidenceOnly,jointThreshold:MAX_JOINT_GAP,cats:[]};
@@ -480,7 +350,9 @@ if (require.main === module) (async()=>{
           __catTestScene.updateMatrixWorld(true);gaitRenderer.call(__catTestRenderer,__catTestScene,camera);
         };
       });
-      const GAP_KEYS = ['shoulderL','shoulderR','elbowL','elbowR','wristL','wristR','hipL','hipR','thighL','thighR','ankleL','ankleR','tailRoot'];
+      const paired = names => names.flatMap(name => [name+'L', name+'R']);
+      const sockets = ['tailRoot', ...paired(['shoulder', 'hip', 'frontFoot', 'ankle'])];
+      const GAP_KEYS = [...sockets, ...paired(['arm', 'elbow', 'wrist', 'thigh', 'knee', 'hock'])];
       for(const kind of kinds) {
         if(captureFrames) f.fs.mkdirSync(f.path.join(out,kind+'-frames'),{recursive:true});
         await page.evaluate(kind=>{
@@ -504,7 +376,7 @@ if (require.main === module) (async()=>{
             await page.screenshot({path:f.path.join(out,kind+'-walk-'+String(nextShot*25).padStart(2,'0')+'.png')});nextShot++;
           }
           if(row.stand === 1 && row.joints) {
-            const frameMax = Math.max(...GAP_KEYS.map(k => row.joints[k] ?? 0));
+            const frameMax = Math.max(...GAP_KEYS.map(k => row.joints[k]));
             if(frameMax > worstGapSeen) {
               worstGapSeen = frameMax;
               await page.screenshot({path:f.path.join(out,kind+'-worst-joint.png')});
@@ -512,7 +384,13 @@ if (require.main === module) (async()=>{
           }
         }
         const slip=[],clearance=[],hz=[],cadence=[];
-        const jointMax={}, jointWorstPhase={}, socketMaxEmbed={thighL:-Infinity,thighR:-Infinity,ankleL:-Infinity,ankleR:-Infinity};
+        const jointMax={}, jointWorstPhase={}, socketMaxEmbed={};
+        const surface = {...rows[0].surface};
+        for (const row of rows) {
+          for (const key of ['normalGap','seamGap','elbowDeviation'])
+            surface[key] = Math.max(surface[key], row.surface[key]);
+        }
+        for (const key of sockets) socketMaxEmbed[key] = Math.max(...rows.map(r => r.joints[key+'Embed']));
         const edgeSeries={kneeEdgeL:[],kneeEdgeR:[],hockEdgeL:[],hockEdgeR:[]};
         for(const gk of GAP_KEYS){jointMax[gk]=0;jointWorstPhase[gk]=0;}
         for(let i=1;i<rows.length;i++) {
@@ -521,15 +399,13 @@ if (require.main === module) (async()=>{
           cadence.push(Math.abs(advance*b.stride-traveled));hz.push(b.hz);
           if(b.stand === 1 && b.joints) {
             for(const gk of GAP_KEYS) {
-              const val = b.joints[gk] ?? 0;
+              const val = b.joints[gk];
+              if (!Number.isFinite(val)) throw Error('Missing joint: ' + gk);
               if(val > jointMax[gk]) { jointMax[gk] = val; jointWorstPhase[gk] = b.phase; }
             }
-            for(const ek of Object.keys(socketMaxEmbed)) {
-              const v = b.joints[ek.replace(/(L|R)$/, 'Embed$1')];
-              if(Number.isFinite(v) && v > socketMaxEmbed[ek]) socketMaxEmbed[ek] = v;
-            }
             for(const ek of Object.keys(edgeSeries)) {
-              if(Number.isFinite(b.joints[ek])) edgeSeries[ek].push(b.joints[ek]);
+              if (!Number.isFinite(b.joints[ek])) throw Error('Missing edge: ' + ek);
+              edgeSeries[ek].push(b.joints[ek]);
             }
           }
           for(const [bone,paw] of Object.entries(b.paws)) {
@@ -546,17 +422,18 @@ if (require.main === module) (async()=>{
         }
         const hindEdgeSpan = {};
         for(const [ek, vals] of Object.entries(edgeSeries)) {
-          if(!vals.length) continue;
+          assert(vals.length, kind + ': no standing edge samples for ' + ek);
           const sorted = [...vals].sort((x,y)=>x-y);
           const med = sorted[Math.floor(sorted.length/2)];
           hindEdgeSpan[ek] = { median: med, max: sorted.at(-1), excessOverMedian: sorted.at(-1) - med };
         }
         const maxJointGap = Math.max(...GAP_KEYS.map(gk => jointMax[gk]));
         const worstJoint = GAP_KEYS.reduce((best, gk) => jointMax[gk] > jointMax[best] ? gk : best, GAP_KEYS[0]);
-        const metrics={kind,samples:rows.length,contactSamples:slip.length,slip:f.summarize(slip),maxSlip:Math.max(...slip),
+        const metrics={kind,surface,samples:rows.length,contactSamples:slip.length,slip:f.summarize(slip),maxSlip:Math.max(...slip),
           minSoleHeight:Math.min(...clearance),maxSoleHeight:Math.max(...clearance),cadenceError:Math.max(...cadence),hz:f.summarize(hz),
           maxJointGap,worstJoint,worstJointPhase:jointWorstPhase[worstJoint],joints:jointMax,jointWorstPhase,socketMaxEmbed,hindEdgeSpan,screenshots:nextShot};
         if(!evidenceOnly) {
+          checkSurface(surface, kind);
           assert.equal(Object.keys(rows[0].paws).length,4,kind+': measure all four actual paw surfaces');
           assert(slip.length>100,kind+': enough real planted-paw samples');
           assert(metrics.slip.p95<.035,kind+': planted paws do not skate '+JSON.stringify(metrics));
@@ -567,7 +444,7 @@ if (require.main === module) (async()=>{
           assert(metrics.maxJointGap < MAX_JOINT_GAP,
             `${kind}: joint gap ${metrics.worstJoint}=${metrics.maxJointGap.toFixed(4)} at phase=${metrics.worstJointPhase.toFixed(3)} exceeds ${MAX_JOINT_GAP} model units (${JSON.stringify(jointMax)})`);
           for(const [sk, sd] of Object.entries(socketMaxEmbed)) {
-            assert(sd <= MAX_SOCKET_EXPOSURE, `${kind}: hind shin socket ${sk} exposed (${sd.toFixed(4)} > ${MAX_SOCKET_EXPOSURE})`);
+            assert(sd <= MAX_SOCKET_EXPOSURE, `${kind}: socket ${sk} exposed (${sd.toFixed(4)} > ${MAX_SOCKET_EXPOSURE})`);
           }
           for(const [ek, span] of Object.entries(hindEdgeSpan)) {
             assert(span.excessOverMedian < MAX_JOINT_GAP, `${kind}: hind joint ${ek} stretch ${span.excessOverMedian.toFixed(4)} exceeds ${MAX_JOINT_GAP}`);

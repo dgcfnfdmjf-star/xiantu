@@ -1,0 +1,81 @@
+===== python3 scripts/checksums.py =====
+Checksum mismatch: QA/v286891-test-intro.cjs
+
+===== npm test | failure and summary lines =====
+ℹ tests 5
+ℹ pass 5
+ℹ fail 0
+FAIL v2868107-test-heal-guard
+FAIL v286894-test-heal-batch2
+FAIL v286890-test-heal-batch1
+FAIL v286887-test-sword-batch3
+FAIL v286845-test-cultivation-batch spawnSync /opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node ETIMEDOUT
+ℹ tests 20
+ℹ pass 20
+ℹ fail 0
+Ran 11 tests in 5.280s
+176 game regression scripts + rate-limit, save/error and wrapper-tool suites + packaging tests; failed: 5
+
+===== Individual reruns | script name and exit status =====
+v286845-test-cultivation-batch 0
+v2868107-test-heal-guard 1
+v286894-test-heal-batch2 1
+v286890-test-heal-batch1 1
+v286887-test-sword-batch3 1
+
+===== node xiantu-v2831-scroll/QA/v286845-test-cultivation-batch.cjs =====
+PASS cultivation batch: original upgrade/feed parity, caps, stock/cost/realm guards, tutorial timers and once-only rewards, premium capture cancellation and item priority
+
+===== git archive 685a8ea | comparison with local reruns =====
+v2868107-test-heal-guard.cjs:48:135 normalized logs identical=True, two fields only=True, sha256=11eb1337da1803306d7ec76d51983f441faa592c710c00df48fc3221e8072411
+v286887-test-sword-batch3.cjs:30:50 normalized logs identical=True, two fields only=True, sha256=46203ba0619181ffd9488ec3a8d3cde2d964cbd6d42841cf67add12e2d3ac873
+v286890-test-heal-batch1.cjs:17:113 normalized logs identical=True, two fields only=True, sha256=922fe939874d99d49bb120cc1a3c591233afbd6d29efe94b41c51b43b3fb4b9f
+v286894-test-heal-batch2.cjs:25:109 normalized logs identical=True, two fields only=True, sha256=9d81e20125979eec7a066bfd23632bd82375aa085a1f22def3978efe421da3be
+
+===== v2868107-test-heal-guard | assertion and location lines =====
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+    at Object.<anonymous> (/workspace/xiantu/xiantu-v2831-scroll/QA/v2868107-test-heal-guard.cjs:48:135)
+
+===== v286887-test-sword-batch3 | assertion and location lines =====
+AssertionError [ERR_ASSERTION]: 追魂一剑 mechanics and RNG identical
+    at Object.<anonymous> (/workspace/xiantu/xiantu-v2831-scroll/QA/v286887-test-sword-batch3.cjs:30:50)
+
+===== v286890-test-heal-batch1 | assertion and location lines =====
+AssertionError [ERR_ASSERTION]: 凝露诀 original HP/MP/turn/RNG parity
+    at Object.<anonymous> (/workspace/xiantu/xiantu-v2831-scroll/QA/v286890-test-heal-batch1.cjs:17:113)
+
+===== v286894-test-heal-batch2 | assertion and location lines =====
+AssertionError [ERR_ASSERTION]: 凝露诀 original combat parity
+    at Object.<anonymous> (/workspace/xiantu/xiantu-v2831-scroll/QA/v286894-test-heal-batch2.cjs:25:109)
+
+===== npm run test:browser | partial run summary =====
+    Test timeout of 135000ms exceeded.
+    Test timeout of 45000ms exceeded.
+    Error: locator.evaluate: Test timeout of 45000ms exceeded.
+  2 failed
+    tests/browser/alchemy-show.spec.cjs:12:1 › a late frame hides the herb trails until the next replay
+    tests/browser/alchemy-show.spec.cjs:22:1 › alchemy stage shows one pill per pill made, thunder only on a full x10, and keeps materials exact
+  1 interrupted
+    tests/browser/duel-layers.spec.cjs:202:3 › illustrated duel layers match the original pixels in desktop duel
+  157 did not run
+  10 passed (10.1m)
+
+===== Alchemy tests, rerun =====
+
+> xiantu@28.68.126 test:browser
+> playwright test --output=/workspace/work/stand/extra-browser --timeout=180000 tests/browser/alchemy-show.spec.cjs:12 tests/browser/alchemy-show.spec.cjs:22 --grep late frame|alchemy stage
+
+
+Running 2 tests using 1 worker
+
+(node:25558) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 tests/browser/alchemy-show.spec.cjs:12:1 › a late frame hides the herb trails until the next replay (1.9m)
+  ✓  2 tests/browser/alchemy-show.spec.cjs:22:1 › alchemy stage shows one pill per pill made, thunder only on a full x10, and keeps materials exact (1.3m)
+
+  2 passed (3.5m)
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const T = require('../vendor/three-r128/three.min.js');
 const { unpackGLB, ready } = require('./decode-cat-glb.cjs');
+const { checkStand, checkStride, checkCollection } = require('./cat-stand-assets.cjs');
 const root = path.resolve(__dirname, '..');
 const kinds = ['orange', 'calico', 'black', 'tabby'];
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -218,9 +219,15 @@ function checkRestSurfaces(bytes, expected, kind) {
 }
 function check(bytes, expected, kind) {
   const asset = readGLB(bytes), { gltf, accessor, worlds } = asset;
-  const rest = checkRestSurfaces(bytes, expected, kind);
-  assert.equal(rest.triangles, 7362, `${kind}: kitten fur, refitted face and internal closures`);
-  assert((gltf.extensionsRequired || []).every(name => ['KHR_mesh_quantization','EXT_meshopt_compression'].includes(name)), 'only the bundled compression and standard quantization extensions');
+  const standing = gltf.nodes.some(n => n.extras?.standPose);
+  let rest;
+  if (standing) {
+    rest = checkStand(asset,kind);
+  } else {
+    rest = checkRestSurfaces(bytes, expected, kind);
+    assert.equal(rest.triangles, 7362, `${kind}: kitten fur, refitted face and internal closures`);
+  }
+  assert((gltf.extensionsRequired || []).every(name => ['KHR_mesh_quantization','EXT_meshopt_compression','EXT_texture_webp'].includes(name)), 'bundled meshopt, WebP and standard quantization only');
   assert(gltf.skins?.length, `${kind}: real skin rig`);
   assert.equal(gltf.animations?.length, 1, `${kind}: one exported walk clip`);
   const clip = gltf.animations[0]; assert.equal(clip.name, 'Walk');
@@ -252,6 +259,7 @@ function check(bytes, expected, kind) {
   assert(Number.isFinite(stride) && stride > .1 && stride < 1, 'physical cycle stride exported for speed matching');
   const walkRadius = gltf.nodes.map(n => n.extras?.catWalkRadius).find(Number.isFinite) ?? gltf.scenes[gltf.scene || 0].extras?.catWalkRadius;
   assert(Number.isFinite(walkRadius) && walkRadius > .3 && walkRadius < 1, 'sampled animated radius exported for visual collision bounds');
+  if (standing) rest.gait = checkStride(asset, stride, rest.profile.height);
   let skinned = 0;
   for (let ni = 0; ni < gltf.nodes.length; ni++) {
     const node = gltf.nodes[ni]; if (node.mesh === undefined || !worlds[ni]) continue;
@@ -279,6 +287,7 @@ if (require.main === module) ready.then(() => {
   const expected = JSON.parse(fs.readFileSync(path.join(__dirname, 'cat-seated-rest.json')));
   const results = kinds.map(kind => check(fs.readFileSync(path.join(root, kind + '-cat.glb')), expected.cats[kind], kind));
   const bytes = results.reduce((n, a) => n + a.bytes, 0);
+  if (results.some(r => r.rest.gait)) checkCollection(results);
   assert(bytes <= 1200000, 'four animated cats stay within 1.20 MB including skin and animation');
-  console.log(JSON.stringify({ baseline: expected.baseline, totalBytes: bytes, assets: results }, null, 2));
+  console.log(JSON.stringify({ baseline: 'kitten-B', totalBytes: bytes, assets: results }, null, 2));
 }).catch(error => { console.error(error); process.exitCode = 1; });
