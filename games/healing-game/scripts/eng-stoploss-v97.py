@@ -533,7 +533,7 @@ replace(
       wisps.push({ g: g, wings: wings, glow: glow, type: i, slot: i, phase: i * Math.PI / 3, cooldown: 0 });
     });
     var stone = new T.MeshLambertMaterial({ color: 0xa4b9bd });
-    var baseGeo = new T.CylinderGeometry(.38, .48, .16, 8), stemGeo = new T.CylinderGeometry(.12, .2, .55, 8);
+    var baseGeo = window.GardenFlora.slab(.38, .48, .16, 9), stemGeo = new T.CylinderGeometry(.12, .2, .55, 8);
     [[-3.7, .7], [0, 3.8], [3.7, .7]].forEach(function (p) {
       var g = new T.Group(); g.position.set(p[0], H.TOP_Y, p[1]);
       var base = new T.Mesh(baseGeo, stone); base.position.y = .08; g.add(base);

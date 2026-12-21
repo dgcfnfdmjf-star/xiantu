@@ -32,7 +32,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
   var TOP=.25,PATH=[[.55,4.35],[.15,3.15],[-.25,1.9],[.55,.7],[.1,-.6],[-.45,-1.75],[-.5,-2.3]];
   var CABIN={x:-.5,z:-3.05},PINES=[[-2.05,-3.85,1],[1.85,-4.0,.9],[4.1,-.55,.95],[-4.2,-.55,.9],[-3.0,3.25,.85],[3.25,2.95,.8]];
   // Island colours in snow (original V5 hex -> deep moonlit winter night hex for crisp cat & lantern contrast). Anything not listed keeps its colour.
-  var WINTER={0xa9dcb2:0x637aa8,0xe6b8a2:0x586694,0xc6a0c0:0x4b5885,0xc4e8ff:0x5c80b4,0xd8cde6:0x8294bc,0x86c993:0x586d98,0xd6c6e2:0x7c8fb8,
+  var WINTER={0xa9dcb2:0x637aa8,0xe6b8a2:0x586694,0xc6a0c0:0x4b5885,0xc4e8ff:0x5c80b4,0xd8cde6:0x8294bc,0x86c993:0x586d98,
     0xffc4d8:0xa4b8dc,0xffd3e2:0x98aed4,0xf7b6cf:0x8ca3cc,0xa9846f:0x524548,0xffeaf2:0x9cb4da};
   var EMISSIVE={0x4a2034:0x161f38,0x403048:0x18213d};
   function $(id){return document.getElementById(id);}
@@ -68,15 +68,11 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     group=new T.Group();group.name='snow-lantern-night';group.visible=false;H.island.add(group);
     var snowWhite=lambert(0xd4e2f7,{emissive:0x121b34}),dark=lambert(0x274d4c,{emissive:0x09141d}),wood=lambert(0x885738,{emissive:0x2c160a}),woodDark=lambert(0x523424);
     var dummy=new T.Object3D(),i;
-    // Snowy pines: one instanced mesh for the green tiers, one for their snow caps (2 draw calls).
-    var tier=new T.ConeGeometry(1,1,7),cap=new T.ConeGeometry(1,1,7);tier.translate(0,.5,0);cap.translate(0,.5,0);
-    var tiers=new T.InstancedMesh(tier,dark,PINES.length*3),caps=new T.InstancedMesh(cap,snowWhite,PINES.length*3);
-    PINES.forEach(function(p,j){for(var k=0;k<3;k++){var s=p[2],w=(.62-k*.15)*s,h=(.7-k*.08)*s,y=TOP+(.25+k*.42)*s;
-      dummy.position.set(p[0],y,p[1]);dummy.rotation.set(0,j+k,0);dummy.scale.set(w,h,w);dummy.updateMatrix();tiers.setMatrixAt(j*3+k,dummy.matrix);
-      dummy.position.y=y+h*.42;dummy.scale.set(w*.72,h*.6,w*.72);dummy.updateMatrix();caps.setMatrixAt(j*3+k,dummy.matrix);}});
-    var trunks=new T.InstancedMesh(new T.CylinderGeometry(.07,.1,.3,5),woodDark,PINES.length);
-    PINES.forEach(function(p,j){dummy.position.set(p[0],TOP+.15*p[2],p[1]);dummy.rotation.set(0,0,0);dummy.scale.set(p[2],p[2],p[2]);dummy.updateMatrix();trunks.setMatrixAt(j,dummy.matrix);});
-    tiers.name='snow-pines';group.add(tiers);group.add(caps);group.add(trunks);
+    // Snowy pines (flora.js): trunk, five skirts of boughs and their snow in one instanced draw, plus a soft foot shade.
+    var pines=new T.InstancedMesh(window.GardenFlora.pine(),lambert(0xffffff,{emissive:0x0c1522,vertexColors:true}),PINES.length);
+    PINES.forEach(function(p,j){dummy.position.set(p[0],TOP,p[1]);dummy.rotation.set((j%3-1)*.035,j*1.9,(j%2?1:-1)*.03);dummy.scale.set(p[2],p[2]*(1+.05*(j%3-1)),p[2]);dummy.updateMatrix();pines.setMatrixAt(j,dummy.matrix);});
+    pines.name='snow-pines';pines.frustumCulled=false;group.add(pines);
+    group.add(window.GardenFlora.contacts(PINES.map(function(p){return [p[0],p[1],.95*p[2],.8];}),TOP+.006,H.glowTex));
     // The cabin: warm wood, a snow-laden roof and a glowing window that faces the default camera (+z).
     cabin=new T.Group();cabin.name='snow-cabin';cabin.position.set(CABIN.x,TOP,CABIN.z);group.add(cabin);
     mesh(new T.BoxGeometry(1.3,.8,1),wood,cabin,0,.4,0);
@@ -376,6 +372,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
   function replay(){if(!canPlay()||!R.finished(progress()))return;practice=R.normalize(null);pendingFinale=false;sync();render();H.toast('再走一程 · 收藏与成长都保留，这次只为看灯',2600);}
   // Snapshot every island/scene material we tint so leaving the level restores the exact original values.
   function tint(on){
+    window.GardenFlora.season(on?'snow':'');
     if(on){
       saved=[];var seen=[];
       function take(m){if(!m||seen.indexOf(m)>=0||!m.color)return;var hex=m.color.getHex();if(WINTER[hex]===undefined)return;seen.push(m);

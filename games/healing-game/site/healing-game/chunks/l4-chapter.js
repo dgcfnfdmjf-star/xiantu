@@ -84,7 +84,7 @@
     var wood = new T.MeshLambertMaterial({ color: 0xc9b292 }), stone = new T.MeshLambertMaterial({ color: 0xdce6d1 });
     var poleGeo = new T.CylinderGeometry(.045, .06, 1.9, 6), barGeo = new T.BoxGeometry(.85, .07, .07);
     var shellGeo = new T.CylinderGeometry(.19, .33, .48, 8, 1, true), cordGeo = new T.CylinderGeometry(.012, .012, .36, 4);
-    var leafGeo = new T.PlaneGeometry(.18, .36), beadGeo = new T.SphereGeometry(.065, 6, 4), baseGeo = new T.CylinderGeometry(.38, .47, .12, 8);
+    var leafGeo = new T.PlaneGeometry(.18, .36), beadGeo = new T.SphereGeometry(.065, 6, 4), baseGeo = window.GardenFlora.slab(.38, .47, .12, 5);
     var coords = [[-2.8,1.2],[-2.4,-1.6],[0,-2.9],[2.5,-1.5],[2.9,1.2],[0,2.8]];
     R.tones.forEach(function (tone, i) {
       var g = new T.Group(); g.position.set(coords[i][0], H.TOP_Y, coords[i][1]);

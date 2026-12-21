@@ -264,6 +264,8 @@ exec((ROOT / 'scripts/perf-particles-audio.py').read_text())
 exec((ROOT / 'scripts/holo-card-v96.py').read_text())
 # Level 7 「鸢鸢春信」 (V9.7) after the cards: it adds card 7's reveal and the album count.
 exec((ROOT / 'scripts/l7-chapter-v97.py').read_text())
+# Modelled grass, stone and trees (src/flora.js), after every pass that matches the V5 island text.
+exec((ROOT / 'scripts/foliage-v97.py').read_text())
 # V9.7 engineering stop-loss: 8-node telemetry, WebGL contextlost recovery, fur quality UI.
 exec((ROOT / 'scripts/telemetry-webgl-v97.py').read_text())
 # V9.7 engineering stop-loss: split non-first-screen chapters/cutscenes/L7 assets & attach ?v=hash.

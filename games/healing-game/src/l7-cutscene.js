@@ -164,9 +164,12 @@
     H.island.traverseVisible(function (o) {
       var m = o.material;
       if (!o.isMesh || o.isSkinnedMesh || !m || !m.isMeshLambertMaterial || m.transparent) return;
-      if (!st.toons[m.uuid]) st.toons[m.uuid] = new T.MeshToonMaterial({ color: m.color, map: m.map,
-        gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity, side: m.side,
-        vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
+      if (!st.toons[m.uuid]) {
+        st.toons[m.uuid] = new T.MeshToonMaterial({ color: m.color, map: m.map,
+          gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity, side: m.side,
+          vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
+        if (m.userData.flora) m.userData.flora(st.toons[m.uuid]);
+      }
       st.painted.push([o, m]); o.material = st.toons[m.uuid];
     });
   }
