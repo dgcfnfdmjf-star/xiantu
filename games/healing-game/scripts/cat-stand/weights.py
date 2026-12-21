@@ -13,7 +13,8 @@ def landmarks(name):
     if name=='Neck':
         return [(0,'Chest'),(1,'Chest'),(2,'Neck'),(4,'Head'),(6,'Head')]
     if name=='Tail':
-        return [(0,'Pelvis'),(2,'TailRoot'),(5,'TailRoot'),(9,'TailMid'),(14,'TailTip'),(18,'TailTip')]
+        # Fractions .11 to .28, .5, .75 and 1 of the thirteen tail rows.
+        return [(0,'Pelvis'),(2,'TailRoot'),(3,'TailRoot'),(6,'TailMid'),(9,'TailTip'),(12,'TailTip')]
     # Percentages painted along longitudinal rows. Spread the transfer
     # over several rings so a planted paw can turn independently of the
     # shoulder without pulling the entire change into one strip of UVs.

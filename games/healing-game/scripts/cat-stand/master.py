@@ -3,6 +3,15 @@ import numpy as np
 
 KINDS = ('orange', 'calico', 'black', 'tabby')
 SEAT_HEAD = np.array([0., .619, .080])
+# Shoulder to rump over withers height. A short kitten trunk, see
+# docs/cat-proportions. The tail keeps its exit point on the shorter rump.
+LENGTH = 1.12
+TAIL_SHIFT = 1.32-LENGTH
+TAIL_ROWS = 13
+# Seated hind feet sit beside the haunch, not splayed out like slippers.
+REAR_SEAT_X = .186
+# Horizontal scale of every paw, toe and pad about its own centre.
+PAW = .9
 
 def bind(kind):
     h = .46
@@ -21,17 +30,22 @@ def bind(kind):
             ('RearUpper',.115,.85*shoulder,-.215),
             ('Haunch',.127,.315+lift,-.225),
             ('RearLower',.129,.236+lift*.7,-.148),
-            ('RearAnkle',.121,.123+lift*.3,-.284),
+            ('RearAnkle',.121,.123+lift*.3,-.262),
             ('RearPaw',.115,.045,-.209)]:
             joints[name+'.'+side] = [sign*x,y,z]
-    joints.update(TailRoot=[0,.36+lift,.182-1.32*shoulder+.014], TailMid=[.026,.43+lift,-.565],
-                  TailTip=[.08,.57+lift,-.60])
+    shift = TAIL_SHIFT*shoulder
+    joints.update(TailRoot=[0,.36+lift,.182-LENGTH*shoulder+.014], TailMid=[.026,.43+lift,-.565+shift],
+                  TailTip=[.08,.57+lift,-.60+shift])
     assert len(joints) == 26
     return joints
 
 
-def tube(rows, count):
-    """Each row contains a centre and two radial vectors, oriented along travel."""
+def tube(rows, count, egg=0.):
+    """Each row contains a centre and two radial vectors, oriented along travel.
+
+    A positive egg narrows the first radius on the side of the second one,
+    giving an egg-shaped section with its broad end opposite.
+    """
     vertices = [rows[0][0]]
     uv = [[.5, 0]]
     faces = []
@@ -39,7 +53,8 @@ def tube(rows, count):
     for i, (centre, a, b) in enumerate(rows[1:-1]):
         for j in range(count+1):  # split only the UV meridian
             angle = (j % count) * (2*np.pi/count)
-            vertices.append(np.array(centre) + np.cos(angle)*np.array(a) + np.sin(angle)*np.array(b))
+            vertices.append(np.array(centre) + np.cos(angle)*(1-egg*np.sin(angle))*np.array(a)
+                            + np.sin(angle)*np.array(b))
             uv.append([j/count, (i+1)/(n+1)])
             if j == count:
                 continue
@@ -77,20 +92,20 @@ def girth(kind, z):
 
 
 def trunk(kind):
-    # Withers and croup are level. A shallow quartic arch between them
-    # leaves room for the transfer of weight between shoulder and pelvis.
+    # Withers and croup are level. A shallow arch between them leaves room
+    # for the transfer of weight between shoulder and pelvis. A kitten's
+    # trunk is short and deep: a round rump, a belly that hangs lower than
+    # the chest and a full brisket that carries the throat up into the head.
     h = bind(kind)['FrontUpper.L'][1]/.74
-    dz = .182-1.32*h
+    dz = .182-LENGTH*h
     # z, half breadth, top, underside, all relative to a .46 m kitten
-    profile = [(dz,0,.318,.318), (dz+.009,.052,.367,.276),
-               (dz+.034,.102,.410,.230), (dz+.075,.140,.440,.195),
-               (-.265,.159,.457,.172),(-.215,.159,.460,.165),
-               (-.16,.151,.462,.161),(-.10,.145,.464,.159),
-               (-.04,.143,.4646,.158),(.016,.145,.4646,.155),
-               (.075,.149,.463,.153),(.130,.150,.461,.155),
-               (.182,.144,.460,.166),(.222,.135,.451,.185),
-               (.254,.111,.438,.211),(.280,.082,.417,.239),
-               (.297,.050,.386,.267),(.306,0,.332,.332)]
+    profile = [(dz,0,.334,.334),(dz+.020,.118,.428,.228),
+               (dz+.050,.168,.452,.192),(-.250,.190,.4585,.177),
+               (-.215,.196,.460,.171),(-.150,.193,.4640,.165),
+               (-.050,.187,.4680,.162),(.060,.179,.4668,.168),
+               (.125,.173,.4638,.177),(.182,.166,.460,.190),
+               (.239,.153,.4545,.206),(.285,.117,.4250,.235),
+               (.314,.068,.3850,.275),(.327,0,.330,.330)]
     # A separate, curled sitting shape. The matched loop order turns the
     # underside into the bib and the low spine into the seated lower back.
     seat = [(.013,0,-.047,-.047),(.017,.050,-.089,-.008),
@@ -99,34 +114,35 @@ def trunk(kind):
             (.166,.186,-.168,.107),(.199,.194,-.163,.119),
             (.233,.202,-.153,.128),(.27,.194,-.142,.132),
             (.30,.187,-.132,.134),(.333,.182,-.124,.167),
-            (.37,.174,-.115,.174),(.402,.164,-.103,.175),
-            (.435,.154,-.094,.146),(.464,.138,-.084,.135),
+            (.37,.178,-.115,.178),(.402,.170,-.103,.180),
+            (.435,.152,-.094,.162),(.464,.124,-.084,.136),
             (.498,.105,-.058,.118),(.523,0,.038,.038)]
     # Preserve the chest, deepest point of the belly, arch and haunch.
     keep = [0,2,3,4,5,6,8,10,11,12,13,14,15,17]
     seat = [seat[i] for i in keep]
     walk = []
-    for z,rx,top,bottom in (profile[i] for i in keep):
+    for z,rx,top,bottom in profile:
         # Scale transverse breadth only. Keep the keel clear of the elbow
         # and retain the same ground clearance for all three build keys.
         upper = top+h-.46
-        lower = .45*h + bottom-.153
+        lower = bottom*h/.46
         if not rx:
             lower = upper
         walk.append(([0,(upper+lower)/2,z],[rx*girth(kind,z),0,0],[0,(upper-lower)/2,0]))
-    return walk, [cross_y(0,y,(lo+hi)/2,rx*girth(kind,y-.22)*(1-.22*max(0,(y-.19)/.30)),(hi-lo)/2) for y,rx,lo,hi in seat]
+    return walk, [cross_y(0,y,(lo+hi)/2,rx*girth(kind,y-.22)*(1-.08*max(0,(y-.19)/.30)),(hi-lo)/2) for y,rx,lo,hi in seat]
 
 
 def limbs(kind, side, rear):
     # Sagittal sections. Each hinge has proximal, pivot and distal rings.
     # x, height, forward position, lateral and sagittal radii in millimetres.
     if rear:
-        walk = [(72,360,-215,0,0),(107,404,-224,37,49),(112,401,-221,61,77),
-                (115,391,-215,72,94),(119,362,-211,85,112),(122,326,-203,91,117),
-                (125,286,-187,87,110),(127,256,-165,77,93),(129,236,-156,64,78),
-                (129,214,-164,56,69),(127,189,-196,49,64),(124,164,-233,45,57),
-                (121,142,-267,41,50),(121,123,-281,39,46),(120,104,-269,38,45),
-                (117,79,-245,41,49),(115,55,-221,35,38),(115,45,-209,0,0)]
+        # A round haunch, a sturdy shin and a short, upright hock.
+        walk = [(72,360,-215,0,0),(100,404,-224,18,30),(106,401,-221,34,56),
+                (111,391,-215,50,82),(117,362,-211,74,112),(122,326,-203,90,126),
+                (126,286,-188,95,118),(128,256,-168,86,101),(129,236,-158,75,88),
+                (129,214,-167,66,79),(127,189,-191,60,71),(124,164,-217,56,65),
+                (121,142,-242,53,60),(121,123,-256,51,57),(120,104,-250,50,56),
+                (117,79,-236,50,55),(115,55,-219,44,46),(115,45,-209,0,0)]
         seat = [(83,229,-24,0,0),(129,255,-16,33,42),(133,251,-16,54,66),
                 (136,243,-16,69,84),(138,227,-16,82,103),(140,201,-16,92,116),
                 (141,170,-16,98,127),(141,144,-16,99,130),(141,122,-16,97,128),
@@ -134,16 +150,19 @@ def limbs(kind, side, rear):
                 (145,52,-18,78,101),(149,35,-15,69,85),(153,21,-14,57,63),
                 (159,19,7,46,41),(162,32,33,35,32),(162,45,54,0,0)]
     else:
-        walk = [(65,340,171,0,0),(85,381,177,33,42),(92,364,180,57,67),
-                (97,340,182,70,83),(99,306,174,73,86),(100,267,157,68,77),
-                (98,224,140,60,66),(96,198,132,55,60),(96,175,141,50,56),
-                (95,149,151,46,52),(94,124,165,43,49),(94,100,177,42,48),
-                (94,81,187,44,48),(94,64,196,43,43),(94,47,211,0,0)]
-        seat = [(81,305,77,0,0),(84,327,80,29,36),(86,311,89,42,48),
-                (87,285,103,48,52),(87,258,117,50,54),(86,222,126,52,55),
-                (86,200,132,54,56),(88,180,136,53,54),(89,158,139,51,52),
-                (91,135,146,48,53),(92,114,152,47,57),(93,97,160,46,57),
-                (94,82,164,48,59),(94,60,172,42,49),(94,49,178,0,0)]
+        # Front legs are short columns as thick as the paw is tall.
+        # Front legs are short columns as thick as the paw is tall. The
+        # upper arm stays within the flank and leaves the chest below.
+        walk = [(65,340,171,0,0),(85,381,177,30,40),(90,364,180,48,62),
+                (93,340,182,58,78),(95,306,174,64,86),(97,267,158,67,82),
+                (97,224,143,63,70),(96,198,137,60,64),(96,175,144,57,60),
+                (95,149,153,55,58),(94,124,165,53,56),(94,100,177,52,55),
+                (94,81,187,54,56),(94,64,196,51,51),(94,47,211,0,0)]
+        seat = [(81,305,58,0,0),(84,327,62,29,37),(86,311,72,42,50),
+                (87,285,86,50,54),(87,258,104,54,57),(86,222,122,56,58),
+                (86,200,128,57,59),(88,180,133,57,58),(89,158,137,55,57),
+                (91,135,144,53,57),(92,114,150,52,58),(93,97,157,51,58),
+                (94,82,162,51,59),(94,60,170,45,51),(94,49,178,0,0)]
     sign = -1 if side=='L' else 1
     def rows(values, stand):
         result = []
@@ -158,12 +177,12 @@ def limbs(kind, side, rear):
 
 def paw(kind, side, rear):
     side_sign = -1 if side=='L' else 1
+    # The paw tapers into the wrist, which is as wide as the leg above it.
     def shape(x,z):
-        return [cross_y(x*side_sign,y,z+offset,rx,rz)
+        return [cross_y(x*side_sign,y,z+PAW*offset,PAW*rx,PAW*rz)
                 for y,offset,rx,rz in [(.005,0,0,0),(.008,0,.054,.060),
-                     (.033,0,.071,.076),(.070,-.006,.065,.068),(.094,-.014,.043,.046),
-                     (.108,-.020,0,0)]]
-    return (shape(.115,-.209),shape(.196,.080)) if rear else (shape(.094,.211),shape(.094,.178))
+                     (.033,0,.071,.076),(.068,-.007,.066,.068),(.108,-.020,0,0)]]
+    return (shape(.115,-.209),shape(REAR_SEAT_X,.080)) if rear else (shape(.094,.211),shape(.094,.178))
 
 
 def tail(kind):
@@ -172,7 +191,7 @@ def tail(kind):
     def curve(ctrl,axis):
         f = CubicSpline(np.linspace(0,1,len(ctrl)),ctrl)
         rows = []
-        for t in np.linspace(0,1,19):
+        for t in np.linspace(0,1,TAIL_ROWS):
             origin = f(t)
             direction = f(t,1)/np.linalg.norm(f(t,1))
             b = np.cross(direction,axis)
@@ -187,26 +206,32 @@ def tail(kind):
                          [.080,.57,-.6],[.096,.634,-.571],[.101,.667,-.526]])
     sitting = [[.092,.155,-.075],[.162,.142,-.115],[.24,.130,-.127],[.292,.151,-.115],
                [.321,.198,-.101],[.325,.262,-.081],[.302,.317,-.053],[.260,.334,-.038],[.237,.314,-.025]]
-    return curve(standing+[0,lift,0], [1,0,0]), curve(sitting, [0,0,1])
+    shift = TAIL_SHIFT*bind(kind)['FrontUpper.L'][1]/.74
+    return curve(standing+[0,lift,shift], [1,0,0]), curve(sitting, [0,0,1])
 
 
 def charts(kind):
     result = []
-    def add(name, n, shapes):
-        pos, faces, uv = tube(shapes[0],n)
+    def add(name, n, shapes, egg=0.):
+        pos, faces, uv = tube(shapes[0],n,egg)
         seat = tube(shapes[1],n)[0]
         if name.startswith('RearPaw'):
             seat = soles_up(seat)
         result.append((name,pos,seat,faces,uv))
-    add('Torso',12,trunk(kind))
+    # The belly is broader than the back. Limbs leave the lower flank.
+    add('Torso',16,trunk(kind),.09)
     lift = .0136 if kind=='black' else 0
-    neck = [(325,180,0),(337,185,101),(363,197,124),(398,221,126),(432,252,122),
-            (466,280,119),(501,309,116),(533,337,98),(548,347,0)]
-    seated = [(338,18,0),(369,17,103),(394,22,121),(419,26,122),(441,30,120),
-              (467,39,116),(495,51,110),(514,61,88),(534,64,0)]
+    # A thick, forward throat fills the space under the chin and blends
+    # into the brisket. Breadth, depth: the head is never on a stalk.
+    neck = [(272,176,0,0),(318,192,146,104),(363,197,0,0),(392,230,160,150),(430,260,160,150),
+            (466,286,150,140),(501,309,0,0),(533,336,114,100),(548,347,0,0)]
+    seated = [(338,18,0),(369,20,108),(394,22,0),(419,26,116),(441,30,122),
+              (467,40,130),(495,51,0),(514,60,110),(534,64,0)]
+    # The collar is as broad as the coat's chest.
+    breadth = girth(kind,.2)
     def collar(rows,dy):
-        return [cross_y(0,.001*y+dy,.001*z,.001*r,.001*r) for i,(y,z,r) in enumerate(rows) if i not in (2,6)]
-    add('Neck',8,(collar(neck,lift),collar(seated,0)))
+        return [cross_y(0,.001*y+dy,.001*z,.001*r[0]*breadth,.001*r[-1]) for i,(y,z,*r) in enumerate(rows) if i not in (2,6)]
+    add('Neck',12,(collar(neck,lift),collar(seated,0)))
     for side in ('L','R'):
         for leg in ('Front','Rear'):
             add(leg+'.'+side,8,limbs(kind,side,leg=='Rear'))
@@ -228,10 +253,12 @@ def details(kind):
         for part in ('Front','Rear'):
             name = part+'Paw.'+side
             x,_,z = bind(kind)[name]
-            dx = np.sign(x)*(.094 if part=='Front' else .196)-x
+            dx = np.sign(x)*(.094 if part=='Front' else REAR_SEAT_X)-x
             dz = (.178 if part=='Front' else .080)-z
 
             def piece(label, v, f, uv):
+                v = v.copy()
+                v[:,[0,2]] = [x,z]+PAW*(v[:,[0,2]]-[x,z])
                 seat = v+[dx,0,dz]
                 if part=='Rear':
                     seat = soles_up(seat)
@@ -283,11 +310,13 @@ def blend_contacts(name, xyz, directions, seated):
     else:
         front = name.startswith('Front.')
         if name=='Neck':
-            centre,radius = [0,.34,.188],[.146,.146,.123]
-            influence = (.435-y)/.075
+            centre,radius = [0,.33,.20],[.166,.15,.14]
+            influence = (.44-y)/.08
+        elif front:
+            centre,radius = [0,.325,.162],[.166,.135,.15]
         else:
-            centre = [0,.328,.162 if front else -.221]
-            radius = [.146,.138,.127 if front else .18]
+            centre,radius = [0,.316,-.221],[.196,.145,.17]
+        if name!='Neck':
             influence = (y-(.208 if front else .248))/.110
     influence = np.clip(influence,0,1)[:,None]
     influence = .96*influence**2*(3-2*influence)

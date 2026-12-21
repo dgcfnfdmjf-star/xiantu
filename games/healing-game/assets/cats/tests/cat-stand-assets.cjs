@@ -75,9 +75,21 @@ function checkStand({gltf,accessor,bin},kind) {
     headWidth:width/height,headHeight:head/height,aspect:width/head,eye:eye/width,gap:gap/eye,
     nose:span(parts.Nose,0)/eye,ear:span(ear,1)/head,angle:Math.atan2(root[0]-tip[0],tip[1]-root[1])*180/Math.PI,
     cheek:span(parts.Head.filter(v=>Math.abs(v[1]-bind('Head')[1]+.38*head)<.0001),0)};
-  const target = {ratio:1.32,belly:.45,headWidth:.96,headHeight:.8,aspect:1.20,
+  // Kitten trunk (docs/cat-proportions): shoulder to rump 1.12 Hs instead of
+  // 1.32, a deeper chest and belly, sturdy forelegs and a paw only slightly
+  // wider than the wrist above it. Neck breadth is the widest collar ring.
+  const level = (points,y) => { const near = points.reduce((a,v)=>Math.abs(v[1]-y)<Math.abs(a-y)?v[1]:a,Infinity);
+    return points.filter(v=>Math.abs(v[1]-near)<.0001); };
+  const forearm = span(level(parts['Front.L'],.124),0);
+  const collar = Math.max(...[...new Set(parts.Neck.map(v=>v[1]))].map(y=>span(level(parts.Neck,y),0)));
+  Object.assign(profile,{depth:span(parts.Torso,1)/height,forearm:forearm/height,
+    paw:span(parts['FrontPaw.L'],0)/forearm,neck:collar/width});
+  const target = {ratio:1.12,belly:.352,depth:.665,headWidth:.96,headHeight:.8,aspect:1.20,
     eye:.24,gap:.85,nose:.30,ear:.38*(kind==='black'?1.08:1)};
   for (const [key,value] of Object.entries(target)) assert(Math.abs(profile[key]-value)<.002,kind+' '+key+' '+profile[key]);
+  // The slim 小煤球 keeps a slightly thinner forearm (.215 Hs) than the
+  // other coats; every coat stays far from the old .174-.195 and 1.58-1.72.
+  assert(profile.forearm>.20 && profile.paw<1.28 && profile.neck>.6, kind+' limb and neck proportions '+JSON.stringify(profile));
   assert(Math.abs(profile.angle-26)<.04);
   assert(Math.abs(arch)<.04 && Math.abs(top(ring(hip))-height)<.001);
   assert(Math.abs(span(parts['Eye.R'],0)-eye)<.0001 && Math.abs(span(parts['Eye.L'],0)-eye)<.0001);
