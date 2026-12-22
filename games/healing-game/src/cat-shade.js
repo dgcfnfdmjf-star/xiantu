@@ -378,10 +378,11 @@
         var pStand = clamp(owner.catStand || 0, 0, 1);
         var pYaw = rootObj.rotation.y;
         var ps = catOpts.scale !== undefined ? catOpts.scale : (rootObj.scale.x || owner.size || 1) / 1.3;
+        var spread = airSpread * (1 + .22 * clamp(owner.curl || 0, 0, 1));
         pushQuad(
           rx, gy + Y_BIAS, rz, pYaw,
-          (0.43 - 0.09 * pStand) * ps * airSpread,
-          (0.42 + 0.14 * pStand) * ps * airSpread,
+          (0.43 - 0.09 * pStand) * ps * spread,
+          (0.42 + 0.14 * pStand) * ps * spread,
           (0.52 - 0.06 * pStand) * airFade * fadeAlpha
         );
         for (var li = 0; li < 4; li++) {

@@ -263,9 +263,10 @@
     var cy = Math.cos(k.yaw), sy = Math.sin(k.yaw);
     var a = 2*Math.PI*k.procPhase, idle = (1-stand)*(1-c);
     var lift = g.lift || 0, coil = g.coil || 0, stretch = g.stretch || 0;
-    var wag = .05*s.tailTip*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
+    var wag = .05*(s.tailTip + (g.tailTip || 0))*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
     k.inner.scale.y = 1 - k.crouch*.23 - c*.21;
-    k.body.position.y = .24 - c*.044 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
+    k.body.position.y = .24 - c*.044 + soft*(.007*(s.breath + (g.breath || 0))*idle +
+      .009*stand*Math.sin(2*a) - .036*coil - .018*stretch);
     k.body.position.x = .042*(g.wiggle || 0)*soft;
     k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
     for (var i = 0; i < 4; i++) {
@@ -296,7 +297,8 @@
       var dx = px-x, dz = pz-z, reach = stand*.14/Math.max(.14, Math.hypot(dx, dz));
       var roll = Math.asin(dx*reach/.16), cr = Math.cos(roll);
       var swing = stand*.029*Math.pow(Math.sin(Math.PI*u), 2);
-      var bat = soft*(i === 0 ? g.left : i === 1 ? g.right : 0);
+      // Limit the shorter rigid legs to a cheek-height arc.
+      var bat = soft*Math.min(1.35 - .45*k.crouch, i === 0 ? g.left : i === 1 ? g.right : 0);
       var pitch = -Math.asin(dz*reach/(.16*cr)) - 1.25*bat;
       leg.rotation.set(pitch, 0, roll);
       var vertical = cr*Math.cos(pitch), tilt = Math.sqrt(Math.max(0, 1 - vertical*vertical));
@@ -306,11 +308,11 @@
       leg.position.y *= leg.scale.y;
     }
     var focus = 1 - Math.max(g.play, g.hug || 0);
-    k.head.position.set(c*.17-k.body.position.x, .226 - c*.17 - k.crouch*.09 - .034*stretch, .142 - c*.03 + .044*lift);
+    k.head.position.set(c*.17-k.body.position.x, .226 - c*.17 - k.crouch*.09 - .034*stretch*soft, .142 - c*.03 + .044*lift);
     k.head.rotation.set(c*.45 + soft*(g.pitch + s.pitch*focus - .08*(g.hug || 0)),
       c + soft*(g.yaw + s.yaw*idle*focus), c*.3 + soft*(idle*s.tilt + .17*(g.hug || 0) + (g.roll || 0)));
     for (i = 0; i < 2; i++) {
-      k.ears[i].rotation.z = (i ? s.earR*soft+perk : s.earL*soft-perk);
+      k.ears[i].rotation.z = i ? (s.earR + (g.earR || 0))*soft+perk : (s.earL + (g.earL || 0))*soft-perk;
       k.eyes[i].scale.y = 1 - .95*Math.max(c, g.lid, s.blink);
     }
     // Kneading and interrupted swats can change the goal in a single tick.
@@ -319,7 +321,7 @@
     unfoldTail(k.tail, raised);
     // Counter the chest pitch during the coil so the curled tip stays
     // above the grass when the shoulders drop.
-    var tip = .13*coil*soft*(1-raised);
+    var tip = (.13*coil + .11*stretch)*soft*(1-raised);
     k.tail.rotation.set(-.055 - wag - tip + raised*(.1+.05*Math.sin(a-.8))*soft,
       wag, -.15*raised*Math.sin(2.7*t+k.phase)*soft, 'YXZ');
   }

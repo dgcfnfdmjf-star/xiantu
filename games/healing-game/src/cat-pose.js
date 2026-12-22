@@ -232,7 +232,7 @@
   function seat(pose, motion, gazeStrength, motionStrength, mood) {
     if (gazeStrength === undefined) gazeStrength = 1;
     if (motionStrength === undefined) motionStrength = 1;
-    var breath = motion.breath * motionStrength;
+    var breath = (motion.breath + (mood && mood.breath || 0)) * motionStrength;
     var play = mood && mood.play > 0 ? mood.play : 0;
     var curl = mood && mood.curl > 0 ? mood.curl : 0;
     var sideSign = motion.paw >= 0 ? 1 : -1;
@@ -244,8 +244,10 @@
     var pitch = motion.pitch * gazeStrength + (.22*curl + .10*coil - .07*hug - .1*stretch + .075*load + (g.pitch || 0)) * motionStrength;
     var headYaw = motion.yaw * gazeStrength + (sideSign*.14*curl + (g.yaw || 0)) * motionStrength;
     var headTilt = motion.tilt * gazeStrength + (sideSign*(.08*curl + .115*hug) + (g.roll || 0)) * motionStrength;
-    pose.head.position.y -= (drop + .012*coil) * motionStrength;
-    pose.head.position.z += lean * motionStrength;
+    // Meet the raised pad with the cheek instead of overextending the elbow.
+    var groom = g.groom || 0;
+    pose.head.position.y -= (drop + .012*coil + .08*groom) * motionStrength;
+    pose.head.position.z += (lean + .06*groom) * motionStrength;
     pose.head.quaternion.multiply(turn(pitch, headYaw, headTilt));
     pose.body.scale.x *= 1 + .06*breath;
     pose.body.scale.z *= 1 + .09*breath;
@@ -253,7 +255,8 @@
     pose.bones['FrontPaw' + side].position.z += Math.abs(paw);
     pose.bones['FrontLower' + side].position.z += Math.abs(paw)*.4;
     var perk = (.11 * play - .09* hug + .08*load) * motionStrength;
-    pose.uEars.value.set(motion.earL * motionStrength - perk, motion.earR * motionStrength + perk);
+    pose.uEars.value.set((motion.earL + (g.earL || 0)) * motionStrength - perk,
+      (motion.earR + (g.earR || 0)) * motionStrength + perk);
     if (pose.uPaws) {
       pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .043*stretch,
         .073*play + .048*stretch + .064*lift + .044*hug).multiplyScalar(motionStrength);
@@ -261,7 +264,7 @@
       pose.uTorso.value.set(drop, lean, .032*wiggle, .043*sit).multiplyScalar(motionStrength);
     }
     pose.uMotion.value.set(breath, paw, .011 * motion.tail * motionStrength,
-      (.039 * motion.tailTip + .026*wiggle) * motionStrength);
+      (.039 * (motion.tailTip + (g.tailTip || 0)) + .026*wiggle) * motionStrength);
     window.GardenCatSurface.captureSeat(pose);
   }
 

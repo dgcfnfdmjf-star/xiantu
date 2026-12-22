@@ -15,6 +15,24 @@ function simulate(seed) {
   const result = { seed, cats:cats.length, seconds:150, hz:60, slides:0, largeSteps:0,
     maxStep:0, minPair:Infinity, rimSeconds:0, pondRockSeconds:0, walkingFrames:0 };
   const dt = 1/result.hz;
+  // Asset timing can leave a cat mid-stride, shift the glow spark RNG draw,
+  // or change the camera-relative hiding spots. Start on clear grass each run.
+  const starts = [[-3.4,-.32],[-2,1.55],[-.2,2.25],[2.55,.58],[3.8,-.33],[.2,-1.95],[-1.22,-2.8],[.2,.1]];
+  const {camera, island} = GardenClip.world, view = camera.position.clone();
+  camera.position.copy(island.localToWorld(new THREE.Vector3(0,8,14)));
+  window.GardenCatActions?.reset();
+  // The first step allocates the moving tail meshes (Three UUIDs use random).
+  // Warm those buffers before seeding, even if the models loaded immediately.
+  for (const k of cats) Object.assign(k, {state:'roam',timer:1,tx:k.x+1,tz:k.z});
+  GardenPlay._levelUpdaters[2](dt, 100-dt, .25);
+  for (const [i,k] of cats.entries()) {
+    const [x,z] = starts[i], yaw = 2.4*i;
+    Object.assign(k, { x,z,y:0,tx:x,tz:z,yaw,phase:.78*i, size:(1.2+.025*i)*(k.kind.rare ? 1.1 : 1),
+      state:'idle',timer:.5+.25*i,fade:1,moving:false,arrived:false,crouch:0,curl:0,hopT:0,sparkT:0,
+      catWalkX:x,catWalkZ:z,catDrive:0,catStand:0,catStarting:false,catBank:0,catLookYaw:0,catLookPitch:0,
+      procX:x,procZ:z,procYaw:yaw,procRise:0,procPhase:0,procBend:0 });
+    if (k.catModel) GardenCatMotion.reset(k);
+  }
   // Start the AI clock and random stream after asynchronous model loading.
   // Only the chapter updater consumes this stream, independent of weather and rendering.
   const random = Math.random;
@@ -44,6 +62,8 @@ function simulate(seed) {
     }
   }
   Math.random = random;
+  camera.position.copy(view);
+  window.GardenCatActions?.reset();
   return result;
 }
 
@@ -173,17 +193,19 @@ function actions(kinds) {
 }
 
 function sleep() {
-  const cs = __l2Cutscene, lows = [];
+  const cs = __l2Cutscene, cast = cs.stage().cast, lows = {glb:[], white:[], glow:[]};
   cs.pause();
   for (let i = 0; i < 40; i++) {
     const t = 50 + i/4;
     cs.seek(t);
     GardenPlay.update(0,t,.4);
-    const cats = cs.bounds().filter(c => c.blender && c.visible && c.n > 0);
-    if (cats.length !== 5) throw Error('Missing a sleeping GLB at ' + t);
-    lows.push(...cats.map(c => c.lo));
+    for (const [index,c] of cs.bounds().entries()) {
+      if (c.visible && c.n > 0) lows[c.blender ? 'glb' : cast[index]].push(c.lo);
+    }
   }
-  return {samples:lows.length, min:Math.min(...lows), max:Math.max(...lows)};
+  return Object.entries(lows).map(([kind,values]) => ({
+    kind, samples:values.length, min:Math.min(...values), max:Math.max(...values)
+  }));
 }
 
 // PR2 batches RGBA quads outside the cat hierarchy. Inspect the drawn
@@ -301,6 +323,7 @@ function shade(level) {
     assert(m.walkingFrames > 0 && m.slides <= 6 && m.largeSteps <= 20, 'meadow motion');
     assert(m.minPair >= .55, 'minimum cat separation ' + m.minPair);
     assert.equal(m.rimSeconds,0,'cat centre inside a rim boulder');
+    assert.equal(m.pondRockSeconds,0,'cat inside the pond rocks');
     for (const r of report.rises)
       assert(Math.max(r.FrontPawL,r.FrontPawR) <= .045, 'planted paw slid on rising ' + JSON.stringify(r));
     for (const t of report.taps) {
@@ -310,7 +333,9 @@ function shade(level) {
       assert(t.impulseGaps.length === 2 && Math.max(...t.impulseGaps) <= .015 &&
         t.preTap < 1e-6 && t.coast < .001, 'two contact impulses and decay ' + id);
     }
-    for (const s of [report.sleep,...report.curls])
+    for (const s of report.sleep)
+      assert.equal(s.samples, s.kind === 'glb' ? 5*40 : 40, 'sleeping cast coverage ' + s.kind);
+    for (const s of [...report.sleep,...report.curls])
       assert(s.min >= -.003 && s.max <= .004, 'sleep clearance ' + JSON.stringify(s));
     for (const s of report.shade || []) {
       assert(s.paws > 0 && s.maxOffset <= .015, 'shadow offset in L' + s.level);

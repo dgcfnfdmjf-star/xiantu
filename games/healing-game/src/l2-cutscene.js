@@ -1122,7 +1122,7 @@
     var sc = k.size * (k.catVisual ? 1 : PROC) * Math.max(0.01, m.fade);
     k.state = m.state; k.crouch = m.crouch; k.curl = c; k.moving = m.moving;
     k.root.visible = m.fade > 0.01;
-    var curlLift = c * k.size * (k.catVisual ? .0075 : .037), rollRadius = k.catVisual ? .111 * k.size : .19;
+    var curlLift = c * k.size * (k.catVisual ? .0075 : .0405), rollRadius = k.catVisual ? .111 * k.size : .19;
     k.root.position.set(m.x, H.TOP_Y + m.y + curlLift + rollRadius * Math.abs(Math.sin(m.roll)), m.z);
     k.root.rotation.set(0, m.yaw, m.roll);
     k.root.scale.set(sc, sc, sc);
@@ -1547,7 +1547,7 @@
             o.len = Math.max(o.len, Math.abs(dx * sy + dz * cy)); o.wid = Math.max(o.wid, Math.abs(dx * cy - dz * sy));
           }
         });
-        for (var key in o) if (typeof o[key] === 'number') o[key] = +o[key].toFixed(3);
+        for (var key in o) if (typeof o[key] === 'number') o[key] = +o[key].toFixed(key === 'lo' ? 6 : 3);
         return o;
       });
     },

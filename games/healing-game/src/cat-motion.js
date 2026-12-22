@@ -16,7 +16,9 @@
     var side = sample.paw < 0 ? 'L' : 'R';
     if (settling) g.sit = P.smooth(0, .72, stand);
     else g.load = pulse(stand, 0, .22, .28, 1);
-    if (k.state === 'idle' && !alert) {
+    // L2 kittens reserve their stretches at a transition. Other chapter
+    // actors keep the original timeline sampler.
+    if (k.state === 'idle' && !alert && !k.kind) {
       g.stretch = sample.stretch * (1-stand);
       g.lid = .97*P.smooth(.56,.76,g.stretch);
     } else if (k.state === 'play' && k.yarn) {
@@ -28,7 +30,7 @@
       g.lift = spring;
       var first = 1.03*pulse(u, .71, .88, .95, 1.2);
       var second = .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
-      var left = (Math.floor(age / period) % 2 === 0) === (side === 'L');
+      var left = (k.catAlternateTaps || Math.floor(age / period) % 2 === 0) === (side === 'L');
       g.left = left ? first : second; g.right = left ? second : first;
       g.roll = (left ? 1 : -1)*.105*(first-second);
       g.lid = .22*pulse(u, 1.06, 1.12, 1.14, 1.27);
@@ -49,7 +51,7 @@
     } else if (alert) {
       g[side === 'L' ? 'left' : 'right'] = alert*(.32+.21*Math.sin(4.5*t+p));
     }
-    return g;
+    return window.GardenCatActions ? window.GardenCatActions.overlay(k, t, g) : g;
   }
 
   function motionOf(k) {
@@ -373,10 +375,11 @@
     var awake = Math.max(0, Math.min(1, cat.k || 0)), sleep = 1 - awake;
     var sample = P.sample(t, 1.7);
     restoreSeat(m);
-    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
-      { play: awake * .55, curl: sleep, stretch: 4*awake*sleep });
+    var g = { play: awake * .55, curl: sleep, lid: 0 };
+    if (window.GardenCatActions) window.GardenCatActions.overlay(cat, t, g);
+    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake), g);
     P.blend(m.pose, 0);
-    P.blink(m.pose, Math.max(sample.blink, P.smooth(.08, .9, sleep)));
+    P.blink(m.pose, Math.max(sample.blink, g.lid, P.smooth(.08, .9, sleep)));
     return true;
   }
 

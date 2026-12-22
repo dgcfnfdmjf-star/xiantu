@@ -280,6 +280,7 @@ exec((ROOT / 'scripts/foliage-v97.py').read_text())
 exec((ROOT / 'scripts/telemetry-webgl-v97.py').read_text())
 # Dynamic cat contact shadows (src/cat-shade.js), bundled into chunks/cats-runtime.js below.
 exec((ROOT / 'scripts/cat-shade-v97.py').read_text())
+exec((ROOT / 'scripts/cat-actions-v97.py').read_text())
 # V9.7 engineering stop-loss: split non-first-screen chapters/cutscenes/L7 assets & attach ?v=hash.
 exec((ROOT / 'scripts/eng-stoploss-v97.py').read_text())
 baseline = ROOT / 'site/healing-game-v9.5-baseline/index.html'

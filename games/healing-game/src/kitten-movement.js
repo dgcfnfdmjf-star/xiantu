@@ -77,6 +77,7 @@
 
   function beginPlay(k) {
     k.state = 'play'; k.playT = 0; k.timer = Infinity; k.y = 0; k.moving = false;
+    k.catAlternateTaps = window.GardenCatActions && window.GardenCatActions.alternateTaps(k, now);
     if (!k.yarn) return;
     var p = k.yarn.position, gap = Math.hypot(p.x-k.x, p.z-k.z);
     if (gap < .49 || gap > .54) k.yarn.rollFrom = {x:p.x, z:p.z};
