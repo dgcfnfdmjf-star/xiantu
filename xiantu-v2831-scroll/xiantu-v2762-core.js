@@ -13948,9 +13948,36 @@ function villageEnhanceV286897(){
       return regionId===(currentRegion||'south') && x>=0 && x<=FLAT_WORLD.width && y>=0 && y<=FLAT_WORLD.height;
     }
 
-    // South is a landscape renderer, not a second game session. Only the
-    // existing map loop can activate it, at a safe boundary between routes.
-    let southHD2D=null, southPending=null, southVisit=0, southScript=null;
+    // The four main-thread maps share r128 even during rapid travel. The
+    // peaks worker needs its own copy in its separate JavaScript context.
+    let mapThreeLoading=null;
+    function loadOutdoorScript(src){
+      return new Promise((resolve,reject)=>{
+        const tag=document.createElement('script');
+        function finish(ok){
+          clearTimeout(timer);
+          tag.onload=tag.onerror=null;
+          tag.remove();
+          if(ok)resolve();else reject(new Error('地图脚本加载失败 '+src));
+        }
+        const timer=setTimeout(()=>finish(false),12000);
+        tag.onload=()=>finish(true);
+        tag.onerror=()=>finish(false);
+        tag.src=src;
+        document.head.appendChild(tag);
+      });
+    }
+    function loadMapThree(){
+      if(window.THREE?.REVISION==='128')return Promise.resolve(window.THREE);
+      if(!mapThreeLoading){
+        mapThreeLoading=loadOutdoorScript('./vendor/three-r128.min.js').then(()=>{
+          if(window.THREE?.REVISION!=='128')throw new Error('Three r128 unavailable');
+          return window.THREE;
+        }).finally(()=>{mapThreeLoading=null;});
+      }
+      return mapThreeLoading;
+    }
+
     function releaseOutdoorViews(){
       leaveSouthHD2D();
       if(currentRegion==='east')window.EastHD2D?.leave();
@@ -13958,6 +13985,8 @@ function villageEnhanceV286897(){
       releasePeaksScene();
       releaseBaihuaView();
     }
+    // Only the existing map loop can mount the southern terrain, between routes.
+    let southHD2D=null, southPending=null, southVisit=0, southScript=null;
     function leaveSouthHD2D(){
       southVisit++;
       southPending=null;
@@ -13967,12 +13996,8 @@ function villageEnhanceV286897(){
       if(typeof WebGLRenderingContext==='undefined'&&typeof WebGL2RenderingContext==='undefined')return;
       const visit=southVisit,owner=player;
       const current=()=>visit===southVisit&&owner===player&&currentRegion==='south';
-      if(!southScript)southScript=new Promise((resolve,reject)=>{
-        const tag=document.createElement('script');
-        tag.onload=()=>{tag.remove();resolve();};
-        tag.onerror=()=>{tag.remove();reject(new Error('south view unavailable'));};
-        tag.src='./south-hd2d/view.js';document.head.appendChild(tag);
-      }).catch(err=>{southScript=null;throw err;});
+      if(!southScript)southScript=loadOutdoorScript('./south-hd2d/view.js')
+        .catch(err=>{southScript=null;throw err;});
       southScript.then(()=>current()?window.loadSouthHD2D(current,()=>{if(current())fallbackSouthHD2D();}):null)
         .then(mount=>{if(current())southPending=mount;})
         .catch(error=>{if(current())console.warn('南域保留原地图',error);});
@@ -15191,20 +15216,11 @@ function villageEnhanceV286897(){
       if(!window.EastHD2D){
         if(eastSceneLoading)return false;
         eastSceneLoading=true;
-        const ready=()=>{eastSceneLoading=false;};
-        const fail=()=>{eastSceneLoading=false;eastSceneFailed=true;};
-        const load=(src,next)=>{
-          const script=document.createElement('script');
-          script.src=src;script.onload=next;script.onerror=fail;
-          document.head.appendChild(script);
-        };
-        const loadEast=()=>{
-          if(currentRegion!=='east')return ready();
-          if(window.THREE?.REVISION!=='128')return fail();
-          load('./hd2d-east.js',()=>window.EastHD2D?ready():fail());
-        };
-        if(window.THREE?.REVISION==='128')loadEast();
-        else load('./vendor/three-r128.min.js',loadEast);
+        loadMapThree().then(async()=>{
+          if(currentRegion!=='east')return;
+          await loadOutdoorScript('./hd2d-east.js');
+          if(!window.EastHD2D)throw new Error('东域场景不可用');
+        }).catch(()=>{eastSceneFailed=true;}).finally(()=>{eastSceneLoading=false;});
         return false;
       }
       try{return window.EastHD2D.draw(ctx,t,vw,vh,dt);}
@@ -15266,10 +15282,10 @@ function villageEnhanceV286897(){
       try{
         if(!window.createPeaksScene){
           if(!peaksScript){
-            peaksScript=document.createElement('script');
-            peaksScript.src='./hd2d-human-peaks.js';
-            peaksScript.onerror=()=>{peaksScript.remove();peaksScript=null;peaksUnavailable=true;};
-            document.head.appendChild(peaksScript);
+            peaksScript=loadOutdoorScript('./hd2d-human-peaks.js')
+              .then(()=>{peaksUnavailable=!window.createPeaksScene;})
+              .catch(()=>{peaksUnavailable=true;})
+              .finally(()=>{peaksScript=null;});
           }
           return false;
         }
@@ -15299,22 +15315,14 @@ function villageEnhanceV286897(){
     function loadBaihuaView(){
       if(baihuaLoading||baihuaFailed)return;
       baihuaLoading=true;
-      const load=src=>new Promise(resolve=>{
-        const s=document.createElement('script');
-        const timeout=setTimeout(finish,12000);
-        function finish(){
-          clearTimeout(timeout);s.onload=s.onerror=null;s.remove();
-          resolve();
-        }
-        s.onload=s.onerror=finish;s.src=src;document.head.appendChild(s);
-      });
-      Promise.all([
-        window.THREE?.REVISION==='128'||load('./vendor/three-r128.min.js'),
-        window.buildBaihuaGarden||load('./hd2d/baihua-garden.js'),
-        window.createBaihuaView||load('./hd2d/baihua.js')
+      Promise.allSettled([
+        loadMapThree(),
+        window.buildBaihuaGarden||loadOutdoorScript('./hd2d/baihua-garden.js'),
+        window.createBaihuaView||loadOutdoorScript('./hd2d/baihua.js')
       ]).then(()=>{
         baihuaFailed=!baihuaAssetsReady();
-      }).catch(()=>{baihuaFailed=true;}).finally(()=>{baihuaLoading=false;});
+        baihuaLoading=false;
+      });
     }
     function drawBaihuaView(ctx,vw,vh,t){
       if(baihuaFailed||baihuaLoading)return false;

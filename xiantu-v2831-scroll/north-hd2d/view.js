@@ -3,8 +3,7 @@ import { createScene } from './scene.js';
 // This module is imported only after the north panorama has settled. A slow
 // import never owns the player or the clock. The next world frame mounts it.
 export async function prepareNorth() {
-  if (!window.THREE) await import('../vendor/three-r128.min.js');
-  if (window.THREE?.REVISION !== '128') throw Error('Three r128 unavailable');
+  await loadMapThree();
   return mount;
 }
 

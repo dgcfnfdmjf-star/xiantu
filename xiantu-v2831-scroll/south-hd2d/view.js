@@ -3,15 +3,6 @@
   'use strict';
   const base=document.currentScript.src;
 
-  function script(src) {
-    return new Promise((resolve, reject) => {
-      const tag = document.createElement('script');
-      tag.onload = () => { tag.remove(); resolve(); };
-      tag.onerror = () => { tag.remove(); reject(new Error(src)); };
-      tag.src = new URL(src,base);
-      document.head.appendChild(tag);
-    });
-  }
   async function image(src) {
     const canvas = new Image();
     canvas.src = new URL(src,base);
@@ -319,8 +310,8 @@
   window.loadSouthHD2D=async function(current,lose){
     const [garden,grove,overview]=await Promise.all([
       image('./garden.webp'), image('./grove.webp'), image('./overview.webp'),
-      window.THREE?.REVISION==='128'||script('../vendor/three-r128.min.js'),
-      window.buildSouthScenery||script('./scenery.js')
+      loadMapThree(),
+      window.buildSouthScenery||loadOutdoorScript(new URL('./scenery.js',base))
     ]);
     if(!current())return null;
     // Resource decoding can overlap a story or a route. Allocate the WebGL
