@@ -44,6 +44,13 @@ class Package(unittest.TestCase):
         self.assertIn('V9.5 · 月汐莲湾'.encode(), self.html)
         self.assertEqual(ZIP.with_name('healing-game-v9.5-SHA256SUMS.txt').read_text().split()[0], hashlib.sha256(ZIP.read_bytes()).hexdigest())
 
+    def test_working_companion_guide(self):
+        page = self.site.decode()
+        self.assertIn("$('kitHud').appendChild(guide)", page)
+        self.assertIn("guide.setAttribute('aria-live', 'polite')", page)
+        self.assertNotIn('kitBubble', page)
+        self.assertNotIn('「再点抱抱」', page, 'misses must not direct players to a removed bubble')
+
     def test_all_inline_scripts_parse(self):
         self.assertEqual(len(re.findall(r'<script[^>]*>([\s\S]*?)</script>', self.html.decode())), 19)
         scripts = re.findall(r'<script[^>]*>([\s\S]*?)</script>', self.site.decode())

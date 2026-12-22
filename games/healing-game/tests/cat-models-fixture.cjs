@@ -16,6 +16,7 @@ function instrument(html, spawnSequence) {
   const marker = 'renderer.setPixelRatio(DPR);';
   if (!html.includes(marker)) throw Error('Renderer diagnostic injection point missing');
   html = html.replace(marker, `window.__catTestRenderer=renderer;
+    window.__catTestClock=function(){return clockT;};
     // Three r128's CPU boneTransform reads normalized integer weights as raw bytes.
     // Mirror GPU normalization without changing shared geometry or the running game.
     (function(){var skinPoint=new THREE.Vector3(),skinResult=new THREE.Vector3(),skinTemp=new THREE.Vector3(),skinMatrix=new THREE.Matrix4();

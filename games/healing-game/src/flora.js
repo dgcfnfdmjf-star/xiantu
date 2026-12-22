@@ -54,14 +54,6 @@
     },
     t: function (a, b, c) { this.idx.push(a, b, c); },
     quad: function (a, b, c, d) { this.idx.push(a, b, c, a, c, d); },
-    // A crisp facet with its own corners and one normal.
-    facet: function (a, b, c) {
-      var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-      var x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.sqrt(x * x + y * y + z * z);
-      if (l < 1e-9) return;
-      x /= l; y /= l; z /= l;
-      this.t(this.v(a[0], a[1], a[2], x, y, z), this.v(b[0], b[1], b[2], x, y, z), this.v(c[0], c[1], c[2], x, y, z));
-    },
     // Area-weighted smooth normals for the faces added since `tri`.
     round: function (vert, tri) {
       var p = this.pos, n = this.nor, i, k;
@@ -69,7 +61,7 @@
         var a = this.idx[i] * 3, b = this.idx[i + 1] * 3, c = this.idx[i + 2] * 3;
         var ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
         var x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-        for (k = 0; k < 3; k++) { var o = [a, b, c][k]; n[o] += x; n[o + 1] += y; n[o + 2] += z; }
+        for (k = 0; k < 3; k++) { var o = this.idx[i + k] * 3; n[o] += x; n[o + 1] += y; n[o + 2] += z; }
       }
       for (i = vert * 3; i < n.length; i += 3) { var l = Math.sqrt(n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     },
@@ -122,14 +114,14 @@
     grass: '#ifdef USE_INSTANCING\n float fk = floraGust(instanceMatrix[3].xz) * transformed.y * transformed.y;\n' +
       ' transformed += (vec4(.86 * fk, 0., .5 * fk, 0.) * instanceMatrix).xyz / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) * 1.1;\n#endif\n',
     leaves: ' float fk = floraGust(position.xz) * smoothstep(.9, 2.8, position.y);\n transformed += vec3(.86, 0., .5) * fk * .035' +
-      ' + normal * uFloraWind * .009 * sin(uFloraTime * 2.3 + dot(position, vec3(7., 5., 9.)));\n',
+      ' + vec3(.7, .2, .4) * uFloraWind * .009 * sin(uFloraTime * 2.3 + dot(position, vec3(7., 5., 9.)));\n',
     still: ''
   };
   function sway(material, kind) {
     function hook(shader) {
       shader.uniforms.uFloraTime = time; shader.uniforms.uFloraWind = wind;
       shader.vertexShader = GUST + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + BEND[kind])
-        // Leaves and blades are sheets: both faces take the light of the clump they belong to.
+        // Petals and blades are sheets: both faces take light from the same side.
         .replace('#include <lights_lambert_vertex>', '#include <lights_lambert_vertex>\n#ifdef DOUBLE_SIDED\n vLightBack = vLightFront; vIndirectBack = vIndirectFront;\n#endif\n');
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#undef DOUBLE_SIDED\n#include <normal_fragment_begin>');
     }
@@ -143,147 +135,143 @@
     return new T.MeshLambertMaterial(o);
   }
 
-  /* ---------- Stone ---------- */
-  // A boulder is a sphere worn by noise and then split along a few flat planes. Its foot sits under the turf.
-  function boulder(s, x, z, sx, sy, sz, seed, detail) {
-    var rnd = random(seed * 7919 + 13), planes = [], i, k, from = s.size(), src = new T.IcosahedronGeometry(1, detail).attributes.position, tri = [];
-    for (i = 0; i < 9; i++) {
-      var a = rnd() * TAU, y = i < 2 ? .75 + .25 * rnd() : rnd() * 1.1 - .35, l = Math.sqrt(1 + y * y);
-      planes.push([Math.cos(a) / l, y / l, Math.sin(a) / l, .6 + .26 * rnd()]);
-    }
-    var yaw = rnd() * TAU, cs = Math.cos(yaw), sn = Math.sin(yaw), lift = .42 * sy;
-    for (i = 0; i < src.count; i++) {
-      var px = src.getX(i), py = src.getY(i), pz = src.getZ(i), d = 1 + .2 * fbm(1.4 * px + seed, 1.4 * py, 1.4 * pz);
-      px *= d; py *= d; pz *= d;
-      for (k = 0; k < planes.length; k++) {
-        var q = planes[k], over = px * q[0] + py * q[1] + pz * q[2] - q[3];
-        if (over > 0) { px -= q[0] * over; py -= q[1] * over; pz -= q[2] * over; }
+  // Sweep closed rings, sharing both the wrap seam and the optional poles.
+  // From top to bottom, at(row, cos, sin, angle) gives a point on the profile.
+  function loft(s, sides, rows, at, top, bottom) {
+    var vert = s.size(), tri = s.idx.length, last;
+    for (var j = 0; j <= rows; j++) {
+      var count = (!j && top || j === rows && bottom) ? 1 : sides, ring = [];
+      for (var i = 0; i < count; i++) {
+        var a = TAU * i / sides, p = at(j, Math.cos(a), Math.sin(a), a);
+        ring.push(s.v(p[0], p[1], p[2]));
       }
-      px *= sx; pz *= sz;
-      tri.push([x + px * cs - pz * sn, py * sy + lift, z + px * sn + pz * cs]);
-      if (tri.length === 3) { if (tri[0][1] > -.03 || tri[1][1] > -.03 || tri[2][1] > -.03) s.facet(tri[0], tri[1], tri[2]); tri = []; }
+      if (last) {
+        for (i = 0; i < sides; i++) {
+          var k = (i + 1) % sides;
+          if (last.length === 1) s.t(last[0], ring[k], ring[i]);
+          else if (count === 1) s.t(last[i], last[k], ring[0]);
+          else s.quad(last[i], last[k], ring[k], ring[i]);
+        }
+      }
+      last = ring;
     }
-    s.shade(from, function (x, y, z, nx, ny, nz) {
-      var h = y / (sy * 1.2), band = .055 * Math.sin(y / sy * 9 + 3 * noise(3 * x, 0, 3 * z)), grain = .05 * cell(Math.round(nx * 40), Math.round(ny * 40), seed);
-      var moss = smooth(.35, .8, ny + .5 * noise(4 * x + seed, 4 * y, 4 * z)) * smooth(.05, .45, h) * .85;
-      return [(.68 + .34 * smooth(-.05, .55, h)) * (.93 + band + grain + .08 * ny), moss, smooth(.15, .6, ny + .22 * noise(5 * x, 5 * y, 5 * z))];
+    s.round(vert, tri);
+  }
+
+  /* ---------- Stone ---------- */
+  // Water-worn stones: a broad crown, asymmetrical shoulders and a buried foot.
+  // Sample the wear and the moss in space so neither picks out individual faces.
+  function boulder(s, x, z, sx, sy, sz, seed, detail) {
+    var from = s.size(), yaw = seed * 2.39996, cs = Math.cos(yaw), sn = Math.sin(yaw), rows = 5 + detail * 3;
+    loft(s, 12 + detail * 7, rows, function (j, c, d) {
+      var angle = j / rows * 2.25, px = c * Math.sin(angle), pz = d * Math.sin(angle), h = Math.cos(angle);
+      var wear = 1 + .105 * fbm(1.5 * px + seed, 1.5 * h, 1.5 * pz);
+      var u = sx * (px * wear + .09 * h), v = sz * pz * wear;
+      return [x + u * cs - v * sn, sy * (.38 + h * (1 - .16 * h * h) * wear + .085 * px), z + u * sn + v * cs];
+    }, true, false);
+    s.shade(from, function (x, y, z, nx, ny) {
+      var h = y / sy, vein = noise(4 * x + seed, 2 * y, 4 * z);
+      var band = .04 * Math.sin(8 * h + 3 * vein), tone = lerp(.64, 1, smooth(-.12, .85, h)) + band + .03 * vein;
+      var moss = smooth(.32, .9, ny + .55 * vein) * smooth(.2, .9, h);
+      return [tone, .74 * moss, smooth(.08, .65, ny + .2 * vein)];
     });
   }
-  // The underside: weathered strata that step in and out, split by buttresses, with moss or snow on the ledges.
+  // Continuous strata taper into a single tip. Two upper rings tuck the
+  // shoulder under the soil, with the shallow shelf facing the sky.
   function crag(R, height, seg, rows, seed, top) {
-    var s = new Soup(), grid = [], i, j, layers = [];
-    for (i = 0; i <= 7; i++) layers.push(cell(i, seed, 5));
-    for (j = 0; j <= rows; j++) {
-      var v = j / rows, layer = v * 6 + .35, n = Math.floor(layer), f = layer - n, row = [];
-      var step = lerp(layers[n], layers[Math.min(7, n + 1)], smooth(.72, 1, f));
-      for (i = 0; i < seg; i++) {
-        var a = i / seg * TAU, c = Math.cos(a), d = Math.sin(a), spur = noise(2.1 * c + seed, .7 * v, 2.1 * d), chip = noise(5.2 * c, 9 * v + seed, 5.2 * d);
-        var r = R * Math.pow(1 - v, .88) * (1 + smooth(0, .12, v) * (.14 * step + .22 * spur + .1 * chip));
-        var y = -height * v * (1 + (v < 1 ? .1 * spur * Math.sin(Math.PI * v) : 0)) + (j && j < rows ? .035 * height / rows * chip : 0);
-        if (j === rows) r = 0;
-        if (!j) r *= .965 + .035 * noise(3.1 * c, seed, 3.1 * d); // the shelf comes and goes under the soil
-        r = Math.min(r, R * (1.005 - .16 * v)); // ledges never reach past the turf above them
-        row.push([r * c + .07 * R * v * v, top + y, r * d - .05 * R * v * v]);
+    var s = new Soup();
+    loft(s, seg, rows + 2, function (j, c, d) {
+      var v = Math.max(0, j - 2) / rows, ridge = noise(2.1 * c + seed, v, 2.1 * d);
+      var rim = .968 + .028 * noise(3.1 * c, seed, 3.1 * d);
+      if (j < 2) {
+        var lip = R * rim * (j ? .965 : .86);
+        return [lip * c, top + .02, lip * d];
       }
-      grid.push(row);
-    }
-    for (i = 0; i < seg; i++) { // a shelf closes the top, so the ledge under the soil is solid from above
-      var O = grid[0][i], P = grid[0][(i + 1) % seg], Q = [O[0] * .88, top + .02, O[2] * .88], S = [P[0] * .88, top + .02, P[2] * .88];
-      s.facet(Q, P, O); s.facet(Q, S, P);
-    }
-    for (j = 0; j < rows; j++) for (i = 0; i < seg; i++) {
-      var A = grid[j][i], B = grid[j][(i + 1) % seg], C = grid[j + 1][(i + 1) % seg], D = grid[j + 1][i];
-      if ((i + j) % 2) { s.facet(A, B, C); s.facet(A, C, D); } else { s.facet(A, B, D); s.facet(B, C, D); }
-    }
-    s.shade(0, function (x, y, z, nx, ny, nz) {
-      var v = (top - y) / height, a = Math.atan2(z, x), layer = v * 6 + .35, f = layer - Math.floor(layer);
-      var bed = 1 + .11 * cell(Math.floor(layer), seed, 9) - .16 * smooth(.62, .95, f), drip = noise(6 * Math.cos(a), 1, 6 * Math.sin(a));
-      if (ny > .9 && v < .01) return [.5 + .06 * drip, .4 + .25 * drip, .5]; // the shelf lies in the shade of the turf
-      var hue = .05 * noise(3 * Math.cos(a), 5 * v, 3 * Math.sin(a) + seed), tone = bed * (1.04 - .2 * v) * (.97 + .07 * cell(Math.round(nx * 30), Math.round(ny * 30), Math.round(nz * 30)));
-      return [[tone * (1 + hue), tone, tone * (1 - hue)], Math.max(smooth(.13 + .1 * drip, .02, v) * .75, smooth(.02, .3, ny) * .8 * smooth(.8, .3, v)), Math.max(smooth(.09 + .05 * drip, .02, v) * .8, smooth(-.02, .22, ny))];
+      var bed = Math.sin(31 * v + .8 * ridge), wear = noise(4 * c, 5 * v + seed, 4 * d);
+      var r = R * Math.pow(1 - v, .84) * (rim + smooth(0, .23, v) * (.044 * bed + .145 * ridge + .058 * wear));
+      var y = top - height * v * (1 + .12 * ridge * Math.sin(Math.PI * v));
+      return [r * c + .07 * R * v * v, y, r * d - .05 * R * v * v];
+    }, false, true);
+    s.shade(0, function (x, y, z, nx, ny) {
+      var v = (top - y) / height, vein = noise(x, y, z + seed), drip = noise(1.5 * x, seed, 1.5 * z);
+      var tone = (.95 - .16 * v + .06 * Math.sin(31 * v + vein) + .055 * vein) * lerp(.56, 1, smooth(0, .14, v));
+      var moss = smooth(.15 + .08 * drip, .02, v);
+      return [[tone * (1 + .05 * vein), tone, tone * (1 - .04 * vein)], .65 * moss, Math.max(.8 * moss, smooth(-.02, .32, ny))];
     });
     return s;
   }
-  // Pedestal stones: a hand-dressed slab in place of a perfect drum. Same footprint and height as the drum.
+  // A flat seat and a rounded bevel, all within the old pedestal's footprint.
   function slab(r0, r1, h, seed) {
-    var s = new Soup(), n = 11, rings = [[r0 * .86, h / 2], [r0 * .98, h / 2 - h * .16], [r1 * .97, -h / 2 + h * .24], [r1, -h / 2]], pts = [], i, j;
-    rings.forEach(function (g, k) {
-      pts.push([]);
-      for (i = 0; i < n; i++) { var a = (i + .22 * cell(i, seed, 3)) / n * TAU, r = g[0] * (.97 + .03 * cell(i, seed + (k > 1 ? 1 : 0), 7)); pts[k].push([Math.cos(a) * r, g[1], Math.sin(a) * r]); }
-    });
-    for (i = 0; i < n; i++) {
-      var k = (i + 1) % n;
-      s.facet([0, h / 2, 0], pts[0][k], pts[0][i]);
-      for (j = 0; j < 3; j++) { s.facet(pts[j][i], pts[j][k], pts[j + 1][k]); s.facet(pts[j][i], pts[j + 1][k], pts[j + 1][i]); }
-    }
+    var s = new Soup(), rings = [[0, .5], [r0 * .83, .5], [r0 * .95, .46], [r0, .33], [r1 * .99, -.24], [r1, -.39], [r1 * .96, -.5]];
+    loft(s, 24, rings.length - 1, function (j, c, d) {
+      var r = rings[j][0] * (.984 + .016 * noise(2 * c, seed, 2 * d));
+      return [c * r, h * rings[j][1], d * r];
+    }, true, false);
     var g = s.geometry(); g.deleteAttribute('color'); // shares its material with the plain stem above it
     return g;
   }
 
   /* ---------- Turf, soil and grass ---------- */
-  // A flat meadow (planting still hits y = top exactly) whose edge rolls over and hangs in uneven grassy scallops.
+  // The planting area stays exactly level. Outside it the lip rolls over,
+  // then curls back underneath in a continuous wave rather than a sawtooth.
   function turf(s, R, top, drop, seg, radii, seed) {
-    var rows = [], i, j, from = s.size(), centre = s.v(0, top, 0, 0, 1, 0);
-    function ring(r, y, ny) {
-      var row = [];
-      for (i = 0; i < seg; i++) { var a = i / seg * TAU, q = typeof r === 'function' ? r(i, a) : r, h = typeof y === 'function' ? y(i, a) : y, l = Math.sqrt(1 - ny * ny); row.push(s.v(Math.cos(a) * q, h, Math.sin(a) * q, Math.cos(a) * l, ny, Math.sin(a) * l)); }
-      rows.push(row);
-    }
-    function hang(i, a) { return top - drop * (.34 + .3 * (i % 2) + .36 * Math.abs(noise(2.6 * Math.cos(a) + seed, 0, 2.6 * Math.sin(a)))); }
-    radii.forEach(function (r) { ring(r * R, top, 1); });
-    ring(.994 * R, top - .05 * drop, .82);
-    ring(function (i, a) { return R * (1.004 + .004 * noise(5 * Math.cos(a), seed, 5 * Math.sin(a))); }, top - .2 * drop, .3);
-    var last = s.size(); ring(1.008 * R, hang, .12);
-    ring(.965 * R, function (i, a) { return hang(i, a) + .12 * drop; }, -.9);
-    for (i = 0; i < seg; i++) {
-      var k = (i + 1) % seg; s.t(centre, rows[0][k], rows[0][i]);
-      for (j = 0; j + 1 < rows.length; j++) s.quad(rows[j][i], rows[j][k], rows[j + 1][k], rows[j + 1][i]);
-    }
-    s.shade(from, function (x, y, z, nx, ny) {
+    var from = s.size(), waves = R > 1 ? 15 : 5;
+    loft(s, seg, radii.length + 6, function (j, c, d, a) {
+      if (!j) return [0, top, 0];
+      if (j <= radii.length) return [R * radii[j - 1] * c, top, R * radii[j - 1] * d];
+      var ripple = noise(3 * c + seed, 0, 3 * d), hang = .64 + .15 * ripple + .095 * Math.sin(waves * a + 2 * ripple);
+      var edge = j - radii.length - 1;
+      var radius = R * [ .995, 1.004, 1.008, 1.006, .996, .965 ][edge];
+      var depth = [ .04, .16, .32, hang - .08, hang, hang - .08 ][edge];
+      return [radius * c, top - depth * drop, radius * d];
+    }, true, false);
+    s.shade(from, function (x, y, z) {
       var r = Math.sqrt(x * x + z * z) / R, m = fbm(.62 * x + 3 + seed, 0, .62 * z), fine = noise(1.1 * x, seed, 1.1 * z), t = .945 + .06 * m + .025 * fine;
       if (y < top - 1e-4) { var down = (top - y) / drop; return [[.92 - .36 * down, 1.04 - .3 * down, .86 - .34 * down], .25 * smooth(.5, 0, down), .8 * smooth(.7, .1, down)]; }
       t *= 1 - .05 * smooth(.75, 1, r);
       return [[t * (.97 + .07 * m), t, t * (.95 - .06 * m)], .3 * smooth(.1, .7, m), .25 * smooth(0, .6, m)];
     });
-    for (i = last + seg; i < last + 2 * seg; i++) s.set(i, .42, 0, 0);
+    for (var i = s.size() - seg; i < s.size(); i++) s.set(i, .42, 0, 0);
     return s;
   }
-  // Packed soil: two uneven beds with roots of the turf shading the top and pebbles catching light.
   function soil(R0, R1, top, height, seg, seed) {
-    var s = new Soup(), grid = [], i, j, rows = 4;
-    for (j = 0; j <= rows; j++) {
-      var v = j / rows, row = [];
-      for (i = 0; i < seg; i++) { var a = i / seg * TAU, c = Math.cos(a), d = Math.sin(a), r = lerp(R0, R1, v) * (1 + (j ? .022 * noise(4 * c, 3 * v + seed, 4 * d) + .012 * cell(i, j, seed) : 0)); row.push([r * c, top - height * v + (j && j < rows ? .05 * cell(j, i, seed) : 0), r * d]); }
-      grid.push(row);
-    }
-    for (j = 0; j < rows; j++) for (i = 0; i < seg; i++) {
-      var k = (i + 1) % seg, A = grid[j][i], B = grid[j][k], C = grid[j + 1][k], D = grid[j + 1][i];
-      if ((i + j) % 2) { s.facet(A, B, C); s.facet(A, C, D); } else { s.facet(A, B, D); s.facet(B, C, D); }
-    }
-    for (i = 0; i < seg; i++) { // the foot turns in and sinks into the rock shelf
-      var E = grid[rows][i], F = grid[rows][(i + 1) % seg], G = [E[0] * .82, E[1] - .14, E[2] * .82], H = [F[0] * .82, F[1] - .14, F[2] * .82];
-      s.facet(E, F, H); s.facet(E, H, G);
-    }
-    s.shade(0, function (x, y, z, nx, ny, nz) {
-      var v = (top - y) / height, stone = cell(Math.round(9 * nx), Math.round(9 * nz), Math.round(4 * v)) > .72 ? .14 : 0;
-      var t = lerp(.62, 1, smooth(.18, .55, v)) * (v > .6 ? .84 : 1) * (1 + .07 * noise(5 * x, 6 * y, 5 * z)) + stone;
-      return [[t, t * (.96 + stone), t * (.93 + stone)], .5 * smooth(.38, .12, v), .45 * smooth(.38, .12, v)];
+    var s = new Soup(), rows = 7;
+    loft(s, seg, rows + 2, function (j, c, d) {
+      var v = Math.min(1, j / rows), m = noise(4 * c, 2 * v + seed, 4 * d);
+      var r = lerp(R0, R1, v) * (1 + .018 * v * m), y = top - height * v;
+      if (j > rows) { r *= j === rows + 1 ? .96 : .82; y -= j === rows + 1 ? .09 : .14; }
+      return [r * c, y, r * d];
+    }, false, false);
+    s.shade(0, function (x, y, z) {
+      var v = (top - y) / height, t = lerp(.62, .97, smooth(.14, .54, v)) * lerp(1, .68, smooth(.62, 1.1, v));
+      t += .05 * noise(2 * x, 3 * y, 2 * z);
+      return [[t, t * .96, t * .93], .5 * smooth(.38, .12, v), .45 * smooth(.38, .12, v)];
     });
     return s;
   }
-  // One curved, tapering blade: five triangles from a wide root to a point.
+  // A curved ribbon with a convex midrib, a slight twist towards the tip
+  // and soft upward-facing normals so backlit blades stay readable.
   function blade(s, x, y, z, face, lean, height, width, twist, both) {
-    var dx = Math.cos(face), dz = Math.sin(face), wx = -Math.sin(face + twist), wz = Math.cos(face + twist), t = [0, .38, .74, 1], w = [.34, 1, .66, 0], row = [], i;
-    for (i = 0; i < 4; i++) {
-      var out = lean * t[i] * t[i], up = height * (t[i] - .22 * lean / height * t[i] * t[i]), px = x + dx * out, pz = z + dz * out, hw = width * w[i] * .5, nl = .38, l = Math.sqrt(1 + nl * nl);
-      var a = s.v(px - wx * hw, y + up, pz - wz * hw, dx * nl / l, 1 / l, dz * nl / l), b = i < 3 ? s.v(px + wx * hw, y + up, pz + wz * hw, dx * nl / l, 1 / l, dz * nl / l) : a;
-      [a, b].forEach(function (q) { s.set(q, lerp(.46, .98, smooth(0, .8, t[i])), .85 * t[i] * t[i], .9 * t[i]); });
-      row.push([a, b]);
+    var dx = Math.cos(face), dz = Math.sin(face), start = s.idx.length, last, steps = 5;
+    for (var i = 0; i <= steps; i++) {
+      var u = i / steps, out = lean * u * u, up = height * u - .22 * out, a = face + twist * u;
+      var wx = -Math.sin(a), wz = Math.cos(a), hw = width * .5 * Math.sqrt(1 - u) * (.54 + .92 * Math.sin(Math.PI * u));
+      var row = [], tip = i === steps;
+      for (var k = tip ? 0 : -1; k <= (tip ? 0 : 1); k++) {
+        var across = k * hw, bend = out - (k ? 0 : hw * .32);
+        var tilt = .62 - .54 * u, nx = dx * tilt + wx * k * .38, nz = dz * tilt + wz * k * .38, l = Math.sqrt(1 + nx * nx + nz * nz);
+        var p = s.v(x + dx * bend + wx * across, y + up, z + dz * bend + wz * across, nx / l, 1 / l, nz / l);
+        s.set(p, lerp(.44, .95, smooth(0, .86, u)) * (k ? .96 : 1.03), .68 * u * u, .9 * u);
+        row.push(p);
+      }
+      if (last) for (k = 0; k < 2; k++) {
+        if (tip) s.t(last[k], last[k + 1], row[0]);
+        else s.quad(last[k], last[k + 1], row[k + 1], row[k]);
+      }
+      last = row;
     }
-    for (i = 0; i < 3; i++) {
-      s.t(row[i][0], row[i][1], row[i + 1][1]); if (i < 2) s.t(row[i][0], row[i + 1][1], row[i + 1][0]);
-      if (both) { s.t(row[i][0], row[i + 1][1], row[i][1]); if (i < 2) s.t(row[i][0], row[i + 1][0], row[i + 1][1]); }
-    }
+    // The little orbiting islands share the single-sided turf material.
+    if (both) for (var end = s.idx.length; start < end; start += 3) s.t(s.idx[start], s.idx[start + 2], s.idx[start + 1]);
   }
   function tuft(s, x, y, z, size, blades, seed, both) {
     var rnd = random(seed * 104729 + 7);
@@ -295,7 +283,15 @@
 
   /* ---------- Trees ---------- */
   // A tapering limb swept along points [x, y, z, radius], its cross-section ridged like bark.
-  function limb(s, pts, sides, ridge, seed) {
+  function limb(s, controls, sides, ridge, seed) {
+    // Insert the Catmull-Rom midpoints of the centreline and taper together.
+    var pts = [];
+    controls.forEach(function (p, j) {
+      pts.push(p);
+      if (j === controls.length - 1) return;
+      var a = controls[Math.max(0, j - 1)], b = controls[j + 1], c = controls[Math.min(j + 2, controls.length - 1)];
+      pts.push(p.map(function (value, k) { return (9 * (value + b[k]) - a[k] - c[k]) / 16; }));
+    });
     var vert = s.size(), tri = s.idx.length, rows = [], n = [1, 0, 0], i, j;
     for (j = 0; j < pts.length; j++) {
       var p = pts[j], a = pts[Math.max(0, j - 1)], b = pts[Math.min(pts.length - 1, j + 1)], tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2], l = Math.sqrt(tx * tx + ty * ty + tz * tz);
@@ -304,7 +300,7 @@
       var d = n[0] * tx + n[1] * ty + n[2] * tz; n = [n[0] - d * tx, n[1] - d * ty, n[2] - d * tz]; l = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); n = [n[0] / l, n[1] / l, n[2] / l];
       var m = [ty * n[2] - tz * n[1], tz * n[0] - tx * n[2], tx * n[1] - ty * n[0]], row = [];
       for (i = 0; i < sides; i++) {
-        var q = i / sides * TAU, r = p[3] * (1 + ridge * ((i % 2 ? -1 : 1) * .55 + .6 * cell(i, j >> 1, seed))), c = Math.cos(q) * r, e = Math.sin(q) * r;
+        var q = i / sides * TAU, r = p[3] * (1 + ridge * (.26 * Math.sin(4 * q + seed + j * .14) + .18 * Math.sin(3 * q - j * .1))), c = Math.cos(q) * r, e = Math.sin(q) * r;
         row.push(s.v(p[0] + n[0] * c + m[0] * e, p[1] + n[1] * c + m[1] * e, p[2] + n[2] * c + m[2] * e));
       }
       rows.push(row);
@@ -313,68 +309,93 @@
     var end = pts[pts.length - 1], tip = s.v(end[0], end[1], end[2]); // close the end; most are hidden in leaves or turf
     for (i = 0; i < sides; i++) s.t(rows[rows.length - 1][i], rows[rows.length - 1][(i + 1) % sides], tip);
     s.round(vert, tri);
-    for (j = 0; j < rows.length; j++) for (i = 0; i < sides; i++) { // odd sides are the grooves of the bark
-      var o = rows[j][i], y = s.pos[o * 3 + 1], ny = s.nor[o * 3 + 1], nx = s.nor[o * 3], g = (i % 2 ? .76 : 1.05) * lerp(.7, 1.04, smooth(-.02, .55, y)) * lerp(1, .8, smooth(1, 1.5, y)) * (1 + .05 * cell(i, j, seed));
+    for (j = 0; j < rows.length; j++) for (i = 0; i < sides; i++) { // soft grooves run along the limb
+      var o = rows[j][i], y = s.pos[o * 3 + 1], ny = s.nor[o * 3 + 1], nx = s.nor[o * 3], g = (.93 + .06 * Math.sin(i * TAU / sides * 4 + seed + j * .14)) * lerp(.7, 1.04, smooth(-.02, .55, y)) * lerp(1, .8, smooth(1, 1.5, y));
       s.set(o, [g, g * .985, g * .97], smooth(.1, .8, -nx * .6 + ny + .5 * noise(6 * s.pos[o * 3], 5 * y, seed)) * smooth(.75, .05, y) * .7, smooth(.25, .7, ny) * .95 + .35 * smooth(.2, .9, -nx) * smooth(.9, .1, y));
     }
   }
   function blossomTrunk() {
     var s = new Soup(), i;
-    limb(s, [[0, -.06, 0, .27], [.01, .07, 0, .2], [.035, .25, .015, .155], [.06, .5, .02, .135], [.03, .78, -.01, .122], [-.04, 1.05, -.03, .115], [-.03, 1.32, -.02, .09], [.04, 1.75, -.05, .06], [.08, 2.2, -.08, .03]], 10, .13, 3);
+    limb(s, [[0, -.06, 0, .27], [.01, .07, 0, .2], [.035, .25, .015, .155], [.06, .5, .02, .135], [.03, .78, -.01, .122], [-.04, 1.05, -.03, .115], [-.03, 1.32, -.02, .09], [.04, 1.75, -.05, .06], [.08, 2.2, -.08, .03]], 24, .13, 3);
     // Boughs leave the trunk below the canopy and carry one leaf mass each.
-    limb(s, [[.03, .84, 0, .085], [.2, 1.05, .09, .07], [.42, 1.26, .2, .055], [.64, 1.55, .29, .03]], 6, .1, 5);
-    limb(s, [[-.03, .98, -.02, .078], [-.22, 1.14, -.05, .062], [-.42, 1.34, -.1, .048], [-.6, 1.62, -.14, .026]], 6, .1, 7);
-    limb(s, [[-.03, 1.12, -.02, .062], [-.05, 1.27, .17, .05], [-.07, 1.44, .34, .038], [-.06, 1.68, .46, .022]], 6, .1, 9);
-    limb(s, [[.0, 1.1, -.03, .058], [.05, 1.26, -.22, .046], [.09, 1.5, -.42, .026]], 5, .1, 11);
+    limb(s, [[.03, .84, 0, .085], [.2, 1.05, .09, .07], [.42, 1.26, .2, .055], [.64, 1.55, .29, .03]], 14, .1, 5);
+    limb(s, [[-.03, .98, -.02, .078], [-.22, 1.14, -.05, .062], [-.42, 1.34, -.1, .048], [-.6, 1.62, -.14, .026]], 14, .1, 7);
+    limb(s, [[-.03, 1.12, -.02, .062], [-.05, 1.27, .17, .05], [-.07, 1.44, .34, .038], [-.06, 1.68, .46, .022]], 14, .1, 9);
+    limb(s, [[.0, 1.1, -.03, .058], [.05, 1.26, -.22, .046], [.09, 1.5, -.42, .026]], 12, .1, 11);
     // Surface roots: they leave the flare, crest over the turf and dive under it.
     [[.25, .5], [1.35, .4], [2.3, .52], [3.55, .43], [4.5, .5], [5.5, .38]].forEach(function (r, k) {
       var a = r[0], b = a + (k % 2 ? .32 : -.28), L = r[1], c = Math.cos(a), d = Math.sin(a);
-      limb(s, [[c * .1, .17, d * .1, .085], [c * .2, .07, d * .2, .066], [lerp(c, Math.cos(b), .45) * L * .74, .022, lerp(d, Math.sin(b), .45) * L * .74, .043], [Math.cos(b) * L, -.05, Math.sin(b) * L, .018]], 6, .08, 20 + k);
+      limb(s, [[c * .1, .17, d * .1, .085], [c * .2, .07, d * .2, .066], [lerp(c, Math.cos(b), .45) * L * .74, .022, lerp(d, Math.sin(b), .45) * L * .74, .043], [Math.cos(b) * L, -.05, Math.sin(b) * L, .018]], 10, .08, 20 + k);
     });
     return s;
   }
-  // Leaf masses: a shaded, lumpy heart wrapped in folded petals. Petal normals follow the mass, so it lights as a volume.
-  function foliage(s, clumps, all, o) {
-    var rnd = random(o.seed), lo = o.low, hi = o.high, mid = o.middle;
-    function shade(x, y, z, nx, ny, nz, deep) {
-      var t = lerp(.6, .99, smooth(lo, hi, y)) * lerp(.76, 1.02, smooth(-.7, .6, ny - .2 * nx - .1 * nz));
-      return t * (deep ? .82 : 1);
+  // Small five-petal blossoms lie on the rounded tufts. One shared fan
+  // gives the petals a shallow cup; a second, raised disc catches the light.
+  function flower(s, x, y, z, nx, ny, nz, size, spin, bush) {
+    var n = new T.Vector3(nx, ny, nz).normalize(), u = new T.Vector3(0, 1, 0);
+    if (Math.abs(n.y) > .95) u.set(1, 0, 0);
+    u.cross(n).normalize();
+    var v = new T.Vector3().crossVectors(n, u);
+    function vertex(a, radius, lift, color, snow) {
+      var c = size * radius * Math.cos(a), d = size * radius * Math.sin(a), h = size * lift;
+      var p = s.v(x + c * u.x + d * v.x + h * n.x, y + c * u.y + d * v.y + h * n.y,
+                  z + c * u.z + d * v.z + h * n.z, n.x, n.y, n.z);
+      s.set(p, color, 0, snow);
+      return p;
     }
-    function buried(x, y, z, own, pad) { return all.some(function (c) { return c !== own && Math.pow(x - c[0], 2) + Math.pow(y - c[1], 2) + Math.pow(z - c[2], 2) < Math.pow(c[3] * pad, 2); }); }
+    var petal = bush ? [2.15, 1.42, 1.97] : [1.02, 1.18, 1.12], gold = bush ? [2.24, 1.04, .51] : [1.02, .74, .41];
+    var base = vertex(0, 0, .03, bush ? [1.9, 1.05, 1.52] : [.93, .63, .67], .96);
+    for (var i = 0; i < 30; i++) {
+      var a = TAU * i / 30, edge = Math.sqrt(.5 + .5 * Math.cos(5 * a));
+      vertex(spin + a, .39 + .61 * edge, .04 + .11 * edge, petal, .98);
+      s.t(base, base + 1 + i, base + 1 + (i + 1) % 30);
+    }
+    base = vertex(0, 0, .21, gold, .85);
+    for (i = 0; i < 8; i++) {
+      vertex(TAU * i / 8, .23, .10, gold, .93);
+      s.t(base, base + 1 + i, base + 1 + (i + 1) % 8);
+    }
+  }
+
+  // Model each clump as one continuous surface. A Fibonacci distribution
+  // of soft bumps shapes the silhouette without seams between leaf tufts.
+  function foliage(s, clumps, all, o) {
+    var rnd = random(o.seed), bush = o.bush;
     clumps.forEach(function (c, id) {
-      var src = new T.IcosahedronGeometry(1, o.detail).attributes.position, tri = [], hidden = 0, i, k, from = s.size();
-      for (i = 0; i < src.count; i++) {
-        var x = src.getX(i), y = src.getY(i), z = src.getZ(i), r = c[3] * (.87 + .15 * fbm(2.2 * x + 9 * id + o.seed, 2.2 * y, 2.2 * z)), p = [c[0] + x * r, c[1] + y * r * o.squash, c[2] + z * r, x, y, z];
-        if (buried(p[0], p[1], p[2], c, .8) || p[1] < o.floor) hidden++;
-        tri.push(p);
-        if (tri.length === 3) {
-          if (hidden < 3) { k = tri.map(function (q) { return s.v(q[0], Math.max(o.floor, q[1]), q[2], q[3], q[4], q[5]); }); s.t(k[0], k[1], k[2]); }
-          tri = []; hidden = 0;
+      var seed = o.seed + 9 * id, from = s.size(), lobes = [];
+      var rows = o.hull ? 6 : bush ? 11 : Math.round(10 + 10 * c[3]), sides = rows * 2;
+      var count = Math.round((bush ? 155 : 56) * c[3] * c[3]);
+      for (var i = 0; i < count; i++) {
+        var y = 1 - 2 * (i + .5) / count, r = Math.sqrt(1 - y * y), a = i * 2.39996 + id;
+        lobes.push({ x: Math.cos(a) * r, y: y, z: Math.sin(a) * r, size: .12 + .105 * rnd(), nearest: -1 });
+      }
+      loft(s, sides, rows, function (j, cos, sin) {
+        var h = Math.cos(j * Math.PI / rows), r = Math.sin(j * Math.PI / rows), x = r * cos, z = r * sin;
+        var w = .895 + .087 * fbm(1.75 * x + seed, 1.75 * h, 1.75 * z);
+        for (var k = 0; k < lobes.length; k++) {
+          var b = lobes[k], dot = x * b.x + h * b.y + z * b.z, weight = 1 - (1 - dot) * count / 2.65;
+          if (weight > 0) w += b.size * weight * weight;
+          if (dot > b.nearest) { b.nearest = dot; b.vertex = s.size(); }
         }
-      }
-      // The heart is faceted in tone but smooth in light: soft masses, no billiard balls.
-      for (i = from; i < s.size(); i++) {
-        var j = i * 3, face = cell(Math.floor((i - from) / 3), id, o.seed) * .05;
-        s.set(i, o.color(shade(s.pos[j], s.pos[j + 1], s.pos[j + 2], s.nor[j], s.nor[j + 1], s.nor[j + 2], true) + face, 0), 0, .8 * smooth(.1, .65, s.nor[j + 1]));
-      }
-      var count = Math.round(o.density * c[3] * c[3]);
-      for (i = 0; i < count; i++) {
-        var dy = 1 - 2 * (i + .5) / count, h = Math.sqrt(1 - dy * dy), a = i * 2.39996 + id, dx = Math.cos(a) * h, dz = Math.sin(a) * h;
-        var rr = c[3] * (.86 + .15 * rnd()), px = c[0] + dx * rr, py = c[1] + dy * rr * o.squash, pz = c[2] + dz * rr, spin = rnd() * TAU, size = o.leaf * (.72 + .56 * rnd()), tilt = .2 + .6 * rnd(), pick = rnd();
-        if (buried(px, py, pz, c, .93) || py < o.floor + .02) continue;
-        // Tangent basis: u along the petal, v across it.
-        var ax = Math.abs(dy) > .9 ? 1 : 0, ay = ax ? 0 : 1, ux = ay * dz, uy = -ax * dz, uz = ax * dy - ay * dx, ul = Math.sqrt(ux * ux + uy * uy + uz * uz); ux /= ul; uy /= ul; uz /= ul;
-        var vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux, cs = Math.cos(spin), sn = Math.sin(spin);
-        var lx = ux * cs + vx * sn, ly = uy * cs + vy * sn, lz = uz * cs + vz * sn, wx = vx * cs - ux * sn, wy = vy * cs - uy * sn, wz = vz * cs - uz * sn;
-        var mx = px - mid[0], my = py - mid[1], mz = pz - mid[2], ml = Math.sqrt(mx * mx + my * my + mz * mz) || 1, nx = dx * .65 + mx / ml * .35, ny = dy * .65 + my / ml * .35 + .12, nz = dz * .65 + mz / ml * .35, nl = Math.sqrt(nx * nx + ny * ny + nz * nz); nx /= nl; ny /= nl; nz /= nl;
-        var q0 = s.v(px, py, pz, nx, ny, nz), side = size * .36, up = size * .55, rise = size * tilt;
-        var q1 = s.v(px + lx * up + wx * side + dx * rise * .45, py + ly * up + wy * side + dy * rise * .45, pz + lz * up + wz * side + dz * rise * .45, nx, ny, nz);
-        var q2 = s.v(px + lx * size + dx * rise, py + ly * size + dy * rise, pz + lz * size + dz * rise, nx, ny, nz);
-        var q3 = s.v(px + lx * up - wx * side + dx * rise * .45, py + ly * up - wy * side + dy * rise * .45, pz + lz * up - wz * side + dz * rise * .45, nx, ny, nz);
-        s.t(q0, q1, q2); s.t(q0, q2, q3);
-        var t = shade(px, py, pz, nx, ny, nz) * (.94 + .12 * rnd()), snowy = smooth(.05, .55, ny) * .95, light = o.glint * smooth(.62, 1, pick) * smooth(-.2, .5, ny);
-        s.set(q0, o.color(t * .84, pick), 0, snowy * .7); s.set(q1, o.color(t, pick), light * .5, snowy); s.set(q2, o.color(t * 1.02, pick), light, snowy); s.set(q3, o.color(t * .96, pick), light * .5, snowy);
-      }
+        w *= c[3];
+        // Sink the foot of a bush slightly below the grass.
+        return [c[0] + x * w, c[1] + h * w * o.squash - (bush ? .035 : 0), c[2] + z * w];
+      }, true, true);
+      s.shade(from, function (x, y, z, nx, ny, nz) {
+        var h = smooth(o.low, o.high, y), light = smooth(-.86, .72, ny - .2 * nx - .1 * nz);
+        var tint = noise(5 * x, 5 * y, 5 * z + seed), t = lerp(.57, .90, h) * lerp(.79, 1.02, light) * (1 + .08 * tint);
+        var snow = smooth(-.1, .77, ny + .18 * tint);
+        return [bush ? [t * (.98 + .16 * tint), t, t * .88] : plain(t), .1 * light * h, snow];
+      });
+      if (o.hull) return;
+      // Anchor to the actual peak vertex and its normal, even on a wind-blown branch.
+      lobes.forEach(function (b) {
+        var p = b.vertex * 3, x = s.pos[p], y = s.pos[p + 1], z = s.pos[p + 2];
+        if (b.y < -.66 || y < .08 || rnd() > (bush ? .34 : .8)) return;
+        if (all.some(function (q) { return q !== c && Math.hypot(x - q[0], y - q[1], z - q[2]) < q[3]; })) return;
+        var size = Math.min(c[3], .56) * (.10 + .075 * rnd());
+        flower(s, x, y, z, s.nor[p], s.nor[p + 1], s.nor[p + 2], size, rnd() * TAU, bush);
+      });
     });
     return s;
   }
@@ -392,7 +413,7 @@
     tree.add(new T.Mesh(blossomTrunk().geometry('bark'), tinted(0xa9846f)));
     leafMaterials.forEach(function (m) { m.vertexColors = true; m.side = T.DoubleSide; sway(m, 'leaves'); });
     CANOPY.forEach(function (c, i) {
-      var s = foliage(new Soup(), c[1], all, { seed: 31 + i * 17, low: 1.15, high: 2.75, middle: [0, 1.75, 0], detail: 1, squash: .94, floor: -9, density: 540, leaf: .165, glint: .4, color: plain });
+      var s = foliage(new Soup(), c[1], all, { seed: 31 + i * 17, low: 1.15, high: 2.75, squash: .94 });
       tree.add(new T.Mesh(s.geometry('leaf' + c[0]), leafMaterials[c[0]]));
     });
     tree.name = 'flora-blossom';
@@ -400,64 +421,44 @@
   }
   // Level 2's hiding bushes: two shapes shared by six bushes, one draw each. Same .56 footprint.
   function bushes() {
-    var greens = [[1, 1, 1], [1.2, 1.1, 1.15], [.84, .9, .98]], out = [];
+    var out = [];
     [[[0, .27, 0, .29], [.23, .19, .1, .24], [-.2, .2, .16, .23], [-.03, .19, -.24, .23]], [[-.06, .25, .04, .27], [.2, .24, -.1, .25], [.08, .17, .25, .2], [-.24, .17, -.13, .21]]].forEach(function (clumps, k) {
-      function build(density, grow) {
-        var set = clumps.map(function (c) { return [c[0], c[1], c[2], c[3] * grow]; });
-        return foliage(new Soup(), set, set, { seed: 401 + k * 7, low: -.05, high: .5, middle: [0, .1, 0], detail: 1, squash: .92, floor: -.01, density: density, leaf: .11, glint: 0,
-          color: function (t, pick) {
-            if (pick > .955 && t > .8) return pick > .978 ? [2.3, 1.35, 1.95] : [2.25, 1.42, 1.9]; // a few small open flowers
-            var g = greens[Math.floor(pick * 3) % 3]; return [t * g[0] * (.86 + .14 * t), t * g[1], t * g[2] * .94];
-          } });
+      function build(hull) {
+        var set = clumps.map(function (c) { return [c[0], c[1], c[2], c[3] * (hull ? 1.13 : 1)]; });
+        return foliage(new Soup(), set, set, { seed: 401 + k * 7, low: -.05, high: .5, squash: .92, bush: true, hull: hull }).geometry();
       }
-      var g = build(1500, 1).geometry();
-      g.userData.hull = build(0, 1.13).geometry(); // the film inks a silhouette round the mass, not round every leaf
+      var g = build(false);
+      g.userData.hull = build(true); // only the silhouette needs ink in the film
       out.push(g);
     });
     return { shapes: out, material: sway(tinted(0x6fae6a, { emissive: 0x0c1a0c, side: T.DoubleSide }), 'still') };
   }
-  // A snow pine: five drooping skirts of separate boughs, each bough carrying its own pillow of snow.
+  // Smooth, scalloped boughs. The snow follows each branch and rounds
+  // over its edge, leaving a dark band of needles underneath.
   function pine() {
-    var s = new Soup(), rnd = random(97), dark = [.155, .31, .31], pale = [.86, .92, 1], bark = [.36, .24, .19], k, i, from;
-    limb(s, [[0, -.05, 0, .16], [0, .06, 0, .1], [.01, .3, 0, .075], [0, .8, 0, .05], [0, 1.45, 0, .02]], 6, .1, 41);
-    for (i = 0; i < s.size(); i++) s.set(i, bark.map(function (c) { return c * s.tone[i * 3]; }));
-    for (k = 0; k < 5; k++) {
-      var R = [.62, .53, .425, .31, .19][k], y = [.24, .5, .77, 1.04, 1.28][k], rise = [.3, .3, .29, .27, .34][k], n = [11, 10, 9, 8, 6][k], turn = k * .37, inner = [], middle = [], outer = [];
-      for (i = 0; i < n * 2; i++) {
-        var a = (i + .18 * (rnd() - .5)) / (n * 2) * TAU + turn, tip = i % 2 === 0, r = R * (tip ? .9 + .14 * rnd() : .66 + .08 * rnd()), c = Math.cos(a), d = Math.sin(a);
-        inner.push([c * .035, y + rise, d * .035]);
-        middle.push([c * R * .47, y + rise * (tip ? .5 : .4), d * R * .47]);
-        outer.push([c * r, y - (tip ? .055 + .05 * rnd() : -.05), d * r]);
-      }
-      from = s.size();
-      for (i = 0; i < n * 2; i++) {
-        var j = (i + 1) % (n * 2);
-        s.facet(inner[i], middle[j], middle[i]);
-        s.facet(middle[i], middle[j], outer[j]); s.facet(middle[i], outer[j], outer[i]);
-        s.facet([0, y + rise * .3, 0], outer[i], outer[j]); // shaded underside
-      }
+    var s = new Soup(), dark = [.155, .31, .31], pale = [.86, .92, 1], bark = [.36, .24, .19];
+    limb(s, [[0, -.05, 0, .16], [0, .06, 0, .1], [.01, .3, 0, .075], [0, .8, 0, .05], [0, 1.45, 0, .02]], 12, .1, 41);
+    for (var i = 0; i < s.size(); i++) s.set(i, bark.map(function (c) { return c * s.tone[i * 3]; }));
+    [.62, .53, .425, .31, .19].forEach(function (R, k) {
+      var from = s.size(), y = [.24, .5, .77, 1.04, 1.28][k], rise = k === 4 ? .38 : .34;
+      var n = 8 - k, profile = [[0, 1], [.21, .94], [.53, .57], [.78, .31], [.92, .18], [1, .01], [.94, -.12], [.65, -.06], [0, .22]];
+      loft(s, n * 6, profile.length - 1, function (j, c, d, a) {
+        var wave = .5 + .5 * Math.cos(n * a + k * 4), e = profile[j][0], tip = e * e * wave;
+        var r = R * (e * .88 + .12 * tip);
+        return [r * c, y + rise * profile[j][1] - .095 * tip, r * d];
+      }, true, true);
       s.shade(from, function (x, yy, z, nx, ny) {
-        var e = Math.sqrt(x * x + z * z) / R, t = ny < 0 ? .5 : .74 + .5 * smooth(.35, 1.05, e) + .1 * cell(Math.round(nx * 20), k, 3), frost = ny > 0 ? .34 * smooth(.75, 1, e) : 0;
-        return [[lerp(dark[0] * t, pale[0], frost), lerp(dark[1] * t, pale[1], frost), lerp(dark[2] * t, pale[2], frost)]];
+        var t = .64 + .4 * smooth(-.65, .6, ny);
+        var frost = smooth(.05, .68, ny + .16 * noise(5 * x, k, 5 * z) + .65 * smooth(1.32, 1.55, yy));
+        return [[t * lerp(dark[0], pale[0], frost), t * lerp(dark[1], pale[1], frost), t * lerp(dark[2], pale[2], frost)]];
       });
-      from = s.size();
-      for (i = 0; i < n * 2; i += 2) {
-        if (rnd() < .12) continue;
-        // Pillow: crest follows the bough, edges tuck back into it.
-        var L = outer[i], M = middle[i], pre = middle[(i + n * 2 - 1) % (n * 2)], nex = middle[(i + 1) % (n * 2)], u = .58 + .24 * rnd(), lift = .04;
-        var tipP = [lerp(M[0], L[0], u), lerp(M[1], L[1], u) + lift * .5, lerp(M[2], L[2], u)], crest = [M[0], M[1] + lift, M[2]], root = [lerp(M[0], inner[i][0], .75), lerp(M[1], inner[i][1], .75) + lift * .6, lerp(M[2], inner[i][2], .75)];
-        var le = [lerp(M[0], pre[0], .95), lerp(M[1], pre[1], .95) + .004, lerp(M[2], pre[2], .95)], ri = [lerp(M[0], nex[0], .95), lerp(M[1], nex[1], .95) + .004, lerp(M[2], nex[2], .95)];
-        s.facet(root, crest, le); s.facet(root, ri, crest); s.facet(crest, tipP, le); s.facet(crest, ri, tipP);
-      }
-      s.shade(from, function (x, yy, z, nx, ny) { var t = .84 + .16 * smooth(.2, .9, ny); return [[pale[0] * t, pale[1] * t, pale[2] * t]]; });
-    }
-    from = s.size(); // cap on the leader and a drift round the foot
-    for (i = 0; i < 8; i++) {
-      var p = i / 8 * TAU, q = (i + 1) / 8 * TAU;
-      s.facet([0, 1.66, 0], [Math.cos(q) * .085, 1.46, Math.sin(q) * .085], [Math.cos(p) * .085, 1.46, Math.sin(p) * .085]);
-      s.facet([0, .075, 0], [Math.cos(q) * .3, -.03, Math.sin(q) * .28], [Math.cos(p) * .3, -.03, Math.sin(p) * .28]);
-    }
-    s.shade(from, function (x, y) { return [y > 1 ? pale : pale.map(function (c) { return c * .6; })]; });
+    });
+    var from = s.size();
+    loft(s, 20, 4, function (j, c, d) {
+      var a = j * .42;
+      return [.3 * Math.sin(a) * c, .11 * Math.cos(a) - .03, .28 * Math.sin(a) * d];
+    }, true, false);
+    s.shade(from, function () { return [[.54, .58, .65]]; });
     return s.geometry();
   }
 
@@ -526,15 +527,15 @@
     // The island body. Same outline, depth and flat top as the cylinders and cone it replaces.
     island: function () {
       return {
-        turf: turf(new Soup(), 5, .25, .5, 72, [.16, .31, .46, .6, .74, .87, .985], 1).geometry('turf'),
-        soil: soil(4.985, 4.6, .12, .99, 44, 3).geometry('soil'),
-        rock: crag(4.75, 5.45, 40, 17, 4, -.86).geometry('rock')
+        turf: turf(new Soup(), 5, .25, .5, 144, [.16, .31, .46, .6, .74, .87, .985], 1).geometry('turf'),
+        soil: soil(4.985, 4.6, .12, .99, 112, 3).geometry('soil'),
+        rock: crag(4.75, 5.45, 112, 26, 4, -.86).geometry('rock')
       };
     },
     floater: function () {
-      var cap = turf(new Soup(), .72, .09, .3, 18, [.62, .95], 6);
+      var cap = turf(new Soup(), .72, .09, .3, 32, [.62, .95], 6);
       [[-.3, .2, .21], [.3, .26, .16], [.12, -.32, .24]].forEach(function (p, i) { tuft(cap, p[0], .09, p[1], p[2], 4, 50 + i, true); });
-      return { cap: cap.geometry('turf'), rock: crag(.7, 1.4, 13, 6, 8, 0).geometry('rock') };
+      return { cap: cap.geometry('turf'), rock: crag(.7, 1.4, 32, 10, 8, 0).geometry('rock') };
     },
     // Everything rooted in the meadow. Returns meshes in the order they join the island.
     garden: function (o) {

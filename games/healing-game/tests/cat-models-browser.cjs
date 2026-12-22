@@ -74,20 +74,30 @@ async function twoTap(test, id, uuid) {
   await tap(test, point);
   const first = await page.evaluate(uuid => {
     const k = __kittens.list.find(k => k.root.uuid === uuid);
-    return { state: k?.state, yarn: !!k?.yarn, total: __kittens.state().total, actual: __kittens.list.filter(k => ['lure', 'play'].includes(k.state)).map(k => k.kind.id) };
+    const hud = document.querySelector('#kitHud'), rect = hud.getBoundingClientRect();
+    return { state: k?.state, yarn: !!k?.yarn, total: __kittens.state().total,
+      actual: __kittens.list.filter(k => ['lure', 'play'].includes(k.state)).map(k => k.kind.id),
+      bubble: !!document.getElementById('kitBubble'), guide: hud.querySelector('#kitGuide').textContent, name: k?.kind.name,
+      topLeft: rect.width > 0 && rect.height > 0 && rect.x < innerWidth / 4 && rect.y < innerHeight / 4,
+      count: hud.querySelector('#kitCount').innerText };
   }, point.uuid);
   assert.equal(first.total, before, 'first canvas tap only invites, without score');
   assert(['lure', 'play'].includes(first.state), 'projected model center selects intended kitten: ' + JSON.stringify({ point, first }));
   assert(first.yarn, 'first tap creates yarn');
+  assert.equal(first.bubble, false, id + ' never creates a projected invitation');
+  assert(first.topLeft && first.count.includes('陪伴 ' + before + ' / 20 点'), 'top-left companion counter stays visible');
+  assert(first.guide.includes(first.name + '在玩毛线球，再点它抱抱'), 'live invitation names the selected kitten');
   const secondPoint = await page.evaluate(uuid => __kittens.screenOf(__kittens.list.find(k => k.root.uuid === uuid)), point.uuid);
   // No timing-window wait: the immediate next input must hug this same cat.
   await tap(test, secondPoint);
   const second = await page.evaluate(uuid => {
     const k = __kittens.list.find(k => k.root.uuid === uuid);
-    return { state: k?.state, total: __kittens.state().total, value: k?.kind.value };
+    return { state: k?.state, total: __kittens.state().total, value: k?.kind.value,
+      count: document.getElementById('kitCount').textContent, guide: document.getElementById('kitGuide').textContent };
   }, point.uuid);
   assert.equal(second.state, 'hug', 'immediate second canvas tap hugs');
   assert.equal(second.total, before + second.value, 'hug grants exactly the original coat value');
+  assert(second.count.includes('陪伴 ' + second.total + ' / 20 点') && !second.guide.includes('在玩毛线球'), 'hug updates the count and clears the invitation');
   second.save = await savedRun(page, second.total);
   return { point, first, secondPoint, second };
 }
@@ -377,7 +387,15 @@ async function rulesAndFallback() {
     assert.deepEqual(await test.page.evaluate(() => __holoCards.state().owned), [2], 'claim adds the chapter-two keepsake to the album');
     await test.page.waitForFunction(() => !document.getElementById('kitEnding').classList.contains('hidden'), null, { timeout: 20000 });
     assert(await test.page.evaluate(() => __catTestAmbient.root.visible), 'chapter-two decorative orange returns when the cutscene closes');
-    await test.page.waitForFunction(() => __kittens.list.some(k => k.state === 'sleep'), null, { timeout: 20000 });
+    // Gathering has a seven-second in-game deadline. At 50 ms maximum
+    // simulation per frame, software WebGL can take much longer on the wall.
+    const start = await test.page.evaluate(() => __catTestClock());
+    const sleep = await test.page.waitForFunction(start => {
+      const elapsed = __catTestClock() - start;
+      if (elapsed > 7.05) throw Error('Kitten gathering exceeded seven seconds plus one frame');
+      return __kittens.list.some(k => k.state === 'sleep') && { elapsed };
+    }, start, { timeout: 90000 });
+    console.log('  sleeping kitten after %s seconds of play', (await sleep.jsonValue()).elapsed.toFixed(2));
     for (const cat of await inspectBounds(test.page)) assert(cat.min[1] >= -.002 && cat.rootY >= .249, 'gather/sleep finale model remains above the ground plane');
     await test.page.locator('#kitAgain').click();
     const replay = await savedRun(test.page, 0);
@@ -397,9 +415,15 @@ async function rareValues() {
   const test = await f.fresh(browser, { save: { level: 2, total: 0, ended: false, caught: { glow: 70, white: 50 }, companions: {} } });
   try {
     await f.start(test, server.url);
-    // A spawn can start walking or hopping after only half a second.
-    // The unrotated sole bound is valid at rest. Read both actors in
-    // the same browser tick as the state check, before another step.
+    // Both unrotated sole bounds need a seated cat. Give the two scripted
+    // spawns a shared rest period instead of relying on random idle windows
+    // to overlap. The normal pose transition still has to reach catStand=0.
+    await test.page.waitForFunction(() => ['white', 'glow'].every(id => __kittens.list.some(k => k.kind.id === id)));
+    await test.page.evaluate(() => {
+      for (const k of __kittens.list) if (k.kind.id === 'white' || k.kind.id === 'glow') {
+        Object.assign(k, { state: 'idle', timer: 5, moving: false, y: 0 });
+      }
+    });
     const resting = await test.page.waitForFunction(() => {
       const cats = ['white', 'glow'].map(id => __kittens.list.find(cat => cat.kind.id === id));
       if (!cats.every(k => k && k.state === 'idle' && !k.moving && k.catStand === 0)) return false;

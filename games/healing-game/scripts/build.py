@@ -234,6 +234,16 @@ exec((ROOT / 'scripts/l5-cutscene-v96.py').read_text())
 # the audit hooks and the level-6 hooks, so tests/l2-cutscene.cjs can compare
 # the film layer against the frozen V9.5 release.
 cutscene_html = html
+# Keep the live invitation in the companion HUD. Only the historical release
+# projects a second copy onto the kitten's head on every frame.
+replace("var guide = $('kitGuide'), bubble = $('kitBubble');", "var guide = $('kitGuide');")
+replace("      bubble = document.createElement('div'); bubble.id = 'kitBubble'; bubble.hidden = true; document.body.appendChild(bubble);\n", '')
+bubble_start = html.index('    bubble.hidden = level !== 2')
+replace(html[bubble_start:html.index('\n  }', bubble_start) + 1], '')
+bubble_css_end = html.index('\n', html.index('#kitBubble[hidden]')) + 1
+replace(html[html.index('#kitBubble {'):bubble_css_end], '')
+replace('还在等你，点它头上的「再点抱抱」提示下方 ♡', '还在等你，再点它的身体抱抱吧 ♡')
+replace("'点「再点抱抱」下方的' + invitedKitten.kind.name + '，它在等你 ♡'", "invitedKitten.kind.name + '在等你，再点它的身体抱抱吧 ♡'")
 # Keep the V5 upload and the historical film layer intact. The working
 # kitten builder still shares the island's bush placement and mesh helper.
 cat_start = html.index('  /* ------------------------------ Meshes', html.index('<script>/* kittens.js'))
