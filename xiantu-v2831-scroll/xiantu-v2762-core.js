@@ -13955,6 +13955,7 @@ function villageEnhanceV286897(){
       leaveSouthHD2D();
       if(currentRegion==='east')window.EastHD2D?.leave();
       releaseNorthView();
+      releasePeaksScene();
     }
     function leaveSouthHD2D(){
       southVisit++;
@@ -14775,6 +14776,7 @@ function villageEnhanceV286897(){
       if(southHD2D)return southHD2D.tap(u,v);
       if(currentRegion==='east'&&window.EastHD2D?.active)return window.EastHD2D.pick(u,v);
       if(northView&&currentRegion==='north')return northView.pick(u,v);
+      if(peaksView&&currentRegion==='human_peaks')return peaksView.pickWorld(u,v);
       const dpr=canvas._dpr||1,cam=FLAT_WORLD._camDrawV2893||FLAT_WORLD.camera;
       return {x:(x-rect.left)*canvas.width/(rect.width*dpr)+cam.x,y:(y-rect.top)*canvas.height/(rect.height*dpr)+cam.y};
     }
@@ -15243,6 +15245,43 @@ function villageEnhanceV286897(){
       }catch(error){failNorthView(error);return false;}
     }
 
+    // Keep the painted field active until a complete frame for this viewport
+    // arrives. Script completion never enters a region or alters navigation.
+    let peaksScene=null,peaksView=null,peaksScript=null,peaksUnavailable=false;
+    function releasePeaksScene(){
+      peaksScene?.dispose();
+      peaksView=peaksScene=null;
+      peaksUnavailable=false;
+    }
+    function drawPeaksScene(ctx,w,h,t,dt){
+      peaksView=null;
+      if(!wildSceneReadyV286898()||!scene25dOnV2888()){
+        if(peaksScene)releasePeaksScene();
+        return false;
+      }
+      if(peaksUnavailable||!window.Worker||!window.OffscreenCanvas)return false;
+      try{
+        if(!window.createPeaksScene){
+          if(!peaksScript){
+            peaksScript=document.createElement('script');
+            peaksScript.src='./hd2d-human-peaks.js';
+            peaksScript.onerror=()=>{peaksScript.remove();peaksScript=null;peaksUnavailable=true;};
+            document.head.appendChild(peaksScript);
+          }
+          return false;
+        }
+        peaksScene??=window.createPeaksScene(wildSceneV286898(),PERF_CONFIG.lowEnd);
+        if(!peaksScene.draw(ctx,w,h,t,dt))return false;
+        peaksView=peaksScene;
+        return true;
+      }catch(error){
+        releasePeaksScene();
+        peaksUnavailable=true;
+        console.warn('群宗仙山已切回水墨地图',error);
+        return false;
+      }
+    }
+
     function drawFlatWorld(t=performance.now(),dt=1/60) {
       if(typeof drawInteriorV286886==='function'&&drawInteriorV286886()){
         if(southHD2D)southHD2D.canvas.hidden=true;
@@ -15292,6 +15331,7 @@ function villageEnhanceV286897(){
       }
       if(currentRegion==='east'&&drawEastScene(ctx,t,vw,vh,dt))return drawWorldAreaAndMinimap(t,vw,vh);
       if(currentRegion==='north'&&drawNorthView(ctx,t))return drawWorldAreaAndMinimap(t,vw,vh);
+      if(currentRegion==='human_peaks'&&drawPeaksScene(ctx,vw,vh,t,dt))return finishWorldFrame(t,dt,vw,vh);
 
       // 静态背景只生成一次，并按当前视口裁切复制。
       const staticMap=ensureStaticWorldCache();
@@ -15366,7 +15406,6 @@ function villageEnhanceV286897(){
         }
       }
       ctx.restore();
-
       finishWorldFrame(t,dt,vw,vh);
     }
 
@@ -15408,7 +15447,7 @@ function villageEnhanceV286897(){
       ctx.fillStyle=cfg.bg;ctx.fillRect(0,0,w,h);
       const painted=wildSceneReadyV286898()&&wildSceneV286898()?.minimap;
       if(southHD2D)ctx.drawImage(southHD2D.overview,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);
-      else if(painted){ctx.drawImage(SCROLL_ART_V2831.wildScenes[currentRegion],mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);drawWildFrostV2900(ctx,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);}
+      else if(painted){ctx.drawImage(peaksView?.atlas||SCROLL_ART_V2831.wildScenes[currentRegion],mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);drawWildFrostV2900(ctx,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);}
       else drawRegionScrollV2834(ctx,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);
       const route=worldRouteDisplayV2881();
       drawWorldRouteV2881(ctx,route,{x:mx,y:my});
@@ -15434,6 +15473,7 @@ function villageEnhanceV286897(){
       ctx.strokeStyle='rgba(255,255,255,.62)';ctx.lineWidth=1.1;
       if(southHD2D)southHD2D.drawViewport(ctx,mx,my);
       else if(window.EastHD2D?.active)window.EastHD2D.outline(ctx,mx,my);
+      else if(peaksView)peaksView.drawView(ctx,mx,my);
       else ctx.strokeRect(mx(FLAT_WORLD.camera.x),my(FLAT_WORLD.camera.y),Math.max(14,viewW*sx),Math.max(14,viewH*sy));
       const pulse=5+Math.sin(performance.now()*.008)*.9;
       ctx.fillStyle='#7ec9ff';ctx.beginPath();ctx.arc(mx(FLAT_WORLD.player.x),my(FLAT_WORLD.player.y),pulse,0,Math.PI*2);ctx.fill();
@@ -16631,6 +16671,7 @@ function villageEnhanceV286897(){
         field._sceneBackgroundV2868108=background;delete field._s25Background;delete field.dataset.s25Bg;
       }
       field.innerHTML=pois.map(o=>{const point=wildSceneV286898()?.overview?wildSceneDoorV286898(o)||o:o;return `<button type="button" data-scroll-action="select" data-poi="${esc(o.id)}" class="scroll-poi-v2831 ${state.selected===o.id?'is-selected':''} ${scrollPoiDoneV2837(o)?'is-claimed':''}" style="left:${point.x/cfg.width*100}%;top:${point.y/cfg.height*100}%" aria-label="${esc(o.name)}" aria-pressed="${state.selected===o.id}">${scrollPoiArtV2832(o)}<span>${esc(o.name)}</span></button>`;}).join('')+`<div class="scroll-player-v2831" style="left:${p.x/cfg.width*100}%;top:${p.y/cfg.height*100}%">●<span>你在此</span></div>`;
+      peaksView?.decorate(field);
       // Use the actual rendered hit boxes, including labels and the 44px minimum.
       // Dense landmarks keep their real position as dots; the existing directory remains the selector.
       const buttons=Array.from(field.querySelectorAll('.scroll-poi-v2831')),boxes=buttons.map(b=>b.getBoundingClientRect()),dense=new Set();
