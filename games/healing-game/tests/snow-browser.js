@@ -95,8 +95,13 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     const xp0 = await page.evaluate(() => window.__journey.state().xp);
     let d = await dbg(page);
     assert.equal(d.kittens.length, 4); assert.deepEqual(d.lit, [false, false, false, false, false, false]);
+    const noBubbles = async () => assert(await page.evaluate(() => SnowChapter.debug().kittens.every(k => {
+      const root = GardenClip.world.island.getObjectByName('snow-kitten-' + k.id);
+      return root && !root.children.some(o => o.isSprite);
+    })), 'no paw bubbles over any kitten');
+    await noBubbles();
     await page.waitForTimeout(2500); await page.screenshot({ path: path.join(OUT, 'snow-play-start-390x844.png') });
-    // Readability: each lantern and kitten marker spans a real size on the phone.
+    // Readability: each lantern and kitten body spans a real size on the phone.
     const sizes = await page.evaluate(() => { const W = GardenClip.world, a = new THREE.Vector3(), b = new THREE.Vector3(); const px = (o, h) => { o.getWorldPosition(a); b.copy(a); b.y += h; a.project(W.camera); b.project(W.camera); return Math.abs(a.y - b.y) * innerHeight / 2; };
       return { lantern: Math.min(...[0, 1, 2, 3, 4, 5].map(i => px(W.island.getObjectByName('snow-lantern-' + i), .4))), kitten: Math.min(...['orange', 'calico', 'black', 'tabby'].map(id => px(W.island.getObjectByName('snow-kitten-' + id), .46))) }; });
     assert.ok(sizes.lantern >= 10 && sizes.kitten >= 10, 'lanterns/kittens readable: ' + JSON.stringify(sizes));
@@ -108,7 +113,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
       await tap(page, 'lantern', i);
       assert.equal((await dbg(page)).lit[i], true, 'lantern ' + i + ' lit by touch');
       if (i === 0) { await tap(page, 'lantern', 0); assert.equal((await saved(page)).snow.lit.length, 1, 'tapping a lit lantern again changes nothing'); }
-      if (i === 1) { await tap(page, 'kitten', 'orange'); assert.match(await toast(page), /小橘/); await page.waitForTimeout(1200); await page.screenshot({ path: path.join(OUT, 'snow-play-walk-390x844.png') }); }
+      if (i === 1) { await noBubbles(); await tap(page, 'kitten', 'orange'); assert.match(await toast(page), /小橘/); await page.waitForTimeout(1200); await page.screenshot({ path: path.join(OUT, 'snow-play-walk-390x844.png') }); }
       if (i === 2) await tap(page, 'kitten', 'calico');
       if (i === 4) await tap(page, 'kitten', 'black');
     }
@@ -139,7 +144,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     await page.click('#snowSkip'); await holoTake(page, 2000); await page.waitForSelector('#snowEnding:not([hidden])', { timeout: 2000 }); await page.click('#snowStay');
     const before = JSON.stringify(await saved(page));
     await page.click('#snowReplay'); await page.waitForTimeout(400);
-    d = await dbg(page); assert.equal(d.practice, true); assert.deepEqual(d.lit, [false, false, false, false, false, false]); assert.ok(d.kittens.every(k => k.marker));
+    d = await dbg(page); assert.equal(d.practice, true); assert.deepEqual(d.lit, [false, false, false, false, false, false]); assert.ok(d.kittens.every(k => k.waiting));
     await tap(page, 'lantern', 0); assert.equal((await dbg(page)).lit[0], true);
     await page.waitForTimeout(600); assert.equal(JSON.stringify(await saved(page)), before, 'practice never writes the save');
     // Collection book.
@@ -149,7 +154,7 @@ const base = snow => ({ 'healingGarden.kittens.v1': { total: 20, ended: true, le
     // Reload keeps completion; kittens sit at home; no card pops up again.
     await page.evaluate(() => dispatchEvent(new Event('pagehide')));
     await page.reload(); await page.locator('#start').click(); await page.waitForTimeout(1500);
-    d = await dbg(page); assert.equal(d.practice, false); assert.ok(d.lit.every(Boolean)); assert.ok(d.kittens.every(k => !k.marker && Math.hypot(k.x - k.home[0], k.z - k.home[1]) < .01));
+    d = await dbg(page); assert.equal(d.practice, false); assert.ok(d.lit.every(Boolean)); assert.ok(d.kittens.every(k => !k.waiting && Math.hypot(k.x - k.home[0], k.z - k.home[1]) < .01));
     assert.ok((await page.evaluate(() => window.__journey.state())).progress.completed.includes(6));
     assert.equal(await page.isVisible('#snowEnding'), false);
     await page.screenshot({ path: path.join(OUT, 'snow-home-390x844.png') });

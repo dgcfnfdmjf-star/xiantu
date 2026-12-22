@@ -214,7 +214,7 @@
 
   /* ------------------------------ Stage ------------------------------
    * Display-only actors on the live island. The snow chapter's set (tinted island, pines, path, cabin) is borrowed
-   * through SnowChapter.stage(); its gameplay lanterns, kittens, markers, sky wash and clouds are hidden while the
+   * through SnowChapter.stage(); its gameplay lanterns, kittens, sky wash and clouds are hidden while the
    * film owns the island (journey.js checks staged() and freezes the chapters); nothing here feeds back into saves. */
   var H = null, T = null, st = null, staged = false, kept = null;
   var PAL = {
@@ -493,7 +493,7 @@
   function buildLanterns(spots) {
     if (st.lanterns.length || !spots || !spots.length) return;
     var white = new T.MeshLambertMaterial({ color: 0xf4f7fd, emissive: 0x1c2440 }), dome = new T.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      base = new T.CylinderGeometry(0.24, 0.27, 0.12, 12), hole = new T.CircleGeometry(0.075, 10);
+      base = root.GardenFlora.slab(0.24, 0.27, 0.12, 6), hole = new T.CircleGeometry(0.075, 10);
     for (var i = 0; i < spots.length && i < LANTERNS; i++) {
       var L = new T.Group(); L.position.copy(spots[i].position); L.rotation.copy(spots[i].rotation); L.scale.copy(spots[i].scale); st.g.add(L);
       part(base, white, L, 0, 0.06, 0); part(dome, white, L, 0, 0.12, 0);
@@ -527,7 +527,7 @@
     st.set = set;
     /* Off the set while the film runs (all come back on close): the game's sky dome, star points, sun/moon sprites,
      * orbiting islets and cloud puffs, the gameplay groups other chapters registered, and from the snow set its
-     * gameplay lanterns, kittens, paw markers, falling snow (game clock) and the sky wash. */
+     * gameplay lanterns, kittens, falling snow (game clock) and the sky wash. */
     for (i = 0; i < H.scene.children.length; i++) {
       ch = H.scene.children[i]; ud = ch.userData;
       if (ch === st.sky) continue;
@@ -543,7 +543,6 @@
       buildKittens(set);
       for (i = 0; i < set.lanterns.length; i++) hide(set.lanterns[i]);
       for (i = 0; i < set.cats.length; i++) hide(set.cats[i]);
-      for (i = 0; i < set.markers.length; i++) hide(set.markers[i]);
       hide(set.snow); hide(set.dome); if (set.cabinPool) hide(set.cabinPool);
       for (i = 0; i < set.clouds.length; i++) hide(set.clouds[i]);
       // the path's lamplight colour is the film's while staged; the gameplay colours come back on close

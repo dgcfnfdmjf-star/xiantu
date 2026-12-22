@@ -241,7 +241,7 @@ function catContrast(img, box) {
       for (let attempt = 0; attempt < 4; attempt++) {
         const st = await page.evaluate(cid => {
           const k = window.SnowChapter.debug().kittens.find(x => x.id === cid);
-          if (!k || k.walking || !k.marker) return { done: true };
+          if (!k || k.walking || !k.waiting) return { done: true };
           const W = GardenClip.world, o = W.island.getObjectByName('snow-kitten-' + cid), v = new THREE.Vector3();
           o.getWorldPosition(v); v.y += 0.25; v.project(W.camera);
           return { done: false, x: (v.x + 1) * innerWidth / 2, y: (1 - v.y) * innerHeight / 2 };
@@ -253,7 +253,7 @@ function catContrast(img, box) {
     }
     await page.waitForFunction(() => {
       const ks = window.SnowChapter.debug().kittens;
-      return ks.length === 4 && ks.every(k => !k.walking && !k.marker);
+      return ks.length === 4 && ks.every(k => !k.walking && !k.waiting);
     }, null, { timeout: 90000 });
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(OUT, 'l6-all-home-390x844.png') });

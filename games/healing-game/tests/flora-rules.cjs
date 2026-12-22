@@ -90,8 +90,37 @@ const phone = garden(true), islet = flora.floater(), pine = flora.pine(), kit = 
 [pine, islet.cap, islet.rock, ...kit.shapes].forEach(finite);
 const base = Object.values(body).reduce((n, q) => n + tris(q), 0) + 3 * (tris(islet.cap) + tris(islet.rock)) + tree.children.reduce((n, c) => n + tris(c.geometry), 0) + tris(g.stones.geometry);
 const total = base + tris(g.grass.geometry) * full, mobile = base + tris(phone.grass.geometry) * phone.grass.count;
-assert(mobile < total && total < 20000 && mobile < 17000, `island triangles ${total} / phone ${mobile}`);
-assert(tris(pine) < 800 && kit.shapes.every(q => tris(q) < 1000 && q.userData.hull));
+assert(mobile < total && total < 68000 && mobile < 60000, `island triangles ${total} / phone ${mobile}`);
+assert(tris(pine) < 3300 && kit.shapes.every(q => tris(q) < 3400 && q.userData.hull));
+assert.equal(full, 210); assert.equal(phone.grass.count, 145);
+assert(g.grass.isInstancedMesh && phone.grass.isInstancedMesh);
+// Granularity alone won't catch a return to faceted light or a split seam.
+// Check the actual index sharing and the direction of neighbouring normals.
+function curved(name, geo, minimum) {
+  finite(geo);
+  const { normal, position } = geo.attributes, indices = geo.index.array;
+  assert(tris(geo) >= minimum, name + ' curve resolution');
+  assert(position.count < tris(geo), name + ' shares vertices across faces');
+  const normals = Array.from({ length: normal.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(normal, i));
+  assert(normals.every(n => Math.abs(n.lengthSq() - 1) < 1e-5), name + ' unit normals');
+  let alignment = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = normals[indices[i]], b = normals[indices[i + 1]], c = normals[indices[i + 2]];
+    alignment += a.dot(b) + b.dot(c) + c.dot(a);
+  }
+  assert(alignment / indices.length > .8, name + ' smooth neighbour normals');
+}
+curved('meadow', body.turf, 2600);
+curved('soil', body.soil, 1500);
+curved('rock', body.rock, 4400);
+curved('stones', g.stones.geometry, 5000);
+curved('tuft', g.grass.geometry, 105);
+curved('trunk', tree.children[0].geometry, 1400);
+tree.children.slice(1).forEach(mesh => curved('canopy', mesh.geometry, 1800));
+curved('pine', pine, 2000);
+kit.shapes.forEach(q => curved('bush', q, 1800));
+curved('pedestal', flora.slab(.38, .47, .12, 5), 200);
+for (const mesh of [g.grass, g.stones, ...tree.children]) assert(!mesh.material.flatShading);
 kit.shapes.forEach(q => points(q).forEach(p => assert(Math.hypot(p[0], p[2]) < 0.6 && p[1] < 0.72, 'bush footprint ' + p)));
 points(pine).forEach(p => assert(Math.hypot(p[0], p[2]) < 0.68 && p[1] < 1.7));
 flora.tick(3); assert.equal(flora.state().wind, 1); assert.equal(flora.state().time, 3);

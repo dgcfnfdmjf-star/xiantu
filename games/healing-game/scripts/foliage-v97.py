@@ -44,7 +44,7 @@ html = html[:_body_start] + '''  // Modelled in flora.js. Material colours stay 
     var garden = flora.garden({ TREE: TREE, POND: POND, TOP_Y: TOP_Y, IS_MOBILE: IS_MOBILE, glowTex: glowTex, leafMaterials: leafMats });
     garden.tree.children.forEach(function (m) { freezeStatic(m, true); });
     freezeStatic(garden.tree, false); island.add(garden.tree);
-    var pond = new THREE.Mesh(new THREE.CircleGeometry(0.85, 24), new THREE.MeshBasicMaterial({ color: 0xc4e8ff, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    var pond = new THREE.Mesh(new THREE.CircleGeometry(0.85, 64), new THREE.MeshBasicMaterial({ color: 0xc4e8ff, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     pond.rotation.x = -Math.PI / 2; pond.position.set(POND.x, TOP_Y + 0.01, POND.z);
     freezeStatic(pond, false); island.add(pond);
     freezeStatic(garden.stones, false); island.add(garden.stones);
@@ -71,5 +71,6 @@ html = html[:_bush] + '''  function buildBushes() {
   }
 ''' + html[_bush_end:]
 
-# 4. Level 4 chime stands on dressed stone.
+# 4. Rounded path pebbles and stone chime stands.
+replace('pebble = new T.SphereGeometry(.1, 5, 3);', 'pebble = new T.SphereGeometry(.1, 16, 8);')
 replace('baseGeo = new T.CylinderGeometry(.38, .47, .12, 8);', 'baseGeo = window.GardenFlora.slab(.38, .47, .12, 5);')

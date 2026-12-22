@@ -53,6 +53,10 @@ function chase() {
       }
       GardenClip.settleKitten = settle;
       if (k.state !== 'play') throw Error('Missed play after approaching the yarn');
+      const guide = document.querySelector('#kitHud #kitGuide');
+      if (document.getElementById('kitBubble') || !guide.textContent.includes(k.kind.name + '在玩毛线球')) {
+        throw Error('An active invitation belongs in the companion panel');
+      }
       const onArrival = gap();
       let maxFacingError = 0, lift = 0, compression = 0, extension = 0;
       for (let i = 0; i < 2*hz; i++) {
@@ -65,6 +69,8 @@ function chase() {
       }
       k.y = .07; k.timer = 0;
       tick(1/hz);
+      tick(0); // Next HUD refresh after the invitation expires.
+      if (guide.textContent.includes('在玩毛线球')) throw Error('Stale companion invitation after play');
       cases.push({ hz, yaw, distance, blocked, tossed, onArrival, gap:gap(), seconds:frames/hz, maxYawStep, maxFacingError,
         lift, compression, extension, cleanExit:k.state === 'idle' && !k.y && !k.yarn && !k.moving });
     }

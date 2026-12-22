@@ -89,7 +89,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     cabinPool.rotation.x=-Math.PI/2;cabinPool.position.set(-.05,STONE_H+.01,1.0);cabin.add(cabinPool);
     mesh(new T.BoxGeometry(1.42,.05,.16),snowWhite,cabin,0,.03,.55);
     // Six unlit snow lanterns along the path, alternating sides; a side that would clip a prop flips over.
-    var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=new T.CylinderGeometry(.24,.27,.12,12),hole=new T.CircleGeometry(.082,10),poolGeo=new T.PlaneGeometry(1.25,1.25);
+    var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=window.GardenFlora.slab(.24,.27,.12,6),hole=new T.CircleGeometry(.082,10),poolGeo=new T.PlaneGeometry(1.25,1.25);
     var holeMat=new T.MeshBasicMaterial({color:0x1f1928});
     for(i=0;i<R.LANTERNS;i++){
       var u=.06+i*.15,a=pathAt(u),b=pathAt(u+.02),dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1,side=i%2?1:-1,x,z,tries;
@@ -167,7 +167,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       for(j=0;j<pts.length;j++)addStone(pts[j][0],pts[j][1],.96,.96,.90,ci*.8+j*.6);
     });
     pathStones=[];patchU=[];
-    patch=new T.InstancedMesh(new T.CylinderGeometry(.31,.33,STONE_H,10),lambert(0xffffff,{emissive:0x141e38}),defs.length);
+    patch=new T.InstancedMesh(new T.CylinderGeometry(.31,.33,STONE_H,32),lambert(0xffffff,{emissive:0x141e38}),defs.length);
     patch.name='snow-path';
     for(i=0;i<defs.length;i++){
       var d=defs[i];
@@ -180,15 +180,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     group.add(patch);
   }
   // ---- Kittens: the four local Blender cats (src/cat-models.js) with their own Walk clip; a simple fallback cat if a
-  // model cannot load. Each waits beside its lantern, a little away from the path, under a small paw marker.
-  function bubble(ready){
-    var c=document.createElement('canvas');c.width=c.height=128;var g=c.getContext('2d');
-    g.fillStyle=ready?'rgba(255,214,150,.95)':'rgba(190,204,236,.85)';g.beginPath();g.arc(64,58,44,0,7);g.fill();
-    g.beginPath();g.moveTo(52,96);g.lineTo(64,120);g.lineTo(76,96);g.fill();
-    g.fillStyle=ready?'#7a4320':'#4a5478';g.beginPath();g.ellipse(64,70,15,12,0,0,7);g.fill();
-    [[44,50],[57,40],[71,40],[84,50]].forEach(function(p){g.beginPath();g.ellipse(p[0],p[1],7,8.5,0,0,7);g.fill();});
-    return new T.CanvasTexture(c);
-  }
+  // model cannot load. Each waits beside its lantern, a little away from the path.
   function fallbackCat(root,color){
     var m=lambert(color,{emissive:0x121522}),b=mesh(new T.SphereGeometry(.16,10,8),m,root,0,.17,0);b.scale.set(1,.85,1.35);
     mesh(new T.SphereGeometry(.12,10,8),m,root,0,.33,.18);
@@ -200,7 +192,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       PINES.every(function(p){return Math.hypot(p[0]-x,p[1]-z)>.75*p[2]+.25;})&&taken.every(function(q){return Math.hypot(q[0]-x,q[1]-z)>.55;});
   }
   function buildCats(){
-    var taken=[],tex=[bubble(false),bubble(true)],a,i;
+    var taken=[],a,i;
     // Home spots: balanced in front of the cabin door and glowing window, clear of the path end and lanterns.
     var end=pathAt(1),pref=[[CABIN.x-.44,CABIN.z+1.08],[CABIN.x+1.02,CABIN.z+.67],[CABIN.x-.98,CABIN.z+.8],[CABIN.x-.5,CABIN.z+1.66]];
     for(i=0;i<pref.length&&homeSpots.length<4;i++){var px=pref[i][0],pz=pref[i][1];if(Math.hypot(px-end[0],pz-end[1])>.4&&freeSpot(px,pz,homeSpots,.12))homeSpots.push([px,pz]);}
@@ -214,8 +206,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       var root=new T.Group();root.name='snow-kitten-'+k.id;root.position.set(x,groundY(x,z),z);group.add(root);
       var sh=new T.Mesh(new T.PlaneGeometry(.46,.46),new T.MeshBasicMaterial({map:H.glowTex,color:0x101836,transparent:true,opacity:.42,depthWrite:false}));
       sh.rotation.x=-Math.PI/2;sh.position.y=.006;root.add(sh);
-      var marker=new T.Sprite(new T.SpriteMaterial({map:tex[0],transparent:true,depthWrite:false,depthTest:false}));marker.position.set(0,1.12,0);marker.scale.set(.5,.5,1);marker.renderOrder=3;root.add(marker);
-      var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],marker:marker,tex:tex,walk:null,notice:0,owner:null,bob:Math.random()*6};
+      var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],walk:null,notice:0,owner:null,bob:Math.random()*6};
       root.rotation.y=Math.atan2(pa[0]-x,pa[1]-z);cats.push(c);
       var CM=window.GardenCatModels;
       if(CM&&CM.snowCat)CM.snowCat(k.id,root,.66,c.bob).then(function(o){if(o){c.owner=o;var st=progress();if(st.home.indexOf(k.id)>=0&&R.finished(st)&&!c.walk)o.curl=1;}else fallbackCat(root,k.color);});else fallbackCat(root,k.color);
@@ -319,9 +310,11 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     if(c.home[0]<CABIN.x-.7)return -1.24;
     return Math.atan2(-.2-c.home[0]*.12,1);
   }
-  function sitHome(c){c.walk=null;c.notice=0;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);c.marker.visible=false;}
-  function sitWaiting(c){c.walk=null;c.notice=0;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);c.marker.visible=true;if(c.owner)c.owner.curl=0;}
-  function homeCount(){return cats.filter(function(c){return progress().home.indexOf(c.k.id)>=0&&!c.walk;}).length;}
+  function sitHome(c){c.walk=null;c.notice=0;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);}
+  function sitWaiting(c){c.walk=null;c.notice=0;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);if(c.owner)c.owner.curl=0;}
+  // The rules record a rescue as soon as the walk starts, including in practice.
+  function waiting(c){return progress().home.indexOf(c.k.id)<0;}
+  function homeCount(){return cats.filter(function(c){return !waiting(c)&&!c.walk;}).length;}
   // Put every lantern and kitten in the state the progress says (on entry, practice replay, reload).
   function sync(){
     if(!group)return;var s=progress();
@@ -351,7 +344,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       else if(res.hint==='lit'){l.flash=.6;sfx([4],.1);}
     }else{
       var c=cats[i];
-      if(res.progress){c.marker.visible=false;sfx([2,4,7],.14);H.toast('「'+c.k.name+'」跟着灯光往小木屋走了',2000);
+      if(res.progress){sfx([2,4,7],.14);H.toast('「'+c.k.name+'」跟着灯光往小木屋走了',2000);
         if(reduced){sitHome(c);arrived(c);}else c.walk=route(c);}
       else if(res.hint==='dark'){var n=R.darkness(s,i);H.toast('「'+c.k.name+'」那边还暗着 · 再点亮 '+n+' 盏雪灯就能接它回家',2200);}
     }
@@ -480,12 +473,11 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
             lead=notice*((1-glance)*Math.sin(toLight-c.root.rotation.y)+glance*Math.sin(toDoor-c.root.rotation.y))*.38;
             pitch=notice*(.18-.31*glance);
           }
-          if(c.marker.visible){var ready=R.reachable(s,c.i),bob=Math.sin(t*2+c.bob);c.marker.material.map=c.tex[ready?1:0];c.marker.position.y=1.02+bob*.04;c.marker.scale.setScalar(ready?.62+bob*.05:.5);}
         }
         if(c.owner){
           if(w)c.owner.catRoute=q;
           else if(!c.owner.catStand)c.owner.catRoute=null;
-          var homeLook=w?T.MathUtils.smoothstep(w.time-w.path.duration,-.38,0):c.marker.visible?0:1;
+          var homeLook=w?T.MathUtils.smoothstep(w.time-w.path.duration,-.38,0):waiting(c)?0:1;
           c.owner.catLookYaw=lead-.42*homeLook*Math.sin(homeYaw(c));
           c.owner.catLookPitch=pitch;c.owner.catInterest=notice;c.owner.catBank=w?lead*1.8:0;
           var wantCurl=!w&&s.home.indexOf(c.k.id)>=0&&finDone&&!(c.owner.catStand>.05)?1:0;
@@ -501,7 +493,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       var x=(temp.x+1)*innerWidth/2,y=(1-temp.y)*innerHeight/2,best=null,dist=Math.max(44,Math.min(innerWidth,innerHeight)*.11);
       function test(obj,dy,kind,i){obj.getWorldPosition(temp);temp.y+=dy;temp.project(H.camera);if(temp.z<-1||temp.z>1)return;var d=Math.hypot((temp.x+1)*innerWidth/2-x,(1-temp.y)*innerHeight/2-y);if(d<dist){dist=d;best=[kind,i];}}
       lanterns.forEach(function(l,i){test(l.g,.25,'lantern',i);});
-      cats.forEach(function(c){if(c.marker.visible){test(c.root,.25,'kitten',c.i);test(c.marker,0,'kitten',c.i);}});
+      cats.forEach(function(c){if(waiting(c))test(c.root,.25,'kitten',c.i);});
       if(best){act(best[0],best[1]);return true;}
       var now=performance.now();if(!this._last||now-this._last>2500){this._last=now;H.toast(hint(),2600);}return true;},
     cameraBusy:function(){return false;},
@@ -512,7 +504,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
       if(!H)return null;
       if(on){buildWorld();if(!active){tint(true);hideFlowers(true);}staging=true;group.visible=true;
         return {group:group,snow:snow,cabin:cabin,patch:patch,patchU:patchU,lanterns:lanterns.map(function(l){return l.g;}),cats:cats.map(function(c){return c.root;}),
-          markers:cats.map(function(c){return c.marker;}),dome:dome,clouds:cloudSprites,windowGlow:windowGlow,cabinPool:cabinPool,path:pathAt,walkPath:walkPath,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
+          dome:dome,clouds:cloudSprites,windowGlow:windowGlow,cabinPool:cabinPool,path:pathAt,walkPath:walkPath,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
           pines:PINES.map(function(p){return p.slice();})};}
       if(!staging)return null;staging=false;if(!active){tint(false);hideFlowers(false);group.visible=false;}return null;},
     isModalOpen:modal,
@@ -521,7 +513,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     isActive:function(){return active;},
     debug:function(){return {active:active,built:!!group,visible:!!group&&group.visible,lanterns:lanterns.map(function(l){return {x:l.g.position.x,z:l.g.position.z};}),
       cabin:CABIN,pines:PINES.map(function(p){return {x:p[0],z:p[1],r:.62*p[2]};}),path:PATH.map(function(p,i){return pathAt(i/(PATH.length-1));}),tinted:saved?saved.length:0,finale:finale,practice:!!practice,
-      kittens:cats.map(function(c){return {id:c.k.id,x:c.root.position.x,z:c.root.position.z,spot:c.spot,home:c.home,walking:!!c.walk,model:!!c.owner,marker:c.marker.visible};}),
+      kittens:cats.map(function(c){return {id:c.k.id,x:c.root.position.x,z:c.root.position.z,spot:c.spot,home:c.home,walking:!!c.walk,model:!!c.owner,waiting:waiting(c)};}),
       stones:pathStones.map(function(s){return [s[0],s[1],s[2]];}),
       lit:lanterns.map(function(l){return l.lit;}),hiddenFlowers:hiddenFlowers.length,snow:snow?snow.geometry.attributes.position.count:0};}
   };
