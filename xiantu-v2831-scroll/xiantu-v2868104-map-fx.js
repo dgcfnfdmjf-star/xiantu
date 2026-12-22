@@ -169,7 +169,12 @@ function frame(t){
    const top=kind==='alchemy'&&b?b.top+(b.bottom-b.top)*.65:y;
    composition(kind,x-cam.x,top-cam.y,kind==='vortex'?1.15:.85,time,p.x-cam.x,p.y-cam.y+15);
   }
-  if(high){slot(2,1,0,0,80,.30,1,0,time,currentRegion==='west'?'#c4a6df':currentRegion==='north'?'#d4e4ff':'#c5e5cc');if(FLAT_WORLD.moving)slot(3,2,FLAT_WORLD.player.x-cam.x,FLAT_WORLD.player.y-cam.y,96,.65,1,0,time,'#ffffff');}
+  if(high){slot(2,1,0,0,80,.30,1,0,time,currentRegion==='west'?'#c4a6df':currentRegion==='north'?'#d4e4ff':'#c5e5cc');
+   if(FLAT_WORLD.moving){
+    const feet=typeof southHD2D!=='undefined'&&southHD2D?.project(FLAT_WORLD.player);
+    slot(3,2,feet?feet.x*w/world.clientWidth:FLAT_WORLD.player.x-cam.x,feet?feet.y*h/world.clientHeight:FLAT_WORLD.player.y-cam.y,96,.65,1,0,time,'#ffffff');
+   }
+  }
   if(!closest&&!high){pause(false);return;}
  }
  init();if(!S.renderer&&!S.ctx)return;surface(false);resize(w,h);observe(t);if(quality()==='off'){pause(true);return;}render();

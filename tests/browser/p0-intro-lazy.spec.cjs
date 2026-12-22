@@ -48,7 +48,7 @@ test('0-second skip immediately exits intro without fade delay',async({page})=>{
  await expect(page.locator('html')).toHaveClass(/xiantu-v2762-ready/,{timeout:15000});
 });
 
-test('non-first-screen assets stay lazy on title screen and first idle map frame',async({page})=>{
+test('title stays lazy and the first idle southern map loads only its own scene',async({page})=>{
  const urls=[];
  page.on('request',r=>urls.push(r.url()));
  await isolate(page);
@@ -57,6 +57,7 @@ test('non-first-screen assets stay lazy on title screen and first idle map frame
  await page.locator('#introSkipChoiceV2898').check();
  await page.locator('#xiantuSafeBootButton').click();
  await expect(page.locator('html')).toHaveClass(/xiantu-v2762-ready/);
+ expect(urls.some(u=>u.includes('/south-hd2d/'))).toBe(false);
  // Hidden story portrait is not eagerly assigned on title screen.
  expect(await page.locator('#storyProtagonistPortrait').getAttribute('src')).toBeNull();
  expect(urls.some(u=>u.includes('three-r128.min.js'))).toBe(false);
@@ -70,7 +71,8 @@ test('non-first-screen assets stay lazy on title screen and first idle map frame
  await expect(page.locator('#storyProtagonistPortrait')).toHaveAttribute('src',/protagonist\.webp/);
  await page.evaluate(()=>closeWorldOverlay());
  await page.waitForTimeout(400);
- // Desktop idle first screen in South does not pull 603KB Three.js or map-fx before movement/POI.
- expect(urls.some(u=>u.includes('three-r128.min.js'))).toBe(false);
+ // The southern model needs Three.js on entry. It must load only once, independently of map effects.
+ await expect(page.locator('#southHD2D')).toBeVisible({timeout:20000});
+ expect(urls.filter(u=>u.includes('three-r128.min.js'))).toHaveLength(1);
  expect(urls.some(u=>u.includes('xiantu-v2868104-map-fx.js'))).toBe(false);
 });
