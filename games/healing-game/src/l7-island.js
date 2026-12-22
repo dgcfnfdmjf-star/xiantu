@@ -68,6 +68,10 @@
     function hide() {
       if (!group.visible) return;
       if (catShade) catShade.hide();
+      cats.forEach(function (c) {
+        c.lastTime = null; c.wasHelping = false; c.playCues = null;
+        if (c.owner) delete c.owner.catAction;
+      });
       group.visible = false; restoreCamera();
       saved.forEach(function (p) { p[0].copy(p[1]); }); saved = []; window.GardenFlora.season('');
       hidden.forEach(function (o) { o.visible = true; }); hidden = [];
@@ -145,6 +149,36 @@
     var seeds = new T.Points(seedGeo, new T.PointsMaterial({ color: 0xfff3c0, map: H.glowTex, size: .19,
       transparent: true, opacity: .88, depthWrite: false, blending: T.AdditiveBlending }));
     seeds.frustumCulled = false; group.add(seeds);
+    // Sitting-only L7 choreography: gaze first, ears follow, single paw last.
+    // Orange leads around the 16 s handoff with a tail-tip flick; calico relays at 21 s.
+    var FILM_CUES = [
+      [
+        { kind: 'A1', startTime: 14.6, duration: 1.8, side: 1, seed: .6 },
+        { kind: 'A5', startTime: 18.4, duration: 1.2, side: -1, seed: .6 },
+        { kind: 'A2', startTime: 26.6, duration: 2.1, side: 1, seed: .6 }
+      ],
+      [
+        { kind: 'A1', startTime: 19.5, duration: 1.45, side: -1, seed: 3.6 },
+        { kind: 'A1', startTime: 26.5, duration: 1.6, side: -1, seed: 3.6 }
+      ]
+    ];
+    function playCueAt(c, i, t, isHelping) {
+      if (reduced || t <= 0) return null;
+      if (isHelping && !c.wasHelping) {
+        c.playCues = i === 0
+          ? [{ kind: 'A1', startTime: t, duration: 1.4, side: 1, seed: .6 },
+             { kind: 'A5', startTime: t + 1.6, duration: 1.2, side: -1, seed: .6 }]
+          : [{ kind: 'A1', startTime: t, duration: 1.4, side: -1, seed: 3.6 }];
+      }
+      c.wasHelping = isHelping;
+      if (c.playCues && t < c.playCues[c.playCues.length - 1].startTime + c.playCues[c.playCues.length - 1].duration) {
+        return c.playCues;
+      }
+      var slot = Math.floor(t / 10), start = slot * 10 + 1.5;
+      if (slot % 2 !== i) return null;
+      if (i === 0) return [{ kind: slot % 4 === 0 ? 'A1' : 'A5', startTime: start, duration: slot % 4 === 0 ? 1.6 : 1.1, side: slot % 4 === 0 ? 1 : -1, seed: .6 }];
+      return [{ kind: 'A1', startTime: start, duration: 1.5, side: -1, seed: 3.6 }];
+    }
     function breeze(t, wind, helping, film) {
       // Both kittens follow the kite. Use their local right vector for
       // azimuth, so crossing behind them never flips a neck by 180 degrees.
@@ -169,6 +203,9 @@
         o.catLookYaw = T.MathUtils.lerp(o.catLookYaw || 0, yaw, follow);
         o.catLookPitch = T.MathUtils.lerp(o.catLookPitch || 0, pitch, follow);
         o.catInterest = T.MathUtils.lerp(o.catInterest || 0, interest, follow);
+        var cues = film ? FILM_CUES[i] : playCueAt(c, i, t, i === helping);
+        if (cues) o.catAction = cues;
+        else delete o.catAction;
         o.state = 'idle';
         window.GardenCatMotion.step(o, false, 0, 0, t);
       });

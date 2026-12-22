@@ -26,7 +26,7 @@
   });
   var H,T,J,group=null,snow=null,snowU=null,dome=null,lanterns=[],cabin=null,windowGlow=null,cabinPool=null,cloudSprites=[];
   var active=false,staging=false,saved=null,hiddenFlowers=[],hemi=null,sun=null,temp=null,fogColor=null;
-  var patch=null,patchU=[],pathStones=[],STONE_H=.024,litU=0,cats=[],catShade=null,homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7;
+  var patch=null,patchU=[],pathStones=[],STONE_H=.024,litU=0,cats=[],catShade=null,homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7,clockT=0;
   var TOP=.25,PATH=[[.55,4.35],[.15,3.15],[-.25,1.9],[.55,.7],[.1,-.6],[-.45,-1.75],[-.5,-2.3]];
   var CABIN={x:-.5,z:-3.05},PINES=[[-2.05,-3.85,1],[1.85,-4.0,.9],[4.1,-.55,.95],[-4.2,-.55,.9],[-3.0,3.25,.85],[3.25,2.95,.8]];
   // Island colours in snow (original V5 hex -> deep moonlit winter night hex for crisp cat & lantern contrast). Anything not listed keeps its colour.
@@ -128,17 +128,18 @@
   function spurPoints(from,to,lantern){
     var pts=[from],lx=lantern?lantern.g.position.x:99,lz=lantern?lantern.g.position.z:99;
     var mx=(from[0]+to[0])*.5,mz=(from[1]+to[1])*.5,dx=to[0]-from[0],dz=to[1]-from[1],dl=Math.hypot(dx,dz)||1;
-    var ld=Math.hypot(mx-lx,mz-lz);
-    if(ld<.46){
+    // Keep the last spur clear of both lantern 5 and the cabin's front-right corner.
+    var pad=lantern&&lz<-1.5?.42:.46,ld=Math.hypot(mx-lx,mz-lz);
+    if(ld<pad){
       var side=((mx-lx)*(-dz/dl)+(mz-lz)*(dx/dl))>=0?1:-1;
-      mx+=(-dz/dl)*side*(.48-ld);mz+=(dx/dl)*side*(.48-ld);
+      mx+=(-dz/dl)*side*(pad+.02-ld);mz+=(dx/dl)*side*(pad+.02-ld);
     }
     var segs=Math.max(2,Math.ceil(dl/.24));
     for(var s=1;s<segs;s++){var u=s/segs,v=1-u;pts.push([v*v*from[0]+2*v*u*mx+u*u*to[0],v*v*from[1]+2*v*u*mz+u*u*to[1]]);}
     // Put the stones and the walk on the same arc around each lantern.
     if(lantern)for(var j=1;j<pts.length;j++){
       var point=pts[j],vx=point[0]-lx,vz=point[1]-lz,r=Math.hypot(vx,vz)||1;
-      var push=Math.max(0,.46-r);
+      var push=Math.max(0,pad-r);
       point[0]+=push*vx/r;point[1]+=push*vz/r;
     }
     pts.push(to);
@@ -164,6 +165,8 @@
       var pts=spurPoints(end,c.home,null);
       for(j=0;j<pts.length;j++)addStone(pts[j][0],pts[j][1],.96,.96,.90,ci*.8+j*.6);
     });
+    // Extend the left porch apron by one stone so seated and cutscene cats stay fully supported.
+    addStone(CABIN.x-1.02,CABIN.z+1.02,.96,.96,.90,2.4);
     pathStones=[];patchU=[];
     patch=new T.InstancedMesh(new T.CylinderGeometry(.31,.33,STONE_H,32),lambert(0xffffff,{emissive:0x141e38}),defs.length);
     patch.name='snow-path';
@@ -296,8 +299,35 @@
     }
     pts.push([h[0]-approach*Math.sin(face),h[1]-approach*Math.cos(face)],h);
     c.notice=0;
-    var o=c.owner;
-    return {path:walkPath(pts),time:-.25,d:0,lead:o&&o.catLookYaw||0,pitch:o&&o.catLookPitch||0,interest:o&&o.catInterest||0};
+    var o=c.owner,wp=walkPath(pts);
+    if(o){
+      delete o.catAction;
+      if(!reduced){
+        var cSide=localSide(c.spot[0],c.spot[1],yaw,CABIN.x+.28,CABIN.z+.5);
+        if(c.k.id==='calico')o.catAction=[{kind:'B1',startTime:clockT+1.1,duration:1.25,side:cSide,seed:1.4,startled:false}];
+        else if(c.k.id==='black')o.catAction=[{kind:'B1',startTime:clockT+1.0,duration:1.25,side:cSide,seed:2.4,startled:false}];
+        else if(c.k.id==='tabby'&&wp.duration>1.6)o.catAction=[{kind:'B2',startTime:clockT+Math.max(.55,wp.duration-1.3),duration:1.1,side:-1,seed:3.3}];
+      }
+    }
+    return {path:wp,time:-.25,d:0,lead:o&&o.catLookYaw||0,pitch:o&&o.catLookPitch||0,interest:o&&o.catInterest||0};
+  }
+  function localSide(x,z,yaw,tx,tz){return ((tx-x)*Math.cos(yaw)-(tz-z)*Math.sin(yaw))<0?-1:1;}
+  function lanternCues(c,l){
+    if(!c.owner||reduced)return;
+    var y=c.root.rotation.y,lSide=localSide(c.spot[0],c.spot[1],y,l.g.position.x,l.g.position.z);
+    var cSide=localSide(c.spot[0],c.spot[1],y,CABIN.x+.28,CABIN.z+.5),t0=clockT;
+    if(c.k.id==='orange')c.owner.catAction=[{kind:'A1',startTime:t0,duration:1.7,side:lSide,seed:.4}];
+    else if(c.k.id==='calico')c.owner.catAction=[{kind:'A7',startTime:t0,duration:.6,side:lSide,seed:1.3},{kind:'A1',startTime:t0+.65,duration:1.7,side:cSide,seed:1.3}];
+    else if(c.k.id==='black')c.owner.catAction=[{kind:'A1',startTime:t0,duration:1.8,side:cSide,seed:2.1}];
+    else c.owner.catAction=[{kind:'A1',startTime:t0,duration:1.5,side:lSide,seed:3.4}];
+  }
+  function homeCues(c){
+    if(!c.owner)return;
+    var y=homeYaw(c),wSide=localSide(c.home[0],c.home[1],y,CABIN.x+.28,CABIN.z+.5),t0=clockT+.55;
+    if(c.k.id==='orange')c.owner.catAction=[{kind:'A4',startTime:t0,duration:2.0,side:1,seed:.2},{kind:'A6',startTime:t0+2.5,duration:240,side:1,seed:.2}];
+    else if(c.k.id==='calico')c.owner.catAction=[{kind:'A7',startTime:t0,duration:.6,side:1,seed:1.1},{kind:'A1',startTime:t0+.7,duration:1.8,side:wSide,seed:1.1},{kind:'A6',startTime:t0+2.9,duration:240,side:-1,seed:1.1}];
+    else if(c.k.id==='black')c.owner.catAction=[{kind:'A1',startTime:t0,duration:1.8,side:wSide,seed:2.3},{kind:'A6',startTime:t0+2.0,duration:240,side:-1,seed:2.3}];
+    else c.owner.catAction=[{kind:'A7',startTime:t0,duration:.6,side:-1,seed:3.1},{kind:'A6',startTime:t0+1.1,duration:240,side:1,seed:3.1}];
   }
   // Outer spots are too close to the corners for a full turn. Sit in
   // profile there, watching the path over the near shoulder.
@@ -307,7 +337,7 @@
     return Math.atan2(-.2-c.home[0]*.12,1);
   }
   function sitHome(c){c.walk=null;c.notice=0;c.root.position.set(c.home[0],groundY(c.home[0],c.home[1]),c.home[1]);c.root.rotation.y=homeYaw(c);}
-  function sitWaiting(c){c.walk=null;c.notice=0;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);if(c.owner)c.owner.curl=0;}
+  function sitWaiting(c){c.walk=null;c.notice=0;c.root.position.set(c.spot[0],groundY(c.spot[0],c.spot[1]),c.spot[1]);var pa=pathAt(lanterns[c.k.lantern].u);c.root.rotation.y=Math.atan2(pa[0]-c.spot[0],pa[1]-c.spot[1]);if(c.owner){c.owner.curl=0;delete c.owner.catAction;}}
   // The rules record a rescue as soon as the walk starts, including in practice.
   function waiting(c){return progress().home.indexOf(c.k.id)<0;}
   function homeCount(){return cats.filter(function(c){return !waiting(c)&&!c.walk;}).length;}
@@ -317,6 +347,7 @@
     lanterns.forEach(function(l,i){setLit(l,s.lit.indexOf(i)>=0);});
     litU=targetU();paintPath();
     cats.forEach(function(c){
+      if(c.owner)delete c.owner.catAction;
       if(s.home.indexOf(c.k.id)>=0){sitHome(c);if(c.owner)c.owner.curl=R.finished(s)?1:0;}else sitWaiting(c);
       if(c.owner&&window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}
     });
@@ -334,7 +365,7 @@
       var l=lanterns[i];
       if(res.progress){setLit(l,true);l.flash=1;l.g.getWorldPosition(temp);temp.y+=.3;burst(temp,0xffc978);sfx([[0,2],[1,4],[2,4],[2,5],[4,7],[5,9]][i]||[0,4],.16);
         var ready=cats.find(function(c){return c.k.lantern===i&&R.reachable(s,c.i);});
-        if(ready&&!reduced)ready.notice=1.4;
+        if(ready&&!reduced){ready.notice=1.4;lanternCues(ready,l);}
         H.toast(ready?'第 '+(i+1)+' 盏雪灯亮了 · 「'+ready.k.name+'」看见光了，点它带它回家':'第 '+(i+1)+' 盏雪灯亮了'+(R.next(s)<0?' · 整条小路都暖起来了':''),2200);}
       else if(res.hint==='far')H.toast('先点亮那盏正在轻轻发光的雪灯 ✧ 不着急',1900);
       else if(res.hint==='lit'){l.flash=.6;sfx([4],.1);}
@@ -349,6 +380,7 @@
     if(res.finished&&res.progress){if(reduced||!cats.some(function(c){return c.walk;}))startFinale();else pendingFinale=true;}
   }
   function arrived(c){
+    homeCues(c);
     c.root.getWorldPosition(temp);temp.y+=.35;burst(temp,0xffe0a8);
     H.toast(c.k.name+'回到小木屋了'+(practice?'':' · 记进雪灯手记'),2200);sfx([4,5,7],.13);render();
     if(pendingFinale&&!cats.some(function(o){return o.walk;})){pendingFinale=false;startFinale();}
@@ -414,7 +446,7 @@
     // From the level-5 card, a gentle way on to level 6.
     var le=$('lotusEnding');if(le){var nb=document.createElement('button');nb.id='snowFromLotus';nb.className='jr-action';nb.textContent='第六关：雪灯归林';nb.onclick=function(){$('lotusStay').click();J.go(6);};le.querySelector('.jr-card').appendChild(nb);}
   }
-  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.notice=0;if(c.owner&&window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}});if(catShade)catShade.hide();tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
+  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.notice=0;if(c.owner){delete c.owner.catAction;if(window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}}});if(catShade)catShade.hide();tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
   window.SnowChapter={
     init:function(hooks,bridge){H=hooks;T=hooks.THREE;J=bridge;temp=new T.Vector3();fogColor=new T.Color(0x2d3a68);warm=new T.Color(0xffc76a);cool=new T.Color(0x5d729c);
       reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);buildUI();return this;},
@@ -427,6 +459,7 @@
     },
     update:function(dt,t){
       if(!active)return;
+      clockT=t;
       H.setNightTarget(.9);H.setDeepNight(0);
       // The main loop recomputes the fog colour every frame before this runs; give it the snowy blue.
       if(H.scene.fog)H.scene.fog.color.copy(fogColor);
@@ -473,7 +506,8 @@
           var homeLook=w?T.MathUtils.smoothstep(w.time-w.path.duration,-.38,0):waiting(c)?0:1;
           c.owner.catLookYaw=lead-.42*homeLook*Math.sin(homeYaw(c));
           c.owner.catLookPitch=pitch;c.owner.catInterest=notice;c.owner.catBank=w?lead*1.8:0;
-          var wantCurl=!w&&s.home.indexOf(c.k.id)>=0&&finDone&&!(c.owner.catStand>.05)?1:0;
+          var activeCue=c.owner.catAction&&window.GardenCatActions&&window.GardenCatActions.sampleAt(c.owner.catAction,t,{reduced:reduced});
+          var wantCurl=!w&&s.home.indexOf(c.k.id)>=0&&finDone&&!(c.owner.catStand>.05)&&!activeCue?1:0;
           c.owner.curl=(c.owner.curl||0)+(wantCurl-(c.owner.curl||0))*Math.min(1,dt*1.6);
           if(c.owner.curl<.002&&!wantCurl)c.owner.curl=0;
           if(CM.snowWalk)CM.snowWalk(c.owner,!!w,speed,dt,t);
