@@ -354,7 +354,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
       if (!group.visible) return;
       if (catShade) catShade.hide();
       cats.forEach(function (c) {
-        c.lastTime = null; c.wasHelping = false; c.playCues = null;
+        c.lastTime = null; c.wasHelping = false; c.playCues = null; c.cueBase = null; c.cueCarry = null;
         if (c.owner) delete c.owner.catAction;
       });
       group.visible = false; restoreCamera();
@@ -489,6 +489,21 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
         o.catLookPitch = T.MathUtils.lerp(o.catLookPitch || 0, pitch, follow);
         o.catInterest = T.MathUtils.lerp(o.catInterest || 0, interest, follow);
         var cues = film ? FILM_CUES[i] : playCueAt(c, i, t, i === helping);
+        if (film) c.cueCarry = null;
+        else {
+          // Gameplay: when the cue list changes or ends mid-cue, retract the outgoing cue over .12 s
+          // instead of snapping the pose in one frame.
+          var prev = c.cueBase || null, same = prev === cues;
+          if (!same && prev && cues && prev.length === cues.length) same = prev.every(function (a, j) { return a.kind === cues[j].kind && a.startTime === cues[j].startTime; });
+          var carry = (c.cueCarry || []).filter(function (a) { return t < a.end; });
+          if (!same) (prev || []).forEach(function (a) {
+            var dur = a.duration === undefined ? 2 : a.duration;
+            if (t >= a.startTime && t < a.startTime + dur) carry.push(Object.assign({}, a, { cut: t, end: t + .12 }));
+          });
+          c.cueCarry = carry.length ? carry : null;
+          c.cueBase = cues;
+          if (c.cueCarry) cues = c.cueCarry.concat(cues || []);
+        }
         if (cues) o.catAction = cues;
         else delete o.catAction;
         o.state = 'idle';

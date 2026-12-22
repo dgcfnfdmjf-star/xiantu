@@ -507,8 +507,8 @@
     var curl = k.curl, br = o ? 1 : 1 + 0.018 * k.breath * soft;
     K.inner.scale.set(1 + 0.03 * curl, (1 - 0.05 * curl) * br, 1 + 0.03 * curl);
     if (o && root.GardenCatMotion) {
-      o.catAction = K.cues;
-      var activeCue = root.GardenCatActions && root.GardenCatActions.sampleAt(K.cues, t, { reduced: soft < 1 });
+      o.catAction = soft < 1 ? K.cues.filter(function (a) { return a.kind !== 'A6'; }) : K.cues;
+      var activeCue = root.GardenCatActions && root.GardenCatActions.sampleAt(o.catAction, t, { reduced: soft < 1 });
       o.curl = activeCue ? 0 : curl;
       var stride = o.catWalkStride * o.catWalkScale;
       var stand = ease(ramp(t, k.start - .44, k.start + .04)) * (1 - ease(ramp(t, k.arrive, k.arrive + .5)));

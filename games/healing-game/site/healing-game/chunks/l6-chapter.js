@@ -131,7 +131,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     var pts=[from],lx=lantern?lantern.g.position.x:99,lz=lantern?lantern.g.position.z:99;
     var mx=(from[0]+to[0])*.5,mz=(from[1]+to[1])*.5,dx=to[0]-from[0],dz=to[1]-from[1],dl=Math.hypot(dx,dz)||1;
     // Keep the last spur clear of both lantern 5 and the cabin's front-right corner.
-    var pad=lantern&&lz<-1.5?.42:.46,ld=Math.hypot(mx-lx,mz-lz);
+    var pad=lantern&&lz<-1.5?.43:.46,ld=Math.hypot(mx-lx,mz-lz);
     if(ld<pad){
       var side=((mx-lx)*(-dz/dl)+(mz-lz)*(dx/dl))>=0?1:-1;
       mx+=(-dz/dl)*side*(pad+.02-ld);mz+=(dx/dl)*side*(pad+.02-ld);
@@ -301,8 +301,10 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     }
     pts.push([h[0]-approach*Math.sin(face),h[1]-approach*Math.cos(face)],h);
     c.notice=0;
-    var o=c.owner,wp=walkPath(pts);
+    var o=c.owner,wp=walkPath(pts),live=[];
     if(o){
+      // A tap starts the walk: retract any cue still playing over .12 s instead of dropping it in one frame.
+      (o.catAction||[]).forEach(function(a){if(a.cut===undefined?clockT>=a.startTime&&clockT<a.startTime+a.duration:clockT<a.end)live.push(a.cut===undefined?Object.assign({},a,{cut:clockT,end:clockT+.12}):a);});
       delete o.catAction;
       if(!reduced){
         var cSide=localSide(c.spot[0],c.spot[1],yaw,CABIN.x+.28,CABIN.z+.5);
@@ -310,6 +312,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
         else if(c.k.id==='black')o.catAction=[{kind:'B1',startTime:clockT+1.0,duration:1.25,side:cSide,seed:2.4,startled:false}];
         else if(c.k.id==='tabby'&&wp.duration>1.6)o.catAction=[{kind:'B2',startTime:clockT+Math.max(.55,wp.duration-1.3),duration:1.1,side:-1,seed:3.3}];
       }
+      if(live.length)o.catAction=live.concat(o.catAction||[]);
     }
     return {path:wp,time:-.25,d:0,lead:o&&o.catLookYaw||0,pitch:o&&o.catLookPitch||0,interest:o&&o.catInterest||0};
   }
@@ -324,7 +327,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l6-chapter", "\n/* C
     else c.owner.catAction=[{kind:'A1',startTime:t0,duration:1.5,side:lSide,seed:3.4}];
   }
   function homeCues(c){
-    if(!c.owner)return;
+    if(!c.owner||reduced)return;
     var y=homeYaw(c),wSide=localSide(c.home[0],c.home[1],y,CABIN.x+.28,CABIN.z+.5),t0=clockT+.55;
     if(c.k.id==='orange')c.owner.catAction=[{kind:'A4',startTime:t0,duration:2.0,side:1,seed:.2},{kind:'A6',startTime:t0+2.5,duration:240,side:1,seed:.2}];
     else if(c.k.id==='calico')c.owner.catAction=[{kind:'A7',startTime:t0,duration:.6,side:1,seed:1.1},{kind:'A1',startTime:t0+.7,duration:1.8,side:wSide,seed:1.1},{kind:'A6',startTime:t0+2.9,duration:240,side:-1,seed:1.1}];
