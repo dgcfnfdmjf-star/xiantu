@@ -673,7 +673,7 @@
           '  vec3 softN = normalize( mat3( modelMatrix ) * normalize( objectNormal ) );',
           '  vec3 softW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
           '  float ndv = clamp( abs( dot( softN, normalize( cameraPosition - softW ) ) ), 0.0, 1.0 );',
-          '  vCatSoftRim = pow( 1.0 - ndv, 2.2 );',
+          '  vCatSoftRim = pow( 1.0 - ndv, 2.2 ) * smoothstep( 0.03, 0.16, transformed.y );',
           '}'
         ].join('\n')
       );

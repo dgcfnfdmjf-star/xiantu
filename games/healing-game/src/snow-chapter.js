@@ -26,7 +26,7 @@
   });
   var H,T,J,group=null,snow=null,snowU=null,dome=null,lanterns=[],cabin=null,windowGlow=null,cabinPool=null,cloudSprites=[];
   var active=false,staging=false,saved=null,hiddenFlowers=[],hemi=null,sun=null,temp=null,fogColor=null;
-  var patch=null,patchU=[],pathStones=[],STONE_H=.024,litU=0,cats=[],homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7;
+  var patch=null,patchU=[],pathStones=[],STONE_H=.024,litU=0,cats=[],catShade=null,homeSpots=[],sparks=[],practice=null,finale=0,elapsed=0,pendingFinale=false,reduced=false,lastFocus=null,warm=null,cool=null,FIN=7;
   var TOP=.25,PATH=[[.55,4.35],[.15,3.15],[-.25,1.9],[.55,.7],[.1,-.6],[-.45,-1.75],[-.5,-2.3]];
   var CABIN={x:-.5,z:-3.05},PINES=[[-2.05,-3.85,1],[1.85,-4.0,.9],[4.1,-.55,.95],[-4.2,-.55,.9],[-3.0,3.25,.85],[3.25,2.95,.8]];
   // Island colours in snow (original V5 hex -> deep moonlit winter night hex for crisp cat & lantern contrast). Anything not listed keeps its colour.
@@ -84,7 +84,7 @@
     mesh(new T.BoxGeometry(.4,.04,.04),woodDark,cabin,.28,.48,.52);mesh(new T.BoxGeometry(.04,.34,.04),woodDark,cabin,.28,.48,.52);
     windowGlow=glow(cabin,0xffaa3c,1.75,.68,.28,.48,.62);
     cabinPool=new T.Mesh(new T.PlaneGeometry(2.3,1.9),new T.MeshBasicMaterial({map:H.glowTex,color:0xffb24c,transparent:true,opacity:.26,depthWrite:false,blending:T.AdditiveBlending}));
-    cabinPool.rotation.x=-Math.PI/2;cabinPool.position.set(-.05,STONE_H+.01,1.0);cabin.add(cabinPool);
+    cabinPool.rotation.x=-Math.PI/2;cabinPool.position.set(-.05,STONE_H+.01,1.0);cabinPool.renderOrder=-2;cabin.add(cabinPool);
     mesh(new T.BoxGeometry(1.42,.05,.16),snowWhite,cabin,0,.03,.55);
     // Six unlit snow lanterns along the path, alternating sides; a side that would clip a prop flips over.
     var domeGeo=new T.SphereGeometry(.2,12,8,0,Math.PI*2,0,Math.PI/2),base=window.GardenFlora.slab(.24,.27,.12,6),hole=new T.CircleGeometry(.082,10),poolGeo=new T.PlaneGeometry(1.25,1.25);
@@ -98,7 +98,7 @@
       var e=glow(L,0xffae44,.6,.16,0,.2,.2);
       var ring=glow(L,0xffe2a8,.95,0,0,.16,0);
       var pool=new T.Mesh(poolGeo,new T.MeshBasicMaterial({map:H.glowTex,color:0xffa83c,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending}));
-      pool.rotation.x=-Math.PI/2;pool.position.set(0,(STONE_H+.008)/1.25,0);L.add(pool);
+      pool.rotation.x=-Math.PI/2;pool.position.set(0,(STONE_H+.008)/1.25,0);pool.renderOrder=-2;L.add(pool);
       lanterns.push({g:L,hole:h,ember:e,ring:ring,pool:pool,lit:false,u:u,flash:0});
     }
     // Falling snow: one Points draw call, animated entirely in the vertex shader (no per-frame CPU writes).
@@ -202,8 +202,6 @@
       for(i=0;i<24;i++){var ang=base+(i%2?1:-1)*Math.ceil(i/2)*.3,r=.62+(i>12?.25:0);x=lx+Math.sin(ang)*r;z=lz+Math.cos(ang)*r;if(freeSpot(x,z,taken,.18))break;}
       taken.push([x,z]);
       var root=new T.Group();root.name='snow-kitten-'+k.id;root.position.set(x,groundY(x,z),z);group.add(root);
-      var sh=new T.Mesh(new T.PlaneGeometry(.46,.46),new T.MeshBasicMaterial({map:H.glowTex,color:0x101836,transparent:true,opacity:.42,depthWrite:false}));
-      sh.rotation.x=-Math.PI/2;sh.position.y=.006;root.add(sh);
       var c={k:k,i:ki,root:root,spot:[x,z],home:homeSpots[ki],walk:null,notice:0,owner:null,bob:Math.random()*6};
       root.rotation.y=Math.atan2(pa[0]-x,pa[1]-z);cats.push(c);
       var CM=window.GardenCatModels;
@@ -416,7 +414,7 @@
     // From the level-5 card, a gentle way on to level 6.
     var le=$('lotusEnding');if(le){var nb=document.createElement('button');nb.id='snowFromLotus';nb.className='jr-action';nb.textContent='第六关：雪灯归林';nb.onclick=function(){$('lotusStay').click();J.go(6);};le.querySelector('.jr-card').appendChild(nb);}
   }
-  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.notice=0;if(c.owner&&window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}});tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
+  function leave(){if(!active)return;practice=null;finale=0;pendingFinale=false;$('snowEnding').hidden=true;cats.forEach(function(c){if(c.walk)sitHome(c);c.notice=0;if(c.owner&&window.GardenCatMotion){c.owner.catInterest=0;window.GardenCatMotion.reset(c.owner);}});if(catShade)catShade.hide();tint(false);hideFlowers(false);if(group)group.visible=false;dome.visible=false;cloudSprites.forEach(function(s){s.visible=false;});}
   window.SnowChapter={
     init:function(hooks,bridge){H=hooks;T=hooks.THREE;J=bridge;temp=new T.Vector3();fogColor=new T.Color(0x2d3a68);warm=new T.Color(0xffc76a);cool=new T.Color(0x5d729c);
       reduced=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);buildUI();return this;},
@@ -481,6 +479,8 @@
           if(CM.snowWalk)CM.snowWalk(c.owner,!!w,speed,dt,t);
         }
       });
+      if(!catShade&&window.GardenCatShade)catShade=window.GardenCatShade.create(group,0x101836,{tag:'l6-play'});
+      if(catShade){catShade.begin();cats.forEach(function(c){catShade.addCat(c.root,c.owner||c,groundY,{scale:.56});});catShade.end();}
       if(finale){elapsed+=dt;finale=Math.max(0,FIN-elapsed);if(!finale)showEnding();}
     },
     // Screen-space hit test with generous radii (one thumb on a phone): the nearest lantern or waiting kitten wins.
@@ -497,7 +497,7 @@
     // stage(false) puts everything back. It never touches progress or saves.
     stage:function(on){
       if(!H)return null;
-      if(on){buildWorld();if(!active){tint(true);hideFlowers(true);}staging=true;group.visible=true;
+      if(on){buildWorld();if(!active){tint(true);hideFlowers(true);}if(catShade)catShade.hide();staging=true;group.visible=true;
         return {group:group,snow:snow,cabin:cabin,patch:patch,patchU:patchU,lanterns:lanterns.map(function(l){return l.g;}),cats:cats.map(function(c){return c.root;}),
           dome:dome,clouds:cloudSprites,windowGlow:windowGlow,cabinPool:cabinPool,path:pathAt,walkPath:walkPath,groundY:groundY,cabinAt:{x:CABIN.x,z:CABIN.z},top:TOP,
           pines:PINES.map(function(p){return p.slice();})};}

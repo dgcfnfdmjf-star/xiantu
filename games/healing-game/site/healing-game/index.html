@@ -2273,6 +2273,7 @@
     }
     cat = { root: root, head: head, eyes: eyes, tail: tail, body: body, zs: zs, awake: 0, k: 0 };
     _ambientCatRef = cat;
+    GP._ambientCat = cat;
     hitProxy(root, 0.55, 0.25, { kind: 'cat' });
     H.island.add(root);
     if (window.GardenCatModels) window.GardenCatModels.registerAmbient(cat);
@@ -4563,7 +4564,7 @@
 </script>
 <script>
 /* V9.7 asset content hashes + lazy chunk loader */
-window.__assetHashes = {"cats/black-cat.glb": "8bb93704", "cats/calico-cat.glb": "2fc862ca", "cats/orange-cat.glb": "50ca0e4c", "cats/tabby-cat.glb": "58771905", "chunks/cats-runtime.js": "b4a2eb28", "chunks/l1-cutscene.js": "72deeead", "chunks/l2-cutscene.js": "0c13bc65", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "0fbfdde5", "chunks/l4-chapter.js": "418803dd", "chunks/l4-cutscene.js": "bd849db2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "bf4ac23e", "chunks/l6-chapter.js": "3fddd503", "chunks/l6-cutscene.js": "3edee861", "chunks/l7-chapter.js": "04015c03", "chunks/l7-cutscene.js": "53fdb999", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
+window.__assetHashes = {"cats/black-cat.glb": "8bb93704", "cats/calico-cat.glb": "2fc862ca", "cats/orange-cat.glb": "50ca0e4c", "cats/tabby-cat.glb": "58771905", "chunks/cats-runtime.js": "44d3eeb4", "chunks/l1-cutscene.js": "72deeead", "chunks/l2-cutscene.js": "4977011e", "chunks/l3-chapter.js": "80dcfc18", "chunks/l3-cutscene.js": "0fbfdde5", "chunks/l4-chapter.js": "418803dd", "chunks/l4-cutscene.js": "bd849db2", "chunks/l5-chapter.js": "8668980d", "chunks/l5-cutscene.js": "bf4ac23e", "chunks/l6-chapter.js": "e5914340", "chunks/l6-cutscene.js": "4b7d1e79", "chunks/l7-chapter.js": "c4d6c9bf", "chunks/l7-cutscene.js": "53fdb999", "l7/l7-kite.png": "4327c7e1", "nightvoyage-bgm.mp3": "19a90003"};
 /* chunk-loader.js — On-demand per-chapter lazy chunk loader & content-hashed asset URL helper (ES5).
  * Keeps L1 first screen <= 2.5 MB by deferring L2-L7 chapter modules, L1-L7 cutscenes,
  * cat runtime (GLTFLoader + meshopt + Shell fur + cat-models), and L7 media until needed.
@@ -5926,6 +5927,7 @@ window.__assetHashes = {"cats/black-cat.glb": "8bb93704", "cats/calico-cat.glb":
     kittenGuide();
     hideButterflies(n !== 1);
     group.visible = two;
+    if (!two && catShade) catShade.hide();
     if ((n === 2 || n === 6) && window.__gardenLazy) window.__gardenLazy.ensureCats();
     if (window.GardenCatModels) window.GardenCatModels.setLevel(n, kittens);
     if (bh) bh.style.display = n !== 1 ? 'none' : '';
@@ -5955,7 +5957,25 @@ window.__assetHashes = {"cats/black-cat.glb": "8bb93704", "cats/calico-cat.glb":
   }
 
   /* -------------------------------- Main -------------------------------- */
-  var nextPoll = 0;
+  var nextPoll = 0, catShade = null;
+  function syncCatShade() {
+    if (!group || !H) return;
+    if (!catShade && window.GardenCatShade) catShade = window.GardenCatShade.create(group, 0x2f3b52, { tag: 'l2-play' });
+    if (!catShade) return;
+    catShade.begin();
+    for (var i = 0; i < kittens.length; i++) {
+      var k = kittens[i];
+      if (!k || k.dead) continue;
+      catShade.addCat(k.root, k, H.TOP_Y);
+      if (k.yarn) catShade.addYarn(k.yarn, H.TOP_Y);
+    }
+    for (var j = 0; j < yarns.length; j++) catShade.addYarn(yarns[j], H.TOP_Y);
+    var amb = window.GardenPlay && window.GardenPlay._ambientCat;
+    if (amb && amb.root && amb.root.visible) {
+      catShade.addCat(amb.root, amb, H.TOP_Y, amb.catVisual ? undefined : { scale: 0.95, yawOffset: Math.PI / 2 });
+    }
+    catShade.end();
+  }
   var KT = {
     init: function (hooks) {
       H = hooks; T = hooks.THREE;
@@ -5988,11 +6008,12 @@ window.__assetHashes = {"cats/black-cat.glb": "8bb93704", "cats/calico-cat.glb":
       }
       kittenGuide();
       if (level !== 2) return;
-      if (window.__l2Cutscene && window.__l2Cutscene.staged()) return;
+      if (window.__l2Cutscene && window.__l2Cutscene.staged()) { if (catShade) catShade.hide(); return; }
       for (var i = kittens.length - 1; i >= 0; i--) if (kittens[i]) updateOne(kittens[i], dt, t);
       for (i = 0; i < kittens.length; i++) if (kittens[i].state !== 'hug') resolve(kittens[i], dt);
       updateYarns(dt, t);
       updateSleepers(t);
+      if (window.GardenCatShade) syncCatShade();
       if (!endingUp && kittens.length < COUNT && t > nextSpawn) { spawnKitten(); nextSpawn = t + rand(0.8, 2); }
     },
     // Returns true when the tap was used up by a kitten

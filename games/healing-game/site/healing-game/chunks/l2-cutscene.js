@@ -940,6 +940,7 @@
     for (i = 0; i < list.length; i++) { kept.cats.push([list[i].root, list[i].root.visible]); list[i].root.visible = false; }
     kit.group().visible = true; // the flower bushes live in the level-2 group
     st.g.visible = st.far.visible = true;
+    if (root.GardenCatShade) root.GardenCatShade.hide('l2-play');
     if (doc.body) doc.body.classList.add('l2cs-on');
     staged = true;
     root.GardenPlay.setAmbientLevel(kit.level());
@@ -952,6 +953,7 @@
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = 0;
     kit.group().visible = kit.level() === 2 ? true : kept.group;
     st.g.visible = st.far.visible = false; st.light.intensity = 0;
+    if (st.shade) st.shade.hide();
     unpaint(); st.sky.visible = false;
     if (sky) sky.visible = kept.sky;
     if (st.sun) st.sun.color.setHex(kept.sun);
@@ -1391,6 +1393,12 @@
     for (i = 0; i < wild.length; i++) if (wild[i].g && wild[i].g.visible) { wild[i].g.visible = false; kept.flies.push(wild[i].g); }
     eyeLight = 1 - 0.35 * f.night; eyePupil = 0.72 + 0.06 * f.night; // pupils open up as the light goes
     for (i = 0; i < st.cats.length; i++) poseCat(st.cats[i], cats[i], t);
+    if (!st.shade && root.GardenCatShade) st.shade = root.GardenCatShade.create(st.g, 0x2f3b52, { tag: 'l2-cutscene' });
+    if (st.shade) {
+      st.shade.begin();
+      for (i = 0; i < st.cats.length; i++) st.shade.addCat(st.cats[i].root, st.cats[i], H.TOP_Y, { fade: cats[i].fade, airY: cats[i].y });
+      st.shade.end();
+    }
     var bushes = kit.group().children;
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = 0;
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = -0.05 * soft * windAt(BUSH[i][0], BUSH[i][1], t);

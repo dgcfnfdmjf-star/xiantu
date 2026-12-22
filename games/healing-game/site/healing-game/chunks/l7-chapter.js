@@ -289,7 +289,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
   'use strict';
   window.SpringIsland = function (H, reduced) {
     var T = H.THREE, camera = H.camera, group = new T.Group(), tmp = new T.Vector3(), rotation = new T.Quaternion();
-    var warm = new T.Color(0xffd48a), saved = [], hidden = [], baseZoom, fog = new T.Color(0xd8a8bc);
+    var warm = new T.Color(0xffd48a), saved = [], hidden = [], baseZoom, fog = new T.Color(0xd8a8bc), catShade = null;
     group.name = 'spring-meadow'; group.visible = false; H.island.add(group);
     function mesh(parent, geo, material, x, y, z) {
       var m = new T.Mesh(geo, material);
@@ -352,6 +352,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
     }
     function hide() {
       if (!group.visible) return;
+      if (catShade) catShade.hide();
       group.visible = false; restoreCamera();
       saved.forEach(function (p) { p[0].copy(p[1]); }); saved = []; window.GardenFlora.season('');
       hidden.forEach(function (o) { o.visible = true; }); hidden = [];
@@ -365,7 +366,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
       var root = new T.Group(), fallback = new T.Group(), cm = window.GardenCatModels;
       var c = { root: root, owner: null, kind: kind };
       root.name = 'spring-' + kind; root.position.set(i ? .9 : -.9, H.TOP_Y, 2.25);
-      root.rotation.y = i ? -.48 : .48; group.add(root); shadow(root, 1.25);
+      root.rotation.y = i ? -.48 : .48; group.add(root);
       root.add(fallback);
       var fur = lit(i ? 0xffead2 : 0xf39b52, 0x381f16);
       mesh(fallback, new T.SphereGeometry(.24, 10, 8), fur, 0, .27).scale.set(1, 1.2, 1.25);
@@ -456,6 +457,12 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
         o.state = 'idle';
         window.GardenCatMotion.step(o, false, 0, 0, t);
       });
+      if (!catShade && window.GardenCatShade) catShade = window.GardenCatShade.create(group, 0x412d50, { tag: 'l7-play' });
+      if (catShade) {
+        catShade.begin();
+        cats.forEach(function (c) { catShade.addCat(c.root, c.owner || c, H.TOP_Y, { scale: 0.92 }); });
+        catShade.end();
+      }
       seeds.visible = !reduced;
       if (reduced) return;
       for (var i = 0; i < offsets.length; i++) {

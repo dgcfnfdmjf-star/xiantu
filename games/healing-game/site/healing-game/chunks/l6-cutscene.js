@@ -886,7 +886,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
     }
     // The window's light pooled on the snow where the kittens curl up.
     st.pool = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: st.tex, color: 0xffa040, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    st.pool.rotation.x = -Math.PI / 2; st.pool.name = 'l6cs-window-pool'; st.pool.renderOrder = 1; g.add(st.pool);
+    st.pool.rotation.x = -Math.PI / 2; st.pool.name = 'l6cs-window-pool'; st.pool.renderOrder = -2; g.add(st.pool);
     st.kits = [];
     return true;
   }
@@ -985,7 +985,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
       // amber washes in normal blending (additive light turns white over the pale snow), plus a small additive core
       var halo = sprite(st.tex, 0xffa63c, false); halo.position.set(0, 0.2, 0.2); L.add(halo);
       var core = sprite(st.tex, WARM, true); core.position.set(0, 0.2, 0.22); L.add(core);
-      var pool = sprite(st.tex, 0xff9a36, false); pool.position.set(0, 0.03, 0); L.add(pool); // the light pooled on the snow
+      var pool = sprite(st.tex, 0xff9a36, false); pool.position.set(0, 0.03, 0); pool.renderOrder = -2; L.add(pool); // the light pooled on the snow
       st.lanterns.push({ g: L, hole: hm, halo: halo, core: core, pool: pool });
     }
   }
@@ -1033,6 +1033,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
       if (set.patch && set.patch.instanceColor) { kept.patch = set.patch.instanceColor.array.slice(); st.patchN = set.patch.count; }
     }
     st.sky.visible = true; st.g.visible = true; st.tick = 0; paint();
+    if (root.GardenCatShade) root.GardenCatShade.hide('l6-play');
     if (doc.body) doc.body.classList.add('l6cs-on');
     staged = true;
   }
@@ -1040,6 +1041,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
     if (!staged) return;
     for (var i = 0; i < kept.hidden.length; i++) kept.hidden[i].visible = true;
     st.g.visible = false; st.sky.visible = false;
+    if (st.shade) st.shade.hide();
     unpaint();
     if (st.set && st.set.patch && kept.patch) { st.set.patch.instanceColor.array.set(kept.patch); st.set.patch.instanceColor.needsUpdate = true; }
     if (st.sun) { st.sun.color.setHex(kept.sun); st.sun.intensity = kept.sunI; }
@@ -1175,6 +1177,13 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
     // the window's light on the snow, and the kittens curled up in it
     if (cab) { st.pool.position.set(cab.x - 0.25, top + 0.03, cab.z + 1.05); st.pool.scale.set(2.4, 1.5, 1); st.pool.material.opacity = f.cabin.pool; }
     for (i = 0; i < st.kits.length; i++) poseKitten(st.kits[i], f.kittens[i], top, t);
+    if (!st.shade && root.GardenCatShade) st.shade = root.GardenCatShade.create(st.g, 0x101836, { tag: 'l6-cutscene' });
+    if (st.shade) {
+      var gy = set && set.groundY ? set.groundY : top;
+      st.shade.begin();
+      for (i = 0; i < st.kits.length; i++) st.shade.addCat(st.kits[i].root, st.kits[i].owner || st.kits[i], gy, { scale: 0.56 });
+      st.shade.end();
+    }
   }
   function isOpen() { return state === 'playing' || state === 'paused' || state === 'ended'; }
   function stageTick() {
