@@ -6898,6 +6898,7 @@
     let playerPressureStun = false;
 
     function resetRuntimeState() {
+      if(baihuaView)releaseBaihuaView();
       if(typeof mapFxCancelV2868104==='function')mapFxCancelV2868104();
       villageResetV286897();
       if(typeof clearInteriorV286886==='function')clearInteriorV286886();
@@ -13950,6 +13951,8 @@ function villageEnhanceV286897(){
       stopNavigationV2830();
       if(!WORLD_MAP_CONFIGS[regionId]) regionId='south';
       if(!isRegionUnlocked(regionId)) { warnRegionLocked(regionId,'无法前往'); return false; }
+      if(baihuaView)releaseBaihuaView();
+      if(regionId==='human_valleys')baihuaFailed=false;
       if(typeof clearInteriorV286886==='function')clearInteriorV286886();
       const cfg=WORLD_MAP_CONFIGS[regionId];
       if(typeof resetMapAliveV2893==='function')resetMapAliveV2893();
@@ -14602,7 +14605,7 @@ function villageEnhanceV286897(){
         if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom) return false;
         const point=worldTapPointV2893(canvas,rect,clientX,clientY);
         const worldX=point.x,worldY=point.y;
-        if(!handleWorldTapV2904(worldX,worldY,source))return false;
+        if(!handleWorldTapV2904(worldX,worldY,source,point.poi))return false;
         if (typeof tutorialState!=='undefined' && tutorialState.currentStepId==='movement') {
           goTutorialNext('movement','interaction');
           showTutorialToast('✅ 已掌握点击移动',1800);
@@ -14717,6 +14720,8 @@ function villageEnhanceV286897(){
     }
 
     function worldTapPointV2893(canvas,rect,x,y){
+      if(baihuaView && currentRegion==='human_valleys' && !interiorV286886)
+        return baihuaView.pick((x-rect.left)/rect.width,(y-rect.top)/rect.height);
       const dpr=canvas._dpr||1,cam=FLAT_WORLD._camDrawV2893||FLAT_WORLD.camera;
       return {x:(x-rect.left)*canvas.width/(rect.width*dpr)+cam.x,y:(y-rect.top)*canvas.height/(rect.height*dpr)+cam.y};
     }
@@ -14819,7 +14824,7 @@ function villageEnhanceV286897(){
           }
           document.body.classList.toggle('world-walking',FLAT_WORLD.moving && gameState==='exploring' && (typeof interiorV286886==='undefined'||!interiorV286886));
           drawFlatWorld(t,dt);
-          if(typeof mapFxFrameV2868104==='function')mapFxFrameV2868104(t);
+          if((!baihuaView||interiorV286886)&&typeof mapFxFrameV2868104==='function')mapFxFrameV2868104(t);
           if(AVATAR3D.ready && t-PERF_CONFIG.last3DDraw>=PERF_CONFIG.avatar3DInterval){
             PERF_CONFIG.last3DDraw=t;
             render3DAvatar(t);
@@ -15117,6 +15122,55 @@ function villageEnhanceV286897(){
       return box.right+pad>=cam.x&&box.left-pad<=cam.x+vw&&box.bottom+pad>=cam.y&&box.top-pad<=cam.y+vh;
     }
 
+    // Only the live outdoor drawing path may mount a scene. Late script loads
+    // cannot switch regions, restore an old player or start a second frame loop.
+    let baihuaView=null,baihuaLoading=false,baihuaFailed=false;
+    function baihuaAssetsReady(){
+      return window.THREE?.REVISION==='128'&&window.createBaihuaView&&window.buildBaihuaGarden;
+    }
+    function releaseBaihuaView(){
+      const view=baihuaView;
+      baihuaView=null;
+      view?.dispose();
+    }
+    function loadBaihuaView(){
+      if(baihuaLoading||baihuaFailed)return;
+      baihuaLoading=true;
+      const load=src=>new Promise(resolve=>{
+        const s=document.createElement('script');
+        const timeout=setTimeout(finish,12000);
+        function finish(){
+          clearTimeout(timeout);s.onload=s.onerror=null;s.remove();
+          resolve();
+        }
+        s.onload=s.onerror=finish;s.src=src;document.head.appendChild(s);
+      });
+      Promise.all([
+        window.THREE?.REVISION==='128'||load('./vendor/three-r128.min.js'),
+        window.buildBaihuaGarden||load('./hd2d/baihua-garden.js'),
+        window.createBaihuaView||load('./hd2d/baihua.js')
+      ]).then(()=>{
+        baihuaFailed=!baihuaAssetsReady();
+      }).catch(()=>{baihuaFailed=true;}).finally(()=>{baihuaLoading=false;});
+    }
+    function drawBaihuaView(ctx,vw,vh,t){
+      if(baihuaFailed||baihuaLoading)return false;
+      if(!baihuaView&&!baihuaAssetsReady()){loadBaihuaView();return false;}
+      try{
+        if(!baihuaView){
+          if(typeof mapFxCancelV2868104==='function')mapFxCancelV2868104();
+          baihuaView=window.createBaihuaView(ctx.canvas,wildSceneV286898(),FLAT_WORLD);
+        }
+        baihuaView.draw(ctx,vw,vh,t);
+        return true;
+      }catch(error){
+        baihuaFailed=true;
+        releaseBaihuaView();
+        console.warn('百花灵谷已回退水墨全景',error);
+        return false;
+      }
+    }
+
     function drawFlatWorld(t=performance.now(),dt=1/60) {
       if(typeof drawInteriorV286886==='function'&&drawInteriorV286886())return;
       const c=document.getElementById('worldCanvas'); if(!c)return; const ctx=c.getContext('2d');
@@ -15137,6 +15191,10 @@ function villageEnhanceV286897(){
       const camDraw=FLAT_WORLD._camDrawV2893||(FLAT_WORLD._camDrawV2893={x:0,y:0});
       camDraw.x=typeof worldCameraSnapV2893==='function'?worldCameraSnapV2893(cam.x,dpr):cam.x;camDraw.y=typeof worldCameraSnapV2893==='function'?worldCameraSnapV2893(cam.y,dpr):cam.y;
       ctx.clearRect(0,0,vw,vh);
+
+      if(currentRegion==='human_valleys'&&wildSceneReadyV286898()&&PERF_CONFIG.graphicsQuality!=='low'){
+        if(drawBaihuaView(ctx,vw,vh,t))return finishWorldFrame(vw,vh,t,dt);
+      }else if(baihuaView)releaseBaihuaView();
 
       // 静态背景只生成一次，并按当前视口裁切复制。
       const staticMap=ensureStaticWorldCache();
@@ -15212,6 +15270,10 @@ function villageEnhanceV286897(){
       }
       ctx.restore();
 
+      finishWorldFrame(vw,vh,t,dt);
+    }
+
+    function finishWorldFrame(vw,vh,t,dt){
       if(typeof mapAliveFrameV2893==='function')mapAliveFrameV2893(t,dt);
       const near=FLAT_WORLD.nearby;
       const region=getRegionInfo(currentRegion || getPlayerRegion());
@@ -15269,7 +15331,8 @@ function villageEnhanceV286897(){
       if(typeof drawWarMinimapV2840==='function')drawWarMinimapV2840(ctx,mx,my);
       const camX=mx(FLAT_WORLD.camera.x),camY=my(FLAT_WORLD.camera.y);
       ctx.strokeStyle='rgba(255,255,255,.62)';ctx.lineWidth=1.1;
-      ctx.strokeRect(camX,camY,Math.max(14,viewW*sx),Math.max(14,viewH*sy));
+      if(baihuaView&&currentRegion==='human_valleys'&&!interiorV286886)baihuaView.drawFootprint(ctx,mx,my);
+      else ctx.strokeRect(camX,camY,Math.max(14,viewW*sx),Math.max(14,viewH*sy));
       const pulse=5+Math.sin(performance.now()*.008)*.9;
       ctx.fillStyle='#7ec9ff';ctx.beginPath();ctx.arc(mx(FLAT_WORLD.player.x),my(FLAT_WORLD.player.y),pulse,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(mx(FLAT_WORLD.player.x),my(FLAT_WORLD.player.y),2.2,0,Math.PI*2);ctx.fill();
@@ -15564,9 +15627,10 @@ function villageEnhanceV286897(){
       resetWorldMovementV28686();FLAT_WORLD.nearby=o;interactFlatWorld();return true;
     }
     let lastGroundTapTipV2904=0;
-    function handleWorldTapV2904(x,y,source='mouse'){
+    function handleWorldTapV2904(x,y,source='mouse',projectedPoi){
       if(!canMapNpcActV2864()||isWorldOverlayOpen()||document.hidden||![x,y].every(Number.isFinite))return false;
-      resetWorldMovementV28686();const poi=tappedPoiV2904(x,y);
+      // A projected ground hit (null) must not also hit a flat panorama roof.
+      resetWorldMovementV28686();const poi=projectedPoi===undefined?tappedPoiV2904(x,y):projectedPoi;
       if(poi&&poi.action!=='explore_v2828'){
         const access=scrollPoiAccessV2837(poi);if(!access.allowed){showFloatingText(access.reason||'尚未满足进入条件。','#ffd76a');return false;}
         const ok=startPointNavigationV28685({...poi,silent:true,mark:false,enterPoiV2904:poi});
