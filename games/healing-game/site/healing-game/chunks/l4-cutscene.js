@@ -694,6 +694,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
     if (out) return out;
     out = new T.MeshToonMaterial({ color: m.color, map: m.map, gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity,
       transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
+    if (m.userData.flora) m.userData.flora(out); // leaves and blades keep their breeze
     toons[m.uuid] = out;
     return out;
   }
@@ -843,7 +844,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
     var wood = new T.MeshLambertMaterial({ color: 0x8a6444 }), stone = new T.MeshLambertMaterial({ color: 0xdce6d1 });
     var poleGeo = new T.CylinderGeometry(0.045, 0.06, 1.9, 6), barGeo = new T.BoxGeometry(0.85, 0.07, 0.07);
     var shellGeo = new T.CylinderGeometry(0.19, 0.33, 0.48, 8, 1, true), cordGeo = new T.CylinderGeometry(0.012, 0.012, 0.36, 4);
-    var leafGeo = new T.PlaneGeometry(0.18, 0.36), beadGeo = new T.SphereGeometry(0.065, 6, 4), baseGeo = new T.CylinderGeometry(0.38, 0.47, 0.12, 8);
+    var leafGeo = new T.PlaneGeometry(0.18, 0.36), beadGeo = new T.SphereGeometry(0.065, 6, 4), baseGeo = root.GardenFlora.slab(0.38, 0.47, 0.12, 5);
     var ringTex = ringTexture(), inkMat = new T.MeshBasicMaterial({ color: 0x4a3350, side: T.BackSide, fog: false });
     for (i = 0; i < 6; i++) {
       var cg = new T.Group(); cg.position.set(CHIMES[i][0], H.TOP_Y, CHIMES[i][1]); cg.scale.setScalar(CHIME_SCALE);

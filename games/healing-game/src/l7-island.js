@@ -41,7 +41,7 @@
     function recolor(c, value) { saved.push([c, c.clone()]); c.setHex(value); }
     function show() {
       if (group.visible) return;
-      group.visible = true; baseZoom = camera.zoom;
+      group.visible = true; baseZoom = camera.zoom; window.GardenFlora.season('spring');
       var tints = { 0xa9dcb2: 0x82bb94, 0xe6b8a2: 0x996b83, 0xc6a0c0: 0x826491, 0x86c993: 0x588964,
         0xffc4d8: 0xff98af, 0xffd3e2: 0xffc8b4, 0xf7b6cf: 0xf691b5, 0xc4e8ff: 0x81c9df };
       function touch(obj) {
@@ -68,7 +68,7 @@
     function hide() {
       if (!group.visible) return;
       group.visible = false; restoreCamera();
-      saved.forEach(function (p) { p[0].copy(p[1]); }); saved = [];
+      saved.forEach(function (p) { p[0].copy(p[1]); }); saved = []; window.GardenFlora.season('');
       hidden.forEach(function (o) { o.visible = true; }); hidden = [];
     }
     var wood = lit(0x9a5937, 0x391804), gold = lit(0xf3ad5a, 0x693411), coral = lit(0xf66568, 0x681024);
@@ -101,7 +101,8 @@
     for (var j = 0; j < 82; j++) {
       var a = random() * 6.28, r = 1.6 + random() * 3.05, x = r * Math.cos(a), z = r * Math.sin(a);
       if (Math.hypot(x - H.POND.x, z - H.POND.z) < 1.2 || Math.abs(x) < 1.7 && z > 1 || !window.GardenClip.groundClear(x, z, .08)) continue;
-      blossoms.push([x, z, .08 + .15 * random()]);
+      var tall = .08 + .15 * random();
+      if (window.GardenFlora.open(x, z, .08)) blossoms.push([x, z, tall]); // none growing out of a boulder
     }
     var stems = new T.InstancedMesh(new T.CylinderGeometry(.014, .023, 1, 4), lit(0x47774c), blossoms.length);
     var petals = new T.InstancedMesh(new T.SphereGeometry(.06, 5, 3), lit(0xffffff, 0x41201c), blossoms.length * 5);

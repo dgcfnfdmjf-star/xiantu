@@ -461,7 +461,7 @@
       // A Blender coat's unskinned parts are its eyes, catchlights, nose and whiskers: a hull as wide as an eye is tall
       // turned them into dark goggles round the muzzle, so those keep no outline (the fur is skinned and never had one).
       if (((cat && !coat) || bush) && o.geometry.attributes.normal) {
-        var hull = new T.Mesh(o.geometry, cat ? hullMat : sceneryInk);
+        var hull = new T.Mesh(o.geometry.userData.hull || o.geometry, cat ? hullMat : sceneryInk);
         hull.l2cs = true; hull.frustumCulled = false; o.add(hull); hulls.push(hull);
       }
     });

@@ -480,6 +480,7 @@
     if (out) return out;
     out = new T.MeshToonMaterial({ color: m.color, map: m.map, gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity,
       transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
+    if (m.userData.flora) m.userData.flora(out); // leaves and blades keep their breeze
     toons[m.uuid] = out;
     return out;
   }
@@ -591,7 +592,7 @@
     // The three star lamps (display-only copies of the game's pedestals): stone foot, gold ring, a warm core, a halo and a pool of light.
     var stone = new T.MeshLambertMaterial({ color: 0xa4b9bd }), gold = new T.MeshLambertMaterial({ color: 0xd5bb86, emissive: 0x6a4a1c, emissiveIntensity: 0 });
     st.gold = gold;
-    var baseGeo = new T.CylinderGeometry(0.38, 0.48, 0.16, 8), stemGeo = new T.CylinderGeometry(0.12, 0.2, 0.55, 8), ringGeo = new T.TorusGeometry(0.31, 0.04, 4, 16), gemGeo = new T.OctahedronGeometry(0.17), poolGeo = new T.PlaneGeometry(1, 1);
+    var baseGeo = root.GardenFlora.slab(0.38, 0.48, 0.16, 9), stemGeo = new T.CylinderGeometry(0.12, 0.2, 0.55, 8), ringGeo = new T.TorusGeometry(0.31, 0.04, 4, 16), gemGeo = new T.OctahedronGeometry(0.17), poolGeo = new T.PlaneGeometry(1, 1);
     poolGeo.rotateX(-Math.PI / 2);
     for (i = 0; i < 3; i++) {
       var lg = new T.Group(); lg.position.set(LAMPS[i][0], H.TOP_Y, LAMPS[i][1]);

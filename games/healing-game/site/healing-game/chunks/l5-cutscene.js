@@ -720,6 +720,7 @@ if (!window.__l3Score || window.__l3Score._lazyStub) {
     if (out) return out;
     out = new T.MeshToonMaterial({ color: m.color, map: m.map, gradientMap: ramp4, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity,
       transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, fog: m.fog });
+    if (m.userData.flora) m.userData.flora(out); // leaves and blades keep their breeze
     toons[m.uuid] = out;
     return out;
   }
