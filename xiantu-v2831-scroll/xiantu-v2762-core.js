@@ -5043,7 +5043,7 @@
       }else{
         const poi=FLAT_WORLD?.pois?.find(p=>p.id===guide.poiId);
         if(!poi){showStory('暂时找不到该任务的地图目标。',[{text:'返回任务',action:'sect_tasks'}]);return;}
-        closeWorldOverlay(); FLAT_WORLD.target={x:poi.x,y:poi.y}; FLAT_WORLD.keys={};
+        closeWorldOverlay(); FLAT_WORLD.keys={};setLandmarkTarget(poi);
       }
       FLAT_WORLD._taskNavPoiId=guide.poiId; FLAT_WORLD._taskNavName=guide.poiName;
       showFloatingText(`🧭 已追踪：${guide.poiName}`,'#7ec9ff');
@@ -6680,7 +6680,8 @@
       // a normal roaming actor; neither path changes its movement or encounters.
       const scene=wildSceneV286898(),detour=[];
       // Road nodes 5 and 4 form the painted shop approach in the south panorama.
-      const bend=wildSceneWorldV286898(...scene.roads[5]),door=wildSceneWorldV286898(...scene.rooms.shop.door);
+      const bend=southHD2D?{x:740,y:750}:wildSceneWorldV286898(...scene.roads[5]);
+      const door=southHD2D?southHD2D.door(FLAT_WORLD.pois.find(o=>o.id==='shop')):wildSceneWorldV286898(...scene.rooms.shop.door);
       let from=start;
       for(const stop of [bend,door,short[short.length-1]]){
         const leg=planNavigationV2830({...stop,exact:true},from,threat);
@@ -6925,6 +6926,7 @@
       currentMonsterRef = null;
       currentCombatReturnMode = 'location';
       currentCombatReturnLocation = null;
+      releaseOutdoorViews();
       currentRegion = null; activeRegionDebuff = null; activeRegionBuff = null;
       pendingRegion = null; pendingRegionSince = 0;
       if (regionNoticeTimer) { clearTimeout(regionNoticeTimer); regionNoticeTimer = null; }
@@ -13946,14 +13948,93 @@ function villageEnhanceV286897(){
       return regionId===(currentRegion||'south') && x>=0 && x<=FLAT_WORLD.width && y>=0 && y<=FLAT_WORLD.height;
     }
 
+    // The four main-thread maps share r128 even during rapid travel. The
+    // peaks worker needs its own copy in its separate JavaScript context.
+    let mapThreeLoading=null;
+    function loadOutdoorScript(src){
+      return new Promise((resolve,reject)=>{
+        const tag=document.createElement('script');
+        function finish(ok){
+          clearTimeout(timer);
+          tag.onload=tag.onerror=null;
+          tag.remove();
+          if(ok)resolve();else reject(new Error('地图脚本加载失败 '+src));
+        }
+        const timer=setTimeout(()=>finish(false),12000);
+        tag.onload=()=>finish(true);
+        tag.onerror=()=>finish(false);
+        tag.src=src;
+        document.head.appendChild(tag);
+      });
+    }
+    function loadMapThree(){
+      if(window.THREE?.REVISION==='128')return Promise.resolve(window.THREE);
+      if(!mapThreeLoading){
+        mapThreeLoading=loadOutdoorScript('./vendor/three-r128.min.js').then(()=>{
+          if(window.THREE?.REVISION!=='128')throw new Error('Three r128 unavailable');
+          return window.THREE;
+        }).finally(()=>{mapThreeLoading=null;});
+      }
+      return mapThreeLoading;
+    }
+
+    function releaseOutdoorViews(){
+      leaveSouthHD2D();
+      if(currentRegion==='east')window.EastHD2D?.leave();
+      releaseNorthView();
+      releasePeaksScene();
+      releaseBaihuaView();
+    }
+    // Only the existing map loop can mount the southern terrain, between routes.
+    let southHD2D=null, southPending=null, southVisit=0, southScript=null;
+    function leaveSouthHD2D(){
+      southVisit++;
+      southPending=null;
+      southHD2D?.dispose();southHD2D=null;
+    }
+    function prepareSouthHD2D(){
+      if(typeof WebGLRenderingContext==='undefined'&&typeof WebGL2RenderingContext==='undefined')return;
+      const visit=southVisit,owner=player;
+      const current=()=>visit===southVisit&&owner===player&&currentRegion==='south';
+      if(!southScript)southScript=loadOutdoorScript('./south-hd2d/view.js')
+        .catch(err=>{southScript=null;throw err;});
+      southScript.then(()=>current()?window.loadSouthHD2D(current,()=>{if(current())fallbackSouthHD2D();}):null)
+        .then(mount=>{if(current())southPending=mount;})
+        .catch(error=>{if(current())console.warn('南域保留原地图',error);});
+    }
+    function setLandmarkTarget(poi){
+      if(currentRegion!=='south'){FLAT_WORLD.target={x:poi.x,y:poi.y};return;}
+      // A cross-region quest can arrive before either map finishes loading.
+      // Keep only the requested landmark until we know the collision layout.
+      if(!southHD2D){FLAT_WORLD.target={x:poi.x,y:poi.y,southId:poi.id};return;}
+      FLAT_WORLD.target=null;
+      startPointNavigationV28685({...poi,mark:false,silent:true});
+    }
+    function refreshSouthTerrain(){
+      releaseStaticWorldCacheV2767();
+      rebuildWorldColliders();
+      for(const actor of [FLAT_WORLD.player,...FLAT_WORLD.monsters]){
+        if(actor.inCombat)continue;
+        const safe=wildSceneSafePointV286898(actor.x,actor.y,actor.r||actor.radius||17);
+        if(safe){actor.x=safe.x;actor.y=safe.y;}
+      }
+      PERF_CONFIG.lastMinimapDraw=-Infinity;
+    }
+    function fallbackSouthHD2D(){
+      const active=!!southHD2D;
+      leaveSouthHD2D();
+      if(active){resetWorldMovementV28686();refreshSouthTerrain();}
+    }
     function applyWorldMapLayout(regionId, silent=false, targetPoiId=null) {
       stopNavigationV2830();
       if(!WORLD_MAP_CONFIGS[regionId]) regionId='south';
       if(!isRegionUnlocked(regionId)) { warnRegionLocked(regionId,'无法前往'); return false; }
+      if(regionId==='human_valleys')baihuaFailed=false;
       if(typeof clearInteriorV286886==='function')clearInteriorV286886();
       const cfg=WORLD_MAP_CONFIGS[regionId];
       if(typeof resetMapAliveV2893==='function')resetMapAliveV2893();
       closeScrollMapV2837();
+      releaseOutdoorViews();
       currentRegion=regionId;
       if(player) player.worldMapId=regionId;
       FLAT_WORLD.width=cfg.width; FLAT_WORLD.height=cfg.height;
@@ -13972,7 +14053,8 @@ function villageEnhanceV286897(){
       rebuildWorldColliders();
       if(FLAT_WORLD.initialized) resizeWorldCanvas();
       const targetPoi=targetPoiId?FLAT_WORLD.pois.find(p=>p.id===targetPoiId):null;
-      if(targetPoi) FLAT_WORLD.target={x:targetPoi.x,y:targetPoi.y};
+      if(regionId==='south')prepareSouthHD2D();
+      if(targetPoi)setLandmarkTarget(targetPoi);
       return true;
     }
 
@@ -14511,6 +14593,7 @@ function villageEnhanceV286897(){
 
     function rebuildWorldColliders() {
       if(!FLAT_WORLD) return [];
+      if(southHD2D)return FLAT_WORLD.colliders=southHD2D.colliders;
       const colliders=[];
       const painted=wildSceneReadyV286898()?wildSceneV286898():null;
       for(const poi of (FLAT_WORLD.pois||[])) {
@@ -14601,8 +14684,7 @@ function villageEnhanceV286897(){
         const rect=canvas.getBoundingClientRect();
         if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom) return false;
         const point=worldTapPointV2893(canvas,rect,clientX,clientY);
-        const worldX=point.x,worldY=point.y;
-        if(!handleWorldTapV2904(worldX,worldY,source))return false;
+        if(!point||!handleWorldTapV2904(point.x,point.y,source,point.poi))return false;
         if (typeof tutorialState!=='undefined' && tutorialState.currentStepId==='movement') {
           goTutorialNext('movement','interaction');
           showTutorialToast('✅ 已掌握点击移动',1800);
@@ -14717,6 +14799,12 @@ function villageEnhanceV286897(){
     }
 
     function worldTapPointV2893(canvas,rect,x,y){
+      const u=(x-rect.left)/rect.width,v=(y-rect.top)/rect.height;
+      if(southHD2D)return southHD2D.tap(u,v);
+      if(currentRegion==='east'&&window.EastHD2D?.active)return window.EastHD2D.pick(u,v);
+      if(northView&&currentRegion==='north')return northView.pick(u,v);
+      if(peaksView&&currentRegion==='human_peaks')return peaksView.pickWorld(u,v);
+      if(baihuaView&&currentRegion==='human_valleys'&&!interiorV286886)return baihuaView.pick(u,v);
       const dpr=canvas._dpr||1,cam=FLAT_WORLD._camDrawV2893||FLAT_WORLD.camera;
       return {x:(x-rect.left)*canvas.width/(rect.width*dpr)+cam.x,y:(y-rect.top)*canvas.height/(rect.height*dpr)+cam.y};
     }
@@ -14819,7 +14907,7 @@ function villageEnhanceV286897(){
           }
           document.body.classList.toggle('world-walking',FLAT_WORLD.moving && gameState==='exploring' && (typeof interiorV286886==='undefined'||!interiorV286886));
           drawFlatWorld(t,dt);
-          if(typeof mapFxFrameV2868104==='function')mapFxFrameV2868104(t);
+          if((!baihuaView||interiorV286886)&&typeof mapFxFrameV2868104==='function')mapFxFrameV2868104(t);
           if(AVATAR3D.ready && t-PERF_CONFIG.last3DDraw>=PERF_CONFIG.avatar3DInterval){
             PERF_CONFIG.last3DDraw=t;
             render3DAvatar(t);
@@ -15117,8 +15205,148 @@ function villageEnhanceV286897(){
       return box.right+pad>=cam.x&&box.left-pad<=cam.x+vw&&box.bottom+pad>=cam.y&&box.top-pad<=cam.y+vh;
     }
 
+    // Keep the normal panorama playable until both scripts and the original collision map
+    // are ready. Loading never captures a player, moves an actor or starts another loop.
+    let eastSceneLoading=false,eastSceneFailed=false;
+    function drawEastScene(ctx,t,vw,vh,dt){
+      if(eastSceneFailed||!wildSceneReadyV286898()||PERF_CONFIG.graphicsQuality==='low'||!scene25dOnV2888()){
+        if(window.EastHD2D?.busy)window.EastHD2D.leave();
+        return false;
+      }
+      if(!window.EastHD2D){
+        if(eastSceneLoading)return false;
+        eastSceneLoading=true;
+        loadMapThree().then(async()=>{
+          if(currentRegion!=='east')return;
+          await loadOutdoorScript('./hd2d-east.js');
+          if(!window.EastHD2D)throw new Error('东域场景不可用');
+        }).catch(()=>{eastSceneFailed=true;}).finally(()=>{eastSceneLoading=false;});
+        return false;
+      }
+      try{return window.EastHD2D.draw(ctx,t,vw,vh,dt);}
+      catch(error){
+        eastSceneFailed=true;
+        window.EastHD2D.leave();
+        console.warn('东域 HD-2D 已回退至山水整景',error);
+        return false;
+      }
+    }
+
+    // Loading the module does not start a second game or RAF. Only the current
+    // world frame can attach a view, so a late import cannot change the region.
+    let northView=null,northFactory=null,northLoading=false,northFailed=false;
+    function releaseNorthView(){
+      const view=northView;northView=null;
+      view?.dispose();
+    }
+    function failNorthView(error){
+      northFailed=true;releaseNorthView();
+      console.warn('北域立体场景不可用，恢复雪景全图',error);
+    }
+    function drawNorthView(ctx,t){
+      // Local war formations have their own tactical camera and ground effects.
+      if(currentRegion!=='north'||northFailed||!window.WebGLRenderingContext||
+         !wildSceneReadyV286898()||!scene25dOnV2888()||WAR_MAP_V2840.scene?.local){
+        releaseNorthView();return false;
+      }
+      if(!northFactory){
+        if(!northLoading){
+          northLoading=true;
+          import('./north-hd2d/view.js').then(m=>m.prepareNorth())
+            .then(factory=>{northFactory=factory;}).catch(failNorthView)
+            .finally(()=>{northLoading=false;});
+        }
+        return false;
+      }
+      try{
+        if(!northView)northView=northFactory(ctx.canvas,wildSceneV286898(),failNorthView);
+        return northView.draw(ctx,t);
+      }catch(error){failNorthView(error);return false;}
+    }
+
+    // Keep the painted field active until a complete frame for this viewport
+    // arrives. Script completion never enters a region or alters navigation.
+    let peaksScene=null,peaksView=null,peaksScript=null,peaksUnavailable=false;
+    function releasePeaksScene(){
+      peaksScene?.dispose();
+      peaksView=peaksScene=null;
+      peaksUnavailable=false;
+    }
+    function drawPeaksScene(ctx,w,h,t,dt){
+      peaksView=null;
+      if(!wildSceneReadyV286898()||!scene25dOnV2888()){
+        if(peaksScene)releasePeaksScene();
+        return false;
+      }
+      if(peaksUnavailable||!window.Worker||!window.OffscreenCanvas)return false;
+      try{
+        if(!window.createPeaksScene){
+          if(!peaksScript){
+            peaksScript=loadOutdoorScript('./hd2d-human-peaks.js')
+              .then(()=>{peaksUnavailable=!window.createPeaksScene;})
+              .catch(()=>{peaksUnavailable=true;})
+              .finally(()=>{peaksScript=null;});
+          }
+          return false;
+        }
+        peaksScene??=window.createPeaksScene(wildSceneV286898(),PERF_CONFIG.lowEnd);
+        if(!peaksScene.draw(ctx,w,h,t,dt))return false;
+        peaksView=peaksScene;
+        return true;
+      }catch(error){
+        releasePeaksScene();
+        peaksUnavailable=true;
+        console.warn('群宗仙山已切回水墨地图',error);
+        return false;
+      }
+    }
+
+    // Only the live outdoor drawing path may mount a scene. Late script loads
+    // cannot switch regions, restore an old player or start a second frame loop.
+    let baihuaView=null,baihuaLoading=false,baihuaFailed=false;
+    function baihuaAssetsReady(){
+      return window.THREE?.REVISION==='128'&&window.createBaihuaView&&window.buildBaihuaGarden;
+    }
+    function releaseBaihuaView(){
+      const view=baihuaView;
+      baihuaView=null;
+      view?.dispose();
+    }
+    function loadBaihuaView(){
+      if(baihuaLoading||baihuaFailed)return;
+      baihuaLoading=true;
+      Promise.allSettled([
+        loadMapThree(),
+        window.buildBaihuaGarden||loadOutdoorScript('./hd2d/baihua-garden.js'),
+        window.createBaihuaView||loadOutdoorScript('./hd2d/baihua.js')
+      ]).then(()=>{
+        baihuaFailed=!baihuaAssetsReady();
+        baihuaLoading=false;
+      });
+    }
+    function drawBaihuaView(ctx,vw,vh,t){
+      if(baihuaFailed||baihuaLoading)return false;
+      if(!baihuaView&&!baihuaAssetsReady()){loadBaihuaView();return false;}
+      try{
+        if(!baihuaView){
+          if(typeof mapFxCancelV2868104==='function')mapFxCancelV2868104();
+          baihuaView=window.createBaihuaView(ctx.canvas,wildSceneV286898(),FLAT_WORLD);
+        }
+        baihuaView.draw(ctx,vw,vh,t);
+        return true;
+      }catch(error){
+        baihuaFailed=true;
+        releaseBaihuaView();
+        console.warn('百花灵谷已回退水墨全景',error);
+        return false;
+      }
+    }
+
     function drawFlatWorld(t=performance.now(),dt=1/60) {
-      if(typeof drawInteriorV286886==='function'&&drawInteriorV286886())return;
+      if(typeof drawInteriorV286886==='function'&&drawInteriorV286886()){
+        if(southHD2D)southHD2D.canvas.hidden=true;
+        return;
+      }
       const c=document.getElementById('worldCanvas'); if(!c)return; const ctx=c.getContext('2d');
       const dpr=c._dpr||1, vw=c.width/dpr, vh=c.height/dpr;
       ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -15137,6 +15365,36 @@ function villageEnhanceV286897(){
       const camDraw=FLAT_WORLD._camDrawV2893||(FLAT_WORLD._camDrawV2893={x:0,y:0});
       camDraw.x=typeof worldCameraSnapV2893==='function'?worldCameraSnapV2893(cam.x,dpr):cam.x;camDraw.y=typeof worldCameraSnapV2893==='function'?worldCameraSnapV2893(cam.y,dpr):cam.y;
       ctx.clearRect(0,0,vw,vh);
+
+      if(southPending&&!autoNavigationV2830&&(!FLAT_WORLD.target||FLAT_WORLD.target.southId)&&!isWorldOverlayOpen()){
+        const mount=southPending;southPending=null;
+        try{
+          southHD2D=mount();
+          if(southHD2D){
+            refreshSouthTerrain();
+            const id=FLAT_WORLD.target?.southId;
+            const goal=id&&FLAT_WORLD.pois.find(o=>o.id===id);
+            if(goal)setLandmarkTarget(goal);
+          }
+        }catch(error){console.warn('南域保留原地图',error);fallbackSouthHD2D();}
+      }
+      if(southHD2D){
+        try{
+          southHD2D.draw(ctx,t,dt);
+          finishWorldFrame(t,dt,vw,vh);
+          return;
+        }catch(error){
+          console.warn('南域恢复原地图',error);
+          fallbackSouthHD2D();
+          ctx.setTransform(dpr,0,0,dpr,0,0);
+        }
+      }
+      if(currentRegion==='east'&&drawEastScene(ctx,t,vw,vh,dt))return drawWorldAreaAndMinimap(t,vw,vh);
+      if(currentRegion==='north'&&drawNorthView(ctx,t))return drawWorldAreaAndMinimap(t,vw,vh);
+      if(currentRegion==='human_peaks'&&drawPeaksScene(ctx,vw,vh,t,dt))return finishWorldFrame(t,dt,vw,vh);
+      if(currentRegion==='human_valleys'&&wildSceneReadyV286898()&&PERF_CONFIG.graphicsQuality!=='low'){
+        if(drawBaihuaView(ctx,vw,vh,t))return finishWorldFrame(t,dt,vw,vh);
+      }else if(baihuaView)releaseBaihuaView();
 
       // 静态背景只生成一次，并按当前视口裁切复制。
       const staticMap=ensureStaticWorldCache();
@@ -15211,8 +15469,15 @@ function villageEnhanceV286897(){
         }
       }
       ctx.restore();
+      finishWorldFrame(t,dt,vw,vh);
+    }
 
+    function finishWorldFrame(t,dt,vw,vh){
       if(typeof mapAliveFrameV2893==='function')mapAliveFrameV2893(t,dt);
+      drawWorldAreaAndMinimap(t,vw,vh);
+    }
+
+    function drawWorldAreaAndMinimap(t,vw,vh){
       const near=FLAT_WORLD.nearby;
       const region=getRegionInfo(currentRegion || getPlayerRegion());
       const areaKey=near?`p:${near.id}`:`r:${region.id}`;
@@ -15244,7 +15509,8 @@ function villageEnhanceV286897(){
       ctx.beginPath();ctx.arc(w/2,h/2,Math.min(w,h)/2-3,0,Math.PI*2);ctx.clip();
       ctx.fillStyle=cfg.bg;ctx.fillRect(0,0,w,h);
       const painted=wildSceneReadyV286898()&&wildSceneV286898()?.minimap;
-      if(painted){ctx.drawImage(SCROLL_ART_V2831.wildScenes[currentRegion],mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);drawWildFrostV2900(ctx,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);}
+      if(southHD2D)ctx.drawImage(southHD2D.overview,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);
+      else if(painted){ctx.drawImage(peaksView?.atlas||SCROLL_ART_V2831.wildScenes[currentRegion],mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);drawWildFrostV2900(ctx,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);}
       else drawRegionScrollV2834(ctx,mx(0),my(0),FLAT_WORLD.width*sx,FLAT_WORLD.height*sy);
       const route=worldRouteDisplayV2881();
       drawWorldRouteV2881(ctx,route,{x:mx,y:my});
@@ -15267,9 +15533,12 @@ function villageEnhanceV286897(){
         ctx.strokeStyle='rgba(191,239,255,.95)';ctx.lineWidth=1.7;ctx.beginPath();ctx.arc(mx(FLAT_WORLD.target.x),my(FLAT_WORLD.target.y),5.8,0,Math.PI*2);ctx.stroke();
       }
       if(typeof drawWarMinimapV2840==='function')drawWarMinimapV2840(ctx,mx,my);
-      const camX=mx(FLAT_WORLD.camera.x),camY=my(FLAT_WORLD.camera.y);
       ctx.strokeStyle='rgba(255,255,255,.62)';ctx.lineWidth=1.1;
-      ctx.strokeRect(camX,camY,Math.max(14,viewW*sx),Math.max(14,viewH*sy));
+      if(southHD2D)southHD2D.drawViewport(ctx,mx,my);
+      else if(window.EastHD2D?.active)window.EastHD2D.outline(ctx,mx,my);
+      else if(peaksView)peaksView.drawView(ctx,mx,my);
+      else if(baihuaView&&!interiorV286886)baihuaView.drawFootprint(ctx,mx,my);
+      else ctx.strokeRect(mx(FLAT_WORLD.camera.x),my(FLAT_WORLD.camera.y),Math.max(14,viewW*sx),Math.max(14,viewH*sy));
       const pulse=5+Math.sin(performance.now()*.008)*.9;
       ctx.fillStyle='#7ec9ff';ctx.beginPath();ctx.arc(mx(FLAT_WORLD.player.x),my(FLAT_WORLD.player.y),pulse,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(mx(FLAT_WORLD.player.x),my(FLAT_WORLD.player.y),2.2,0,Math.PI*2);ctx.fill();
@@ -15401,9 +15670,10 @@ function villageEnhanceV286897(){
       const blockers=(FLAT_WORLD.colliders||[]).map(c=>({x:c.x,y:c.y,limit:c.radius+radius,physical:c.radius+actorRadius}));
       // Field detours leave some room beyond the 60-unit contact radius.
       if(avoidMonster)blockers.push({x:avoidMonster.x,y:avoidMonster.y,limit:80,physical:80});
+      const nearbyBlockers=southHD2D?.indexFor(blockers);
       const clear=(a,b,departure=false,onDeck=false)=>{
         const minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x),minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y);
-        for(const c of blockers){
+        for(const c of nearbyBlockers?nearbyBlockers(a.x,a.y,b.x,b.y):blockers){
           const limit=onDeck?Math.min(c.limit,c.physical+0.1):c.limit;
           if(c.x<minX-limit||c.x>maxX+limit||c.y<minY-limit||c.y>maxY+limit)continue;
           const startDistance=Math.hypot(a.x-c.x,a.y-c.y);
@@ -15414,7 +15684,10 @@ function villageEnhanceV286897(){
         }
         return true;
       };
-      const crossing=wildBridgeRouteV286898(goal,clear,start);
+      // A ground tap may be in the planner's extra margin beside a lantern.
+      // Accept the direct segment only if the entire physical sweep is clear.
+      if(southHD2D&&goal.exact&&!goal.id&&clear(start,goal,true,true))return [{x:goal.x,y:goal.y}];
+      const crossing=!southHD2D&&wildBridgeRouteV286898(goal,clear,start);
       if(crossing)return crossing;
       if(goal.exact&&!clear(goal,goal))return null;
       const search=(step,from)=>{
@@ -15438,6 +15711,9 @@ function villageEnhanceV286897(){
         if(found<0)return null;const path=[];for(let id=found;id!==-1;id=prev[id])path.push(point(id));path.reverse();if(goal.exact)path.push({x:goal.x,y:goal.y});
         const smooth=[];let anchor=from,i=0;while(i<path.length){let far=i;for(let j=i+1;j<path.length;j++){if(clear(anchor,path[j],anchor===from))far=j;else break;}smooth.push(path[far]);anchor=path[far];i=far+1;}return smooth;
       };
+      // The model has three narrow, angled bridges. The painted bridge and
+      // planter recovery are specific to the old panorama.
+      if(southHD2D)return search(20,start)||search(10,start);
       const fromGround=from=>wildSceneRouteV286898(goal,clear,from)||search(40,from)||search(20,from);
       const route=fromGround(start);
       if(route)return route;
@@ -15564,9 +15840,12 @@ function villageEnhanceV286897(){
       resetWorldMovementV28686();FLAT_WORLD.nearby=o;interactFlatWorld();return true;
     }
     let lastGroundTapTipV2904=0;
-    function handleWorldTapV2904(x,y,source='mouse'){
+    function handleWorldTapV2904(x,y,source='mouse',projectedPoi=undefined){
       if(!canMapNpcActV2864()||isWorldOverlayOpen()||document.hidden||![x,y].every(Number.isFinite))return false;
-      resetWorldMovementV28686();const poi=tappedPoiV2904(x,y);
+      // A projected ground tap (null) must not hit an old panorama rectangle.
+      resetWorldMovementV28686();
+      const poi=projectedPoi===undefined?tappedPoiV2904(x,y):projectedPoi;
+      if(poi&&!FLAT_WORLD.pois.includes(poi))return false;
       if(poi&&poi.action!=='explore_v2828'){
         const access=scrollPoiAccessV2837(poi);if(!access.allowed){showFloatingText(access.reason||'尚未满足进入条件。','#ffd76a');return false;}
         const ok=startPointNavigationV28685({...poi,silent:true,mark:false,enterPoiV2904:poi});
@@ -15577,15 +15856,15 @@ function villageEnhanceV286897(){
       }
       if(poi)return startPointNavigationV28685({...poi,silent:true,mark:false}); // Approach the stone; interaction remains manual.
       // On the painted bank, the tap lands under the boots; movement stores the actor's centre.
-      if(currentRegion==='south'&&wildSceneReadyV286898()){
+      if(!southHD2D&&currentRegion==='south'&&wildSceneReadyV286898()){
         const at=wildScenePixelV286898(x,y);
         if(at.x>=490&&at.x<=1005&&at.y>=235&&at.y<=365)return setWorldTapDestinationV2900(x,y-17,true);
       }
-      return setWorldTapDestinationV2900(x,y);
+      return setWorldTapDestinationV2900(x,y,!!southHD2D);
     }
     // A tap plans once, using the same collision footprint as deliberate navigation.
     // Straight clear paths keep the existing cheap movement; no per-frame path search.
-    function setWorldTapDestinationV2900(x,y,paintedBank=false){
+    function setWorldTapDestinationV2900(x,y,groundOnly=false){
       if(!forgeAllowedV2825()||isWorldOverlayOpen()||![x,y].every(Number.isFinite))return false;
       const goal={x:Math.max(30,Math.min(FLAT_WORLD.width-30,x)),y:Math.max(30,Math.min(FLAT_WORLD.height-30,y)),r:0,exact:true,silent:true};
       const p=FLAT_WORLD.player,radius=(p.r||17)+4;
@@ -15595,7 +15874,7 @@ function villageEnhanceV286897(){
         // A building's footprint is not a walkable destination: stop in its existing
         // interaction range, without expanding access or saving a new marked POI.
         // The bank picker already checked buildings and the stone medallion: its interaction radius reaches onto the bridge.
-        if(paintedBank)return startPointNavigationV28685(goal);
+        if(groundOnly)return startPointNavigationV28685(goal);
         const poi=(FLAT_WORLD.pois||[]).filter(o=>getPoiCollisionRadius(o)>0&&Math.hypot(o.x-goal.x,o.y-goal.y)<getPoiCollisionRadius(o)+radius).sort((a,b)=>Math.hypot(a.x-goal.x,a.y-goal.y)-Math.hypot(b.x-goal.x,b.y-goal.y))[0];
         return startPointNavigationV28685(poi?{...poi,silent:true,mark:false}:goal);
       }
@@ -15914,7 +16193,7 @@ function villageEnhanceV286897(){
     function wildSceneRoomV286898(p){return wildSceneReadyV286898()?wildSceneV286898()?.rooms[p?.id]||null:null;}
     function wildSceneWorldV286898(x,y){const scene=wildSceneV286898();return {x:x*FLAT_WORLD.width/(scene?.width||1484),y:y*FLAT_WORLD.height/(scene?.height||1060)};}
     function wildScenePixelV286898(x,y){const scene=wildSceneV286898();return {x:x*scene.width/FLAT_WORLD.width,y:y*scene.height/FLAT_WORLD.height};}
-    function wildSceneDoorV286898(p){const r=wildSceneRoomV286898(p);if(!r)return null;const q=wildSceneWorldV286898(...r.door);return Math.hypot(q.x-p.x,q.y-p.y)<p.r+60?q:null;}
+    function wildSceneDoorV286898(p){if(southHD2D)return southHD2D.door(p);const r=wildSceneRoomV286898(p);if(!r)return null;const q=wildSceneWorldV286898(...r.door);return Math.hypot(q.x-p.x,q.y-p.y)<p.r+60?q:null;}
     function wildSceneBoundsV286898(p){const r=wildSceneRoomV286898(p);if(!r)return null;const a=wildSceneWorldV286898(r.bounds[0],r.bounds[1]),b=wildSceneWorldV286898(r.bounds[2],r.bounds[3]);return {left:a.x,top:a.y,right:b.x,bottom:b.y};}
     function drawWildPlaqueV286898(ctx,p){
       const r=wildSceneRoomV286898(p);if(!r?.plaque)return false;
@@ -15932,9 +16211,9 @@ function villageEnhanceV286897(){
       return out;
     }
     function wildSceneSafePointV286898(x,y,radius=17){
-      if(!wildSceneReadyV286898()||!FLAT_WORLD.colliders.some(c=>c.type==='wild-scene'&&Math.hypot(x-c.x,y-c.y)<c.radius+radius))return null;
+      if((!southHD2D&&!wildSceneReadyV286898())||!FLAT_WORLD.colliders.some(c=>c.type==='wild-scene'&&Math.hypot(x-c.x,y-c.y)<c.radius+radius))return null;
       const clear=q=>q.x>=30&&q.y>=30&&q.x<FLAT_WORLD.width-30&&q.y<FLAT_WORLD.height-30&&!FLAT_WORLD.colliders.some(c=>Math.hypot(q.x-c.x,q.y-c.y)<c.radius+radius+5);
-      const planter=wildSceneV286898().planterRecovery;
+      const planter=!southHD2D&&wildSceneV286898().planterRecovery;
       if(planter){
         const at=wildScenePixelV286898(x,y),[left,top,right,bottom]=planter.bounds;
         if(at.x>=left&&at.x<=right&&at.y>=top&&at.y<=bottom){
@@ -15963,9 +16242,11 @@ function villageEnhanceV286897(){
       im.onload=()=>{im.onload=im.onerror=null;if(im.naturalWidth!==(s.width||1484)||im.naturalHeight!==(s.height||1060)){failed();return;}
         if(art.wildSceneFailed)delete art.wildSceneFailed[region];
         art.wildScenes=art.wildScenes||{};art.wildScenes[region]=im;trimWildScenesV2868101();loadWildFrostV2900(region,s);
-        if(currentRegion===region){releaseStaticWorldCacheV2767();rebuildWorldColliders();const p=FLAT_WORLD.player,q=wildSceneSafePointV286898(p.x,p.y,p.r||17);
+        if(currentRegion===region&&!southHD2D){releaseStaticWorldCacheV2767();rebuildWorldColliders();const p=FLAT_WORLD.player,q=wildSceneSafePointV286898(p.x,p.y,p.r||17);
           // Geometry changed: an old planned route must never cross a newly painted wall.
+          const questTarget=region==='south'&&FLAT_WORLD.target?.southId&&FLAT_WORLD.target;
           resetWorldMovementV28686();if(q){p.x=q.x;p.y=q.y;}
+          if(questTarget)FLAT_WORLD.target=questTarget;
           for(const m of FLAT_WORLD.monsters||[]){if(!m.alive||m.inCombat)continue;const safe=wildSceneSafePointV286898(m.x,m.y,m.r||22);if(safe){m.x=safe.x;m.y=safe.y;}}
           if(s.overview&&document.getElementById('scrollMapV2831'))renderScrollTargetsV2837();
         }art.sceneSettledV2868111?.();};
@@ -16310,6 +16591,7 @@ function villageEnhanceV286897(){
       ctx.drawImage(im,n%2*cw,Math.floor(n/2)*ch,cw,ch,x,y,w,h);return true;
     }
     function scrollRegionStyleV2834(){
+      if(southHD2D)return "background-image:url('./south-hd2d/overview.webp');background-size:100% 100%;background-position:0 0;background-repeat:no-repeat;";
       const scene=wildSceneV286898();if(scene?.overview&&wildSceneReadyV286898())return `background-image:${scene.frost?`url('./${scene.frost}'),`:''}url('./${scene.file}');background-size:100% 100%;background-position:0 0;background-repeat:no-repeat;`;
       const n=scrollRegionCellV2834();return `background-image:url('./scroll-regions-v2834.webp');background-size:200% 400%;background-position:${n%2*100}% ${Math.floor(n/2)/3*100}%;`;
     }
@@ -16453,6 +16735,7 @@ function villageEnhanceV286897(){
         field._sceneBackgroundV2868108=background;delete field._s25Background;delete field.dataset.s25Bg;
       }
       field.innerHTML=pois.map(o=>{const point=wildSceneV286898()?.overview?wildSceneDoorV286898(o)||o:o;return `<button type="button" data-scroll-action="select" data-poi="${esc(o.id)}" class="scroll-poi-v2831 ${state.selected===o.id?'is-selected':''} ${scrollPoiDoneV2837(o)?'is-claimed':''}" style="left:${point.x/cfg.width*100}%;top:${point.y/cfg.height*100}%" aria-label="${esc(o.name)}" aria-pressed="${state.selected===o.id}">${scrollPoiArtV2832(o)}<span>${esc(o.name)}</span></button>`;}).join('')+`<div class="scroll-player-v2831" style="left:${p.x/cfg.width*100}%;top:${p.y/cfg.height*100}%">●<span>你在此</span></div>`;
+      peaksView?.decorate(field);
       // Use the actual rendered hit boxes, including labels and the 44px minimum.
       // Dense landmarks keep their real position as dots; the existing directory remains the selector.
       const buttons=Array.from(field.querySelectorAll('.scroll-poi-v2831')),boxes=buttons.map(b=>b.getBoundingClientRect()),dense=new Set();

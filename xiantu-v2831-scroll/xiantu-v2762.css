@@ -4638,6 +4638,15 @@ body:has(#storyPanel.loop-panel-v286840:not(.hidden)) .save-controls,body:has(#s
  }
 }
 
+/* The perspective camera places the walker just above the quest bar. */
+@media (orientation:landscape) and (max-height:540px){
+ html.xiantu-mobile-dedicated #worldInteract.east-hd2d{
+  top:calc(var(--mx-safe-t) + 8px)!important;bottom:auto!important;
+  left:calc(57% + (var(--mx-safe-l) - var(--mx-safe-r)) / 2)!important;
+  min-width:0!important;width:clamp(140px,26vw,240px)!important;
+ }
+}
+
 /* Walkable rooms keep the existing movement controls and pause under service panels. */
 html.interior-v286886 .world-hud,html.interior-v286886 #worldMinimap,html.interior-v286886 .world-location-card,html.interior-v286886 #worldInteract,html.interior-v286886 #mobileQuickMenu{display:none!important}
 #interiorHudV286886{position:absolute;top:max(12px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));z-index:150;color:#e9d5a8;display:grid;grid-template-columns:1fr auto;gap:4px 12px;pointer-events:none}
