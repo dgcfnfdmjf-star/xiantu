@@ -103,7 +103,7 @@ function s25RandV2888(seed){let s=(seed>>>0)||1;return()=>((s=Math.imul(s^s>>>15
 function s25HashV2888(text){let h=2166136261;for(const ch of String(text))h=Math.imul(h^ch.codePointAt(0),16777619);return h>>>0;}
 function s25RegionV2888(){try{return currentRegion||player?.worldMapId||'south';}catch(_){return 'south';}}
 function s25CanvasV2888(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext?.('2d');return x?{c,x}:null;}
-function s25IsWorldCtxV2888(ctx){return !!ctx&&ctx.canvas&&ctx.canvas.id==='worldCanvas';}
+function s25IsWorldCtxV2888(ctx){return !!ctx&&ctx.canvas&&ctx.canvas.id==='worldCanvas'&&!window.EastHD2D?.active;}
 
 // ------------------------------------------------------------------ sprites (made once) ----
 function s25SpritesV2888(){
@@ -253,7 +253,7 @@ function installWorld25dV2888(){
   const c=document.getElementById('worldCanvas'),dpr=c?._dpr||1;
   if(c)S25_V2888.frameVh=c.height/dpr;
   const r=baseDraw.apply(this,arguments);
-  if(c&&!interiorV286886&&!document.hidden&&!isWorldOverlayOpen()&&document.body.classList.contains('flat-world-active')&&scene25dOnV2888()){
+  if(c&&!interiorV286886&&!document.hidden&&!isWorldOverlayOpen()&&document.body.classList.contains('flat-world-active')&&scene25dOnV2888()&&!window.EastHD2D?.active){
    const ctx=c.getContext('2d');
    try{ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);s25ForegroundV2888(ctx,t,c.width/dpr,c.height/dpr);}catch(e){console.warn('2.5D 前景失败',e);}finally{ctx.restore();}
   }
@@ -3054,6 +3054,8 @@ function mapFxNeedsLoadV2868127(){
 }
 function mapFxFrameV2868104(t){
  const h=MAP_FX_HOST_V2868104;if(h.failed)return;
+ // The east lens owns its own projected gate and fireflies. Never layer flat POI effects on it.
+ if(currentRegion==='east'&&!interiorV286886&&(window.EastHD2D?.busy||eastSceneLoading)){h.api?.pause(false);return;}
  if(mapFxPreferenceV2868104()==='off'||mapFxReducedV2868104()){try{h.api?.pause(true);}catch(_){}return;}
  if(document.hidden||isWorldOverlayOpen()||gameState!=='exploring'||!document.body.classList.contains('flat-world-active')){try{h.api?.pause(false);}catch(_){}return;}
  if(typeof wildSceneV286898==='function'&&wildSceneV286898()&&!wildSceneReadyV286898()&&!SCROLL_ART_V2831?.wildSceneFailed?.[currentRegion])return;

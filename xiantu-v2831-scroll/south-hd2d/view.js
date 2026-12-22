@@ -160,7 +160,7 @@
       const poi=pick(x,y);
       if(poi)return {x:poi.x,y:poi.y,poi};
       const point=ground(x,y);
-      return point && project(point) ? point : null;
+      return point && project(point) ? {...point,poi:null} : null;
     }
     function terrain(ctx,p,t) {
       const world=ctx.canvas;

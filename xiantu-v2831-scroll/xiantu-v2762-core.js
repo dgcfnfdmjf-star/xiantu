@@ -6926,7 +6926,7 @@
       currentMonsterRef = null;
       currentCombatReturnMode = 'location';
       currentCombatReturnLocation = null;
-      leaveSouthHD2D();
+      releaseOutdoorViews();
       currentRegion = null; activeRegionDebuff = null; activeRegionBuff = null;
       pendingRegion = null; pendingRegionSince = 0;
       if (regionNoticeTimer) { clearTimeout(regionNoticeTimer); regionNoticeTimer = null; }
@@ -13951,6 +13951,10 @@ function villageEnhanceV286897(){
     // South is a landscape renderer, not a second game session. Only the
     // existing map loop can activate it, at a safe boundary between routes.
     let southHD2D=null, southPending=null, southVisit=0, southScript=null;
+    function releaseOutdoorViews(){
+      leaveSouthHD2D();
+      if(currentRegion==='east')window.EastHD2D?.leave();
+    }
     function leaveSouthHD2D(){
       southVisit++;
       southPending=null;
@@ -14001,7 +14005,7 @@ function villageEnhanceV286897(){
       const cfg=WORLD_MAP_CONFIGS[regionId];
       if(typeof resetMapAliveV2893==='function')resetMapAliveV2893();
       closeScrollMapV2837();
-      leaveSouthHD2D();
+      releaseOutdoorViews();
       currentRegion=regionId;
       if(player) player.worldMapId=regionId;
       FLAT_WORLD.width=cfg.width; FLAT_WORLD.height=cfg.height;
@@ -14766,7 +14770,9 @@ function villageEnhanceV286897(){
     }
 
     function worldTapPointV2893(canvas,rect,x,y){
-      if(southHD2D)return southHD2D.tap((x-rect.left)/rect.width,(y-rect.top)/rect.height);
+      const u=(x-rect.left)/rect.width,v=(y-rect.top)/rect.height;
+      if(southHD2D)return southHD2D.tap(u,v);
+      if(currentRegion==='east'&&window.EastHD2D?.active)return window.EastHD2D.pick(u,v);
       const dpr=canvas._dpr||1,cam=FLAT_WORLD._camDrawV2893||FLAT_WORLD.camera;
       return {x:(x-rect.left)*canvas.width/(rect.width*dpr)+cam.x,y:(y-rect.top)*canvas.height/(rect.height*dpr)+cam.y};
     }
@@ -15167,6 +15173,42 @@ function villageEnhanceV286897(){
       return box.right+pad>=cam.x&&box.left-pad<=cam.x+vw&&box.bottom+pad>=cam.y&&box.top-pad<=cam.y+vh;
     }
 
+    // Keep the normal panorama playable until both scripts and the original collision map
+    // are ready. Loading never captures a player, moves an actor or starts another loop.
+    let eastSceneLoading=false,eastSceneFailed=false;
+    function drawEastScene(ctx,t,vw,vh,dt){
+      if(eastSceneFailed||!wildSceneReadyV286898()||PERF_CONFIG.graphicsQuality==='low'||!scene25dOnV2888()){
+        if(window.EastHD2D?.busy)window.EastHD2D.leave();
+        return false;
+      }
+      if(!window.EastHD2D){
+        if(eastSceneLoading)return false;
+        eastSceneLoading=true;
+        const ready=()=>{eastSceneLoading=false;};
+        const fail=()=>{eastSceneLoading=false;eastSceneFailed=true;};
+        const load=(src,next)=>{
+          const script=document.createElement('script');
+          script.src=src;script.onload=next;script.onerror=fail;
+          document.head.appendChild(script);
+        };
+        const loadEast=()=>{
+          if(currentRegion!=='east')return ready();
+          if(window.THREE?.REVISION!=='128')return fail();
+          load('./hd2d-east.js',()=>window.EastHD2D?ready():fail());
+        };
+        if(window.THREE?.REVISION==='128')loadEast();
+        else load('./vendor/three-r128.min.js',loadEast);
+        return false;
+      }
+      try{return window.EastHD2D.draw(ctx,t,vw,vh,dt);}
+      catch(error){
+        eastSceneFailed=true;
+        window.EastHD2D.leave();
+        console.warn('东域 HD-2D 已回退至山水整景',error);
+        return false;
+      }
+    }
+
     function drawFlatWorld(t=performance.now(),dt=1/60) {
       if(typeof drawInteriorV286886==='function'&&drawInteriorV286886()){
         if(southHD2D)southHD2D.canvas.hidden=true;
@@ -15214,6 +15256,8 @@ function villageEnhanceV286897(){
           ctx.setTransform(dpr,0,0,dpr,0,0);
         }
       }
+      if(currentRegion==='east'&&drawEastScene(ctx,t,vw,vh,dt))return drawWorldAreaAndMinimap(t,vw,vh);
+
       // 静态背景只生成一次，并按当前视口裁切复制。
       const staticMap=ensureStaticWorldCache();
       ctx.drawImage(staticMap,camDraw.x,camDraw.y,vw,vh,0,0,vw,vh);
@@ -15293,6 +15337,10 @@ function villageEnhanceV286897(){
 
     function finishWorldFrame(t,dt,vw,vh){
       if(typeof mapAliveFrameV2893==='function')mapAliveFrameV2893(t,dt);
+      drawWorldAreaAndMinimap(t,vw,vh);
+    }
+
+    function drawWorldAreaAndMinimap(t,vw,vh){
       const near=FLAT_WORLD.nearby;
       const region=getRegionInfo(currentRegion || getPlayerRegion());
       const areaKey=near?`p:${near.id}`:`r:${region.id}`;
@@ -15350,6 +15398,7 @@ function villageEnhanceV286897(){
       if(typeof drawWarMinimapV2840==='function')drawWarMinimapV2840(ctx,mx,my);
       ctx.strokeStyle='rgba(255,255,255,.62)';ctx.lineWidth=1.1;
       if(southHD2D)southHD2D.drawViewport(ctx,mx,my);
+      else if(window.EastHD2D?.active)window.EastHD2D.outline(ctx,mx,my);
       else ctx.strokeRect(mx(FLAT_WORLD.camera.x),my(FLAT_WORLD.camera.y),Math.max(14,viewW*sx),Math.max(14,viewH*sy));
       const pulse=5+Math.sin(performance.now()*.008)*.9;
       ctx.fillStyle='#7ec9ff';ctx.beginPath();ctx.arc(mx(FLAT_WORLD.player.x),my(FLAT_WORLD.player.y),pulse,0,Math.PI*2);ctx.fill();
@@ -15652,9 +15701,10 @@ function villageEnhanceV286897(){
       resetWorldMovementV28686();FLAT_WORLD.nearby=o;interactFlatWorld();return true;
     }
     let lastGroundTapTipV2904=0;
-    function handleWorldTapV2904(x,y,source='mouse',projectedPoi=null){
+    function handleWorldTapV2904(x,y,source='mouse',projectedPoi){
       if(!canMapNpcActV2864()||isWorldOverlayOpen()||document.hidden||![x,y].every(Number.isFinite))return false;
-      resetWorldMovementV28686();const poi=southHD2D?projectedPoi:tappedPoiV2904(x,y);
+      // In perspective a miss is explicit. Do not pick a painted roof behind a ground tap.
+      resetWorldMovementV28686();const poi=projectedPoi===undefined?tappedPoiV2904(x,y):projectedPoi;
       if(poi&&poi.action!=='explore_v2828'){
         const access=scrollPoiAccessV2837(poi);if(!access.allowed){showFloatingText(access.reason||'尚未满足进入条件。','#ffd76a');return false;}
         const ok=startPointNavigationV28685({...poi,silent:true,mark:false,enterPoiV2904:poi});
