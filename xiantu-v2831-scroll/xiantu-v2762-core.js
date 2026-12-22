@@ -6925,6 +6925,7 @@
       currentMonsterRef = null;
       currentCombatReturnMode = 'location';
       currentCombatReturnLocation = null;
+      releaseNorthView();
       currentRegion = null; activeRegionDebuff = null; activeRegionBuff = null;
       pendingRegion = null; pendingRegionSince = 0;
       if (regionNoticeTimer) { clearTimeout(regionNoticeTimer); regionNoticeTimer = null; }
@@ -13954,6 +13955,7 @@ function villageEnhanceV286897(){
       const cfg=WORLD_MAP_CONFIGS[regionId];
       if(typeof resetMapAliveV2893==='function')resetMapAliveV2893();
       closeScrollMapV2837();
+      releaseNorthView();
       currentRegion=regionId;
       if(player) player.worldMapId=regionId;
       FLAT_WORLD.width=cfg.width; FLAT_WORLD.height=cfg.height;
@@ -14601,8 +14603,7 @@ function villageEnhanceV286897(){
         const rect=canvas.getBoundingClientRect();
         if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom) return false;
         const point=worldTapPointV2893(canvas,rect,clientX,clientY);
-        const worldX=point.x,worldY=point.y;
-        if(!handleWorldTapV2904(worldX,worldY,source))return false;
+        if(!point||!handleWorldTapV2904(point.x,point.y,source,point.poi))return false;
         if (typeof tutorialState!=='undefined' && tutorialState.currentStepId==='movement') {
           goTutorialNext('movement','interaction');
           showTutorialToast('✅ 已掌握点击移动',1800);
@@ -14717,6 +14718,7 @@ function villageEnhanceV286897(){
     }
 
     function worldTapPointV2893(canvas,rect,x,y){
+      if(northView&&currentRegion==='north')return northView.pick((x-rect.left)/rect.width,(y-rect.top)/rect.height);
       const dpr=canvas._dpr||1,cam=FLAT_WORLD._camDrawV2893||FLAT_WORLD.camera;
       return {x:(x-rect.left)*canvas.width/(rect.width*dpr)+cam.x,y:(y-rect.top)*canvas.height/(rect.height*dpr)+cam.y};
     }
@@ -15117,6 +15119,38 @@ function villageEnhanceV286897(){
       return box.right+pad>=cam.x&&box.left-pad<=cam.x+vw&&box.bottom+pad>=cam.y&&box.top-pad<=cam.y+vh;
     }
 
+    // Loading the module does not start a second game or RAF. Only the current
+    // world frame can attach a view, so a late import cannot change the region.
+    let northView=null,northFactory=null,northLoading=false,northFailed=false;
+    function releaseNorthView(){
+      const view=northView;northView=null;
+      view?.dispose();
+    }
+    function failNorthView(error){
+      northFailed=true;releaseNorthView();
+      console.warn('北域立体场景不可用，恢复雪景全图',error);
+    }
+    function drawNorthView(ctx,t){
+      // Local war formations have their own tactical camera and ground effects.
+      if(currentRegion!=='north'||northFailed||!window.WebGLRenderingContext||
+         !wildSceneReadyV286898()||!scene25dOnV2888()||WAR_MAP_V2840.scene?.local){
+        releaseNorthView();return false;
+      }
+      if(!northFactory){
+        if(!northLoading){
+          northLoading=true;
+          import('./north-hd2d/view.js').then(m=>m.prepareNorth())
+            .then(factory=>{northFactory=factory;}).catch(failNorthView)
+            .finally(()=>{northLoading=false;});
+        }
+        return false;
+      }
+      try{
+        if(!northView)northView=northFactory(ctx.canvas,wildSceneV286898(),failNorthView);
+        return northView.draw(ctx,t);
+      }catch(error){failNorthView(error);return false;}
+    }
+
     function drawFlatWorld(t=performance.now(),dt=1/60) {
       if(typeof drawInteriorV286886==='function'&&drawInteriorV286886())return;
       const c=document.getElementById('worldCanvas'); if(!c)return; const ctx=c.getContext('2d');
@@ -15137,6 +15171,8 @@ function villageEnhanceV286897(){
       const camDraw=FLAT_WORLD._camDrawV2893||(FLAT_WORLD._camDrawV2893={x:0,y:0});
       camDraw.x=typeof worldCameraSnapV2893==='function'?worldCameraSnapV2893(cam.x,dpr):cam.x;camDraw.y=typeof worldCameraSnapV2893==='function'?worldCameraSnapV2893(cam.y,dpr):cam.y;
       ctx.clearRect(0,0,vw,vh);
+
+      if(drawNorthView(ctx,t))return drawAreaHud(t,vw,vh);
 
       // 静态背景只生成一次，并按当前视口裁切复制。
       const staticMap=ensureStaticWorldCache();
@@ -15213,6 +15249,10 @@ function villageEnhanceV286897(){
       ctx.restore();
 
       if(typeof mapAliveFrameV2893==='function')mapAliveFrameV2893(t,dt);
+      drawAreaHud(t,vw,vh);
+    }
+
+    function drawAreaHud(t,vw,vh){
       const near=FLAT_WORLD.nearby;
       const region=getRegionInfo(currentRegion || getPlayerRegion());
       const areaKey=near?`p:${near.id}`:`r:${region.id}`;
@@ -15564,9 +15604,12 @@ function villageEnhanceV286897(){
       resetWorldMovementV28686();FLAT_WORLD.nearby=o;interactFlatWorld();return true;
     }
     let lastGroundTapTipV2904=0;
-    function handleWorldTapV2904(x,y,source='mouse'){
+    function handleWorldTapV2904(x,y,source='mouse',projectedPoi=undefined){
       if(!canMapNpcActV2864()||isWorldOverlayOpen()||document.hidden||![x,y].every(Number.isFinite))return false;
-      resetWorldMovementV28686();const poi=tappedPoiV2904(x,y);
+      // A projected ground tap (null) must not hit an old panorama rectangle.
+      resetWorldMovementV28686();
+      const poi=projectedPoi===undefined?tappedPoiV2904(x,y):projectedPoi;
+      if(poi&&!FLAT_WORLD.pois.includes(poi))return false;
       if(poi&&poi.action!=='explore_v2828'){
         const access=scrollPoiAccessV2837(poi);if(!access.allowed){showFloatingText(access.reason||'尚未满足进入条件。','#ffd76a');return false;}
         const ok=startPointNavigationV28685({...poi,silent:true,mark:false,enterPoiV2904:poi});
