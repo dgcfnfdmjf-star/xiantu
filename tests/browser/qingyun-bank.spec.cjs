@@ -3,6 +3,7 @@ const { test, expect } = require('@playwright/test');
 test.use({ hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
 async function visitSouth(page) {
+  await require('./south-panorama.cjs')(page);
   await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
     ? route.continue() : route.abort());
   await page.goto('/game-v2762.html');
@@ -20,6 +21,7 @@ async function visitSouth(page) {
     FLAT_WORLD.monsters = [];
   });
   await page.waitForFunction(() => wildSceneReadyV286898());
+  await expect(page.locator('#southHD2D')).toHaveCount(0);
 }
 
 // Coordinates in this test refer to the visible shoes on the original 1484×1060 painting.

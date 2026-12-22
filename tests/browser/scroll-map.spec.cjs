@@ -87,6 +87,7 @@ test('late north panorama preserves zoom and remains the base when relief is tog
 
 // 山河图 overview uses the same walking panorama as the field for every wild region; north is unchanged.
 test('south/east/west scroll overview resolves to walking panoramas with painted entrances',async({page})=>{
+  await require('./south-panorama.cjs')(page);
  await openNorth(page,1280);
  const files={north:'north-panorama-v2868108.webp',south:'south-panorama-v2868101.webp?v=qingyun-shore-124',east:'east-panorama-v286898.webp',west:'west-panorama-v286898.webp'};
  for(const [region,file] of Object.entries(files)){
