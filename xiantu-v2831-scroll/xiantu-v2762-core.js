@@ -13954,6 +13954,7 @@ function villageEnhanceV286897(){
     function releaseOutdoorViews(){
       leaveSouthHD2D();
       if(currentRegion==='east')window.EastHD2D?.leave();
+      releaseNorthView();
     }
     function leaveSouthHD2D(){
       southVisit++;
@@ -14773,6 +14774,7 @@ function villageEnhanceV286897(){
       const u=(x-rect.left)/rect.width,v=(y-rect.top)/rect.height;
       if(southHD2D)return southHD2D.tap(u,v);
       if(currentRegion==='east'&&window.EastHD2D?.active)return window.EastHD2D.pick(u,v);
+      if(northView&&currentRegion==='north')return northView.pick(u,v);
       const dpr=canvas._dpr||1,cam=FLAT_WORLD._camDrawV2893||FLAT_WORLD.camera;
       return {x:(x-rect.left)*canvas.width/(rect.width*dpr)+cam.x,y:(y-rect.top)*canvas.height/(rect.height*dpr)+cam.y};
     }
@@ -15209,6 +15211,38 @@ function villageEnhanceV286897(){
       }
     }
 
+    // Loading the module does not start a second game or RAF. Only the current
+    // world frame can attach a view, so a late import cannot change the region.
+    let northView=null,northFactory=null,northLoading=false,northFailed=false;
+    function releaseNorthView(){
+      const view=northView;northView=null;
+      view?.dispose();
+    }
+    function failNorthView(error){
+      northFailed=true;releaseNorthView();
+      console.warn('北域立体场景不可用，恢复雪景全图',error);
+    }
+    function drawNorthView(ctx,t){
+      // Local war formations have their own tactical camera and ground effects.
+      if(currentRegion!=='north'||northFailed||!window.WebGLRenderingContext||
+         !wildSceneReadyV286898()||!scene25dOnV2888()||WAR_MAP_V2840.scene?.local){
+        releaseNorthView();return false;
+      }
+      if(!northFactory){
+        if(!northLoading){
+          northLoading=true;
+          import('./north-hd2d/view.js').then(m=>m.prepareNorth())
+            .then(factory=>{northFactory=factory;}).catch(failNorthView)
+            .finally(()=>{northLoading=false;});
+        }
+        return false;
+      }
+      try{
+        if(!northView)northView=northFactory(ctx.canvas,wildSceneV286898(),failNorthView);
+        return northView.draw(ctx,t);
+      }catch(error){failNorthView(error);return false;}
+    }
+
     function drawFlatWorld(t=performance.now(),dt=1/60) {
       if(typeof drawInteriorV286886==='function'&&drawInteriorV286886()){
         if(southHD2D)southHD2D.canvas.hidden=true;
@@ -15257,6 +15291,7 @@ function villageEnhanceV286897(){
         }
       }
       if(currentRegion==='east'&&drawEastScene(ctx,t,vw,vh,dt))return drawWorldAreaAndMinimap(t,vw,vh);
+      if(currentRegion==='north'&&drawNorthView(ctx,t))return drawWorldAreaAndMinimap(t,vw,vh);
 
       // 静态背景只生成一次，并按当前视口裁切复制。
       const staticMap=ensureStaticWorldCache();
@@ -15701,10 +15736,12 @@ function villageEnhanceV286897(){
       resetWorldMovementV28686();FLAT_WORLD.nearby=o;interactFlatWorld();return true;
     }
     let lastGroundTapTipV2904=0;
-    function handleWorldTapV2904(x,y,source='mouse',projectedPoi){
+    function handleWorldTapV2904(x,y,source='mouse',projectedPoi=undefined){
       if(!canMapNpcActV2864()||isWorldOverlayOpen()||document.hidden||![x,y].every(Number.isFinite))return false;
-      // In perspective a miss is explicit. Do not pick a painted roof behind a ground tap.
-      resetWorldMovementV28686();const poi=projectedPoi===undefined?tappedPoiV2904(x,y):projectedPoi;
+      // A projected ground tap (null) must not hit an old panorama rectangle.
+      resetWorldMovementV28686();
+      const poi=projectedPoi===undefined?tappedPoiV2904(x,y):projectedPoi;
+      if(poi&&!FLAT_WORLD.pois.includes(poi))return false;
       if(poi&&poi.action!=='explore_v2828'){
         const access=scrollPoiAccessV2837(poi);if(!access.allowed){showFloatingText(access.reason||'尚未满足进入条件。','#ffd76a');return false;}
         const ok=startPointNavigationV28685({...poi,silent:true,mark:false,enterPoiV2904:poi});
