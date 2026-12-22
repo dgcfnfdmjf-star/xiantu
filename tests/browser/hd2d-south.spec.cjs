@@ -189,7 +189,11 @@ test('a tracked task crossing into south finds the market over a real bridge',as
   });
   await ready(page);
   await page.waitForFunction(()=>autoNavigationV2830?.goal==='market'||FLAT_WORLD.nearby?.id==='market');
-  await page.waitForFunction(()=>!autoNavigationV2830&&FLAT_WORLD.nearby?.id==='market');
+  await page.waitForFunction(()=>!autoNavigationV2830&&!FLAT_WORLD.moving&&FLAT_WORLD.nearby?.id==='market');
+  // Slow renderers may hold the lens during a walk. On arrival the cutout
+  // through the trees must be centered on the player's final position.
+  expect(await page.evaluate(()=>Math.abs(southHD2D.project(FLAT_WORLD.player).x-southHD2D.canvas.clientWidth/2)))
+    .toBeLessThan(1);
   expect(await page.evaluate(()=>[FLAT_WORLD._taskNavPoiId,player.sectTasks[0].completed,!!interiorV286886]))
     .toEqual(['market',false,false]);
 });

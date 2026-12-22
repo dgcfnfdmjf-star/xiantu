@@ -184,7 +184,8 @@
       if(!resize && lastRender && slow<3) {
         slow=t-lastRender>65?slow+1:Math.max(0,slow-1);
       }
-      if(!resize && slow>=3){
+      // Recenter once on stopping so the foliage cutout follows the hero's feet.
+      if(!resize && slow>=3 && FLAT_WORLD.moving){
         const q=project(p);
         if(q && q.x>w*.29 && q.x<w*.71 && q.y>h*.42 && q.y<h*.78)return;
       }
