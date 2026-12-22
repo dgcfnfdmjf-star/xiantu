@@ -265,7 +265,7 @@
     var lift = g.lift || 0, coil = g.coil || 0, stretch = g.stretch || 0;
     var wag = .05*s.tailTip*soft*(1-c), perk = soft*(g.play*.12 - .09*(g.hug || 0));
     k.inner.scale.y = 1 - k.crouch*.23 - c*.21;
-    k.body.position.y = .24 - c*.028 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
+    k.body.position.y = .24 - c*.044 + soft*(.007*s.breath*idle + .009*stand*Math.sin(2*a) - .036*coil);
     k.body.position.x = .042*(g.wiggle || 0)*soft;
     k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
     for (var i = 0; i < 4; i++) {
@@ -303,6 +303,7 @@
       leg.position.y = Math.max(.16, .16*vertical + .05*tilt) + swing + .027*bat;
       leg.position.z = z + (i < 2 ? .043*stretch*soft : 0);
       leg.scale.y = 1 - c*.68;
+      leg.position.y *= leg.scale.y;
     }
     var focus = 1 - Math.max(g.play, g.hug || 0);
     k.head.position.set(c*.17-k.body.position.x, .226 - c*.17 - k.crouch*.09 - .034*stretch, .142 - c*.03 + .044*lift);

@@ -5337,9 +5337,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       g.wiggle = pulse(u, .35, .48, .68, .81)*Math.sin(29*u+p);
       g.play = 1;
       g.lift = spring;
-      g.reach = .024*spring;
       var first = 1.03*pulse(u, .71, .88, .95, 1.2);
-      var second = .51*pulse(u, .84, .97, 1, 1.19) + .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
+      var second = .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
       var left = (Math.floor(age / period) % 2 === 0) === (side === 'L');
       g.left = left ? first : second; g.right = left ? second : first;
       g.roll = (left ? 1 : -1)*.105*(first-second);
@@ -5574,6 +5573,18 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
     }
     if (stand < 1) {
       restoreSeat(m);
+      if (k.state === 'play' && k.yarn) {
+        // At mid-swat the pad reaches .316 in model space. Reach the near
+        // wrap of the ball with just that paw, keeping the other planted.
+        var distance = Math.hypot(k.yarn.position.x-k.x, k.yarn.position.z-k.z);
+        var lead = Math.max(0, (Math.min(distance, .54)-.12)/(k.size*k.catWalkScale) - .316);
+        var left = Math.max(0, -sample.paw), right = Math.max(0, sample.paw);
+        left += (lead-left)*P.smooth(0, .55, g.left)*strength;
+        right += (lead-right)*P.smooth(0, .55, g.right)*strength;
+        // The shader adds shared reach, then the signed lead on one side.
+        g.reach = Math.min(left, right);
+        sample.paw = right-left;
+      }
       var gaze = 1 - Math.max(.85*g.curl, g.hug || 0, .88*g.play);
       P.seat(m.pose, sample, strength * gaze, strength * (1 - .5*g.curl), g);
     }
@@ -5583,7 +5594,8 @@ else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder
       restore(m, m.running);
       if (!m.running) {
         action.reset().play();
-        action.time = (k.phase / (Math.PI * 2) % 1) * duration;
+        // Start with the planted forepaw under its seated position.
+        action.time = (sample.paw < 0 ? .25 : .75) * duration;
         m.running = true;
       }
       action.setEffectiveTimeScale(scale);

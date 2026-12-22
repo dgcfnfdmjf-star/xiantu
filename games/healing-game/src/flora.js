@@ -522,6 +522,7 @@
 
   window.GardenFlora = {
     slab: slab, pine: pine, bushes: bushes, contacts: contacts,
+    rim: Object.freeze(RIM.map(Object.freeze)),
     // True where no rim boulder stands within pad of (x, z).
     open: function (x, z, pad) { return !RIM.some(function (q) { return Math.hypot(x - q[0], z - q[1]) < Math.max(q[2], q[4]) + pad; }); },
     // The island body. Same outline, depth and flat top as the cylinders and cone it replaces.
