@@ -1030,7 +1030,7 @@
       act.time = (cyc - Math.floor(cyc)) * dur;
       k.catMixer.update(0);
       rigKeep(rig);
-      catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft);
+      catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft, null, a === 1 ? m.motion : null);
       rigLayers(k, rig, m, t, 1);
       root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist, stand:a},
         function (d) { return printAt(k.castIndex, t, d); });

@@ -12,6 +12,7 @@
     var pulse = P.pulse, p = k.phase || 0, alert = k.catInterest || 0;
     var g = { yaw: k.catLookYaw || 0, pitch: k.catLookPitch || 0,
       bank: k.catBank || 0, rush: k.state === 'lure' ? 1 : 0,
+      trot: k.moving ? P.smooth(.55,1.05,k.catDrive || 0) : 0,
       curl: k.curl || 0, play: alert, left: 0, right: 0, lid: 0 };
     var side = sample.paw < 0 ? 'L' : 'R';
     if (settling) g.sit = P.smooth(0, .72, stand);
@@ -58,11 +59,12 @@
     if (k.catMotion !== undefined) return k.catMotion;
     var pose = P.create(k);
     if (!pose) return (k.catMotion = null);
-    // Only these bones receive offsets on top of the clip. The mixer skips
-    // unchanged tracks, so restore its previous output before sampling again.
+    // The mixer skips unchanged tracks. Snapshot the whole rig, including
+    // the four trunk joints, before any procedural offsets. Ears on these
+    // coats are vertices weighted to Head, not separate joints.
     var bones = [];
     k.catModel.traverse(function (b) {
-      if (!b.isBone || !/^(Body|Head|Haunch\.?[LR]|(Front|Rear)(Upper|Paw|Lower|Ankle)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
+      if (!b.isBone) return;
       bones.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone(),
         walkP: b.position.clone(), walkQ: b.quaternion.clone(), walkS: b.scale.clone() });
     });
@@ -257,11 +259,16 @@
     var action = k.catWalkAction, duration = action.getClip().duration;
     var sample = P.sample(t, k.phase);
     var g = expression(k, t, sample, stand, cycle === undefined ? m.settling : k.catSettling);
+    // A stationary action uses the four planted feet of the standing bind.
+    // Freezing Walk anywhere in its cycle would hold one paw in the air.
+    var planted = cycle === undefined && m.settling && g.standing && g.standing.stance > 0;
+    k.catBaseStand = planted ? stand : undefined;
     if (stand === 0 && m.running) {
       m.path = null;
       action.stop();
       m.running = false;
     }
+    if (planted) stand += (1-stand)*g.standing.stance*strength;
     if (stand < 1) {
       restoreSeat(m);
       if (k.state === 'play' && k.yarn) {
@@ -279,7 +286,20 @@
       var gaze = 1 - Math.max(.85*g.curl, g.hug || 0, .88*g.play);
       P.seat(m.pose, sample, strength * gaze, strength * (1 - .5*g.curl), g);
     }
-    if (stand > 0) {
+    if (planted) {
+      restore(m,false);
+      // An arrival or rain cue can catch a cat mid-step. Ease the final
+      // clip sample into four-point support instead of snapping to bind.
+      if (m.running) {
+        for (var j = 0; j < m.bones.length; j++) {
+          var saved = m.bones[j], remain = 1-g.standing.stance;
+          saved.bone.position.lerp(saved.walkP, remain);
+          saved.bone.quaternion.slerp(saved.walkQ, remain);
+          saved.bone.scale.lerp(saved.walkS, remain);
+        }
+      }
+      P.gait(m.pose, 0, strength, g, stand === 1 ? sample : null);
+    } else if (stand > 0) {
       // On the first step give the mixer the standing Head, even if the
       // preceding sample captured a seated head for this very frame.
       restore(m, m.running);
@@ -296,7 +316,7 @@
         var b = m.bones[i];
         b.walkP.copy(b.bone.position); b.walkQ.copy(b.bone.quaternion); b.walkS.copy(b.bone.scale);
       }
-      P.gait(m.pose, action.time / duration, strength, g);
+      P.gait(m.pose, action.time / duration, strength, g, stand === 1 ? sample : null);
       if (k.catRoute) track(k, m.pose, action.time/duration, k.catRoute, k.catRoute.atDistance);
       else {
         flex(m.pose.bones, action.time/duration, strength);
@@ -358,10 +378,10 @@
 
   // Cinematic seeks provide both endpoints and the distance absolutely. The
   // resulting gait, face and posture are independent of the previous frame.
-  function seek(k, t, stand, cycle, strength) {
+  function seek(k, t, stand, cycle, amount) {
     var m = motionOf(k);
     if (!m) return;
-    render(k, m, t, stand, 0, 0, cycle, strength);
+    render(k, m, t, stand, 0, 0, cycle, amount === undefined ? strength : amount);
     k.catWalkActive = m.running;
     k.catWalkWeight = stand;
   }

@@ -251,6 +251,11 @@
     k.procRise = Math.min(1, Math.max(0, (k.procRise || 0) + step));
     var stand = k.catStand = P.smooth(0, 1, k.procRise);
     var g = M.expression(k, t, s, stand, !k.moving);
+    var action = g.standing, trot = g.trot*soft;
+    // A posed rise doesn't advance the steps or capture new footprints.
+    var holdStand = !k.moving && action && action.stance*soft || 0;
+    k.catBaseStand = holdStand ? stand : undefined;
+    k.catStand = Math.max(stand, holdStand);
     var d = k.moving && isFinite(k.procX) ? Math.hypot(k.x-k.procX, k.z-k.procZ) : 0;
     // Steps also cover the arc swept by the hips. A sharp turn needs
     // shorter steps to keep the planted foot within reach of its shoulder.
@@ -269,6 +274,8 @@
       .009*stand*Math.sin(2*a) - .036*coil - .018*stretch);
     k.body.position.x = .042*(g.wiggle || 0)*soft;
     k.body.rotation.set(.13*coil*soft, 0, .042*stand*Math.sin(a)*soft);
+    k.body.rotation.x += .045*trot;
+    if (action) k.body.rotation.z += action.spine*soft;
     for (var i = 0; i < 4; i++) {
       var leg = k.legs[i], ph = (k.procPhase + (i%2 ? .5 : 0) + (i>=2 ? .25 : 0))%1;
       var u = Math.max(0, (ph-.6)/.4);
@@ -307,11 +314,22 @@
       leg.scale.y = 1 - c*.68;
       leg.position.y *= leg.scale.y;
     }
-    var focus = 1 - Math.max(g.play, g.hug || 0);
+    var focus = 1 - Math.max(g.play, g.hug || 0, holdStand);
     k.head.position.set(c*.17-k.body.position.x, .226 - c*.17 - k.crouch*.09 - .034*stretch*soft, .142 - c*.03 + .044*lift);
     k.head.rotation.set(c*.45 + soft*(g.pitch + s.pitch*focus - .08*(g.hug || 0)),
       c + soft*(g.yaw + s.yaw*idle*focus), c*.3 + soft*(idle*s.tilt + .17*(g.hug || 0) + (g.roll || 0)));
+    k.head.rotation.x += .06*trot;
+    k.head.position.z += .012*trot;
+    if (action) {
+      k.head.position.y -= .082*action.sniff*soft;
+      k.head.position.z += (.044*action.sniff + .06*action.reachForward)*soft;
+      if (action.boop && action.target) {
+        k.head.position.y += (action.target.y - .412)*action.boop*soft;
+        k.head.position.z += (action.target.z - .185 - k.head.position.z)*action.boop*soft;
+      }
+    }
     for (i = 0; i < 2; i++) {
+      k.ears[i].rotation.x = -(g.fold || 0)*soft;
       k.ears[i].rotation.z = i ? (s.earR + (g.earR || 0))*soft+perk : (s.earL + (g.earL || 0))*soft-perk;
       k.eyes[i].scale.y = 1 - .95*Math.max(c, g.lid, s.blink);
     }
@@ -322,6 +340,6 @@
     // Counter the chest pitch during the coil so the curled tip stays
     // above the grass when the shoulders drop.
     var tip = (.13*coil + .11*stretch)*soft*(1-raised);
-    k.tail.rotation.set(-.055 - wag - tip + raised*(.1+.05*Math.sin(a-.8))*soft,
+    k.tail.rotation.set(-.055 - wag - tip + raised*((.1+.05*Math.sin(a-.8))*soft + .16*trot),
       wag, -.15*raised*Math.sin(2.7*t+k.phase)*soft, 'YXZ');
   }

@@ -22,6 +22,7 @@
     }
     k.root.position.set(k.x, H.TOP_Y + k.y, k.z);
     k.root.rotation.y = k.yaw;
+    if (window.GardenCatActions) window.GardenCatActions.poseActor(k, t);
     var width = sc / Math.sqrt(sy);
     k.root.scale.set(width, sc*sy, width);
     if (window.GardenCatModels && window.GardenCatModels.pose(k, t, dt)) return;

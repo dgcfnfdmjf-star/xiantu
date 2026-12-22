@@ -89,16 +89,7 @@
     var m = src.clone(), previous = src.onBeforeCompile, key = src.customProgramCacheKey();
     m.onBeforeCompile = function (shader, renderer) {
       previous.call(m, shader, renderer);
-      shader.uniforms.catStand = pose.stand;
-      shader.uniforms.catHead = pose.uHeadMatrix;
-      shader.uniforms.catMotion = pose.uMotion;
-      shader.uniforms.catEars = pose.uEars;
-      shader.uniforms.catPaws = pose.uPaws;
-      shader.uniforms.catTorso = pose.uTorso;
-      shader.vertexShader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
-        window.GardenCatPose.vertexShader + '\n' + shader.vertexShader
-          .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));')
-          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));');
+      window.GardenCatPose.skinShader(shader, pose);
       if (window.GardenCatFur && window.GardenCatFur.patchBaseMaterial) window.GardenCatFur.patchBaseMaterial(shader, renderer);
       if (pose.blink) blinkShader(shader, pose.blink);
     };
@@ -121,7 +112,7 @@
     if (!head || !bones.Body || !bones.TailRoot || !bones.FrontPawL || !bones.FrontPawR ||
         !bones.FrontLowerL || !bones.FrontLowerR || !parts.length) return null;
     var pose = { bones: bones, head: head, body: bones.Body, tailRoot: bones.TailRoot, tailMid: bones.TailMid, tailTip: bones.TailTip,
-      stand: { value: 0 }, uPaws: { value: new T.Vector4(0,0,0,0) }, uTorso: { value: new T.Vector4(0,0,0,0) },
+      stand: { value: 0 }, uEarFold: { value: 0 }, uPaws: { value: new T.Vector4(0,0,0,0) }, uTorso: { value: new T.Vector4(0,0,0,0) },
       uMotion: { value: new T.Vector4(0, 0, 0, 0) }, uEars: { value: new T.Vector2() }, uHeadMatrix: { value: new T.Matrix4() },
       parts: parts, face: [], eyes: [], materials: [], seatHead: new T.Object3D(), capturedHead: new T.Object3D() };
     head.updateMatrix();

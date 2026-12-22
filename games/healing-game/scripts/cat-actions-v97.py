@@ -1,4 +1,4 @@
-"""Seat gestures and their L2 event hooks, after the V9.5 snapshot.
+"""Cat gestures and their L2 event hooks, after the V9.5 snapshot.
 Keep the evaluator with the pose code in the existing cats-runtime chunk."""
 replace('/* cat-models.js —', (ROOT / 'src/cat-actions.js').read_text() + '\n/* cat-models.js —')
 
@@ -8,13 +8,28 @@ replace('  function chooseNext(k) {', '''  function chooseNext(k) {
     var actions = window.GardenCatActions;
     var wake = actions && k.state === 'hide' && actions.wake(k, now);
     if (wake) { k.state = 'idle'; k.timer = wake.duration; return; }''')
+replace("    if (r < 0.52) { k.state = 'idle'; k.timer = rand(1.5, 4); return; }", """    if (r < 0.52) {
+      k.state = 'idle'; k.timer = rand(1.5, 4);
+      if (actions) actions.interact(k, now);
+      return;
+    }""")
+replace("if (stepTo(k, 0.55, dt) || k.timer <= 0) { k.state = 'idle'; k.timer = rand(0.8, 2.4); }",
+        """if (stepTo(k, 0.55, dt) || k.timer <= 0) {
+        k.state = 'idle'; k.timer = rand(0.8, 2.4);
+        if (window.GardenCatActions) window.GardenCatActions.interact(k, t);
+      }""")
+replace("if (u >= 1) { k.y = 0; k.state = 'idle'; k.timer = rand(1, 2.5); }",
+        """if (u >= 1) {
+        k.y = 0; k.state = 'idle'; k.timer = rand(1, 2.5);
+        if (window.GardenCatActions) window.GardenCatActions.interact(k, t);
+      }""")
 replace('    if (r < 0.66) { startHop(k, null); return; }', '''    if (r < 0.66) {
-      // G11: [.52, .58) hops (.06), [.58, .66) sits. Reuse the same choice
+      // G11: [.52, .58) hops (.06), [.58, .66) pounces or sits. Reuse the same choice
       // and the hop's two draws (heading and distance) for side and time.
       if (r < 0.58 && canHop()) { startHop(k, null); return; }
       var side = rand(-1, 1) < 0 ? -1 : 1;
       k.state = 'idle'; k.timer = rand(1.5, 4);
-      if (actions) actions.schedule(k, now, null, side);
+      if (actions) actions.idleHopShare(k, now, side);
       return;
     }''')
 replace('  function startHop(k, from) {', '''  function canHop() {
@@ -30,14 +45,15 @@ replace('          startHop(near, camLocal()); near.y = 0;',
 replace('if (stepTo(k, 0.75, dt)) { faceCamera(k, dt);', '''if (k.arrived || stepTo(k, 0.75, dt)) {
         if (!k.arrived) {
           k.arrived = true; k.moving = false;
-          if (window.GardenCatActions) window.GardenCatActions.schedule(k, t);
+          var actions = window.GardenCatActions;
+          if (actions && !actions.interact(k, t)) actions.schedule(k, t);
         }
         faceCamera(k, dt);''')
 
 # React only to the landing edge, a new planting, a newly lit lantern or
 # a change in weather. The yarn owner already has a directed approach.
 replace('    y.age += dt;', '''    if (y.age < .55 && y.age + dt >= .55 && window.GardenCatActions)
-      window.GardenCatActions.cue('A1', t, y.position.x, y.position.z);
+      window.GardenCatActions.cue('A1', t, y.position.x, y.position.z, true);
     y.age += dt;''')
 replace('    onPlant: function (f, lx, lz, restored) {', '''    lanternLit: function (position) {
       if (!window.GardenCatActions) return;
@@ -51,6 +67,19 @@ replace('    lanterns.push({ g: g, mats:', '''    if (window.GardenPlay) window.
     lanterns.push({ g: g, mats:''')
 replace('    W.cur = w;', '''    if (w === 'rain' && W.cur !== w && window.GardenCatActions) window.GardenCatActions.cue('A7', now);
     W.cur = w;''')
+
+# Only the authored bush petals are candidates. Cache their island coordinates
+# once, before any film animation. The player's flower list is never consulted.
+replace('  function buildBushes() {', '''  var blossoms = [];
+  function buildBushes() {''')
+replace('      bushSpots.push({ x: at[i][0], z: at[i][1] });', '''      bushSpots.push({ x: at[i][0], z: at[i][1] });
+      m.geometry.userData.blossoms.forEach(function (p) {
+        var q = new T.Vector3(p.x, p.y, p.z).multiply(m.scale).applyQuaternion(m.quaternion);
+        blossoms.push({ x:b.position.x + q.x, y:q.y, z:b.position.z + q.z, bush:b });
+      });''')
+replace('    list: kittens,', '    list: kittens, blossoms: blossoms,')
+replace('      catShade.addCat(k.root, k, H.TOP_Y);',
+        '      catShade.addCat(k.root, k, H.TOP_Y, {airY:k.root.position.y-H.TOP_Y});')
 
 # Pointer-down covers drags, which never reach onTap. Reuse both original
 # picking routines without activating the tap, invitation or reward path.

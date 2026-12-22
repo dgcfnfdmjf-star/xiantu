@@ -125,7 +125,7 @@
   var vertexShader = [
     'attribute vec4 catAnatomy;',
     'uniform vec4 catMotion;', // chest expansion, forepaw lead, tail base, tail tip
-    'uniform vec2 catEars; uniform mat4 catHead;',
+    'uniform vec2 catEars; uniform float catEarFold; uniform mat4 catHead;',
     'uniform vec4 catPaws;',  // left/right arm angle, shared reach, tail lift
     'uniform vec4 catTorso;', // chest drop, lean, hind sway, haunch compression
     'float catStandAt(vec3 p) {',
@@ -137,6 +137,16 @@
     'mat2 catEarTurn(vec3 p) {',
     '  float a = (p.x < 0.0 ? catEars.x : catEars.y) * max(0.,catAnatomy.y);',
     '  float c = cos(a), s = sin(a); return mat2(c,s,-s,c);',
+    '}',
+    // Before skinning, rotate around each ear's socket in standing bind
+    // space. Seat -> Stand translates the head differently on the black coat.
+    'vec3 catStandingEar(vec3 v, float point) {',
+    '  if (catAnatomy.y <= 0.) return v;',
+    '  vec3 pivot = point * (vec3(sign(position.x)*.137,.733,.08) + position - l2SeatPosition);',
+    '  v -= pivot;',
+    '  v.xy = catEarTurn(position) * v.xy;',
+    '  v.yz = catBend(catEarFold * catAnatomy.y) * v.yz;',
+    '  return v + pivot;',
     '}',
     'vec3 catSeatPoint(vec3 p) {',
     '  float neck = smoothstep(.305,.485,p.y), chest = max(0.,catAnatomy.x) * catMotion.x;',
@@ -177,6 +187,30 @@
     '  return normalize(mix(n,mat3(catHead)*n,neck));',
     '}'
   ].join('\n');
+
+  // The opaque coat and every shell need identical bind-space bends,
+  // including normals, before applying the animated Head matrix.
+  function skinShader(shader, pose) {
+    shader.uniforms.catStand = pose.stand;
+    shader.uniforms.catHead = pose.uHeadMatrix;
+    shader.uniforms.catMotion = pose.uMotion;
+    shader.uniforms.catEars = pose.uEars;
+    shader.uniforms.catEarFold = pose.uEarFold;
+    shader.uniforms.catPaws = pose.uPaws;
+    shader.uniforms.catTorso = pose.uTorso;
+    shader.vertexShader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
+      vertexShader + '\n' + shader.vertexShader
+        .replace('#include <skinnormal_vertex>', [
+          'objectNormal = catStandingEar(objectNormal, 0.);',
+          '#include <skinnormal_vertex>',
+          'if (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));'
+        ].join('\n'))
+        .replace('#include <skinning_vertex>', [
+          'transformed = catStandingEar(transformed, 1.);',
+          '#include <skinning_vertex>',
+          'if (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));'
+        ].join('\n'));
+  }
 
   // CPU counterpart to catSeatPoint for measuring bounds of the surface drawn
   // by the GPU. Only called by existing on-demand cutscene inspection.
@@ -257,6 +291,7 @@
     var perk = (.11 * play - .09* hug + .08*load) * motionStrength;
     pose.uEars.value.set((motion.earL + (g.earL || 0)) * motionStrength - perk,
       (motion.earR + (g.earR || 0)) * motionStrength + perk);
+    if (pose.uEarFold) pose.uEarFold.value = 0;
     if (pose.uPaws) {
       pose.uPaws.value.set(g.left || 0, g.right || 0, reach + .043*stretch,
         .073*play + .048*stretch + .064*lift + .044*hug).multiplyScalar(motionStrength);
@@ -268,20 +303,105 @@
     window.GardenCatSurface.captureSeat(pose);
   }
 
-  // The standing clip carries the full spine motion and delayed tail wave.
-  // Only add the live look target, cornering and route-specific tail clearance.
-  function gait(pose, cycle, strength, gesture) {
+  // The joints are siblings, so the elbow and pad must explicitly follow
+  // the shoulder. Rotate just the reaching leg about its own socket.
+  var fore, aim, swat;
+  function batPetal(b, side, amount, target) {
+    if (!fore) { fore = new T.Vector3(); aim = new T.Vector3(); swat = new T.Quaternion(); }
+    var arm = b['FrontUpper'+side], lower = b['FrontLower'+side], paw = b['FrontPaw'+side];
+    var bend = turn(-1.09, 0, side === 'L' ? .13 : -.13);
+    var extra = 0;
+    if (target) {
+      // Aim the whole limb at the blossom. Limit extension for a distant
+      // petal and let the shoulder follow, keeping the wrist connected.
+      fore.subVectors(paw.position,arm.position);
+      aim.set(0,target.y,target.z-.055).sub(arm.position);
+      extra = amount * Math.min(.065, Math.max(0, aim.length()-fore.length()));
+      bend.setFromUnitVectors(fore.normalize(),aim.normalize());
+    }
+    bend = swat.identity().slerp(bend,amount);
+    arm.quaternion.premultiply(bend);
+    lower.position.sub(arm.position).applyQuaternion(bend).add(arm.position);
+    lower.quaternion.premultiply(bend);
+    paw.position.sub(arm.position).applyQuaternion(bend).add(arm.position);
+    paw.quaternion.premultiply(bend);
+    if (extra) {
+      arm.position.addScaledVector(aim,.28*extra);
+      lower.position.addScaledVector(aim,.64*extra);
+      paw.position.addScaledVector(aim,extra);
+    }
+  }
+
+  function trunk(pose, a, strength) {
+    var b = pose.bones, head = pose.head;
+    var hips = (.034*a.wiggle + .10*a.pelvis)*strength;
+    var drop = (.058*a.coil + .045*a.sniff)*strength;
+    var lean = (.066*a.reachForward + .056*a.sniff)*strength;
+    b.Pelvis.position.x += hips;
+    b.Pelvis.position.y -= .38*drop;
+    b.Pelvis.quaternion.premultiply(turn(0, -.12*a.wiggle*strength, a.pelvis*strength));
+    b.Spine.position.y -= .72*drop;
+    b.Spine.position.x += .36*hips;
+    b.Spine.quaternion.premultiply(turn(.92*drop, 0, a.spine*strength));
+    b.Chest.position.y -= drop;
+    b.Chest.position.z += .42*lean;
+    b.Chest.quaternion.premultiply(turn(drop, 0, a.chest*strength));
+    b.Neck.position.y -= 1.21*drop;
+    b.Neck.position.z += .7*lean;
+    b.Neck.quaternion.premultiply(turn(.16*a.sniff*strength, 0, a.neck*strength));
+    head.position.y -= 1.48*drop;
+    head.position.z += lean;
+    if (a.boop && a.target) {
+      // Tip of the exported Nose relative to Head. Both actors meet at
+      // the same height and depth, even with unequal sizes and coats.
+      var black = pose.owner.kind.id === 'black';
+      var y = black ? -.06177 : -.06001, z = black ? .20726 : .20134;
+      var amount = a.boop*strength;
+      head.position.y += (a.target.y - y - head.position.y)*amount;
+      head.position.z += (a.target.z - z - head.position.z)*amount;
+    }
+    if (a.sniff && a.target) {
+      head.position.z += Math.max(-.04,Math.min(.07,a.target.z-.56))*a.sniff*strength;
+      head.position.y += Math.max(-.05,Math.min(.05,a.target.y-.31))*a.sniff*strength;
+    }
+    if (a.bat) batPetal(b, a.left ? 'L' : 'R', a.bat*strength, a.target);
+    if (a.air) {
+      var reach = .89*a.air;
+      b.FrontLowerL.position.z += .5*reach; b.FrontLowerR.position.z += .5*reach;
+      b.FrontPawL.position.z += reach; b.FrontPawR.position.z += reach;
+    }
+    pose.tailRoot.position.x += hips;
+    pose.tailMid.position.x += hips + .035*a.tailTip*strength;
+    pose.tailTip.position.x += hips + .084*a.tailTip*strength;
+  }
+
+  // Walk still owns distance, cadence and the foot contacts. A faster gait
+  // adds a little forward carriage and a higher tail above that same clip.
+  function gait(pose, cycle, strength, gesture, motion) {
     if (strength === undefined) strength = 1;
     var g = gesture || {}, bank = g.bank || 0, phase = cycle * TAU;
+    // In a partial rise seat() already set these, including its load perk.
+    if (motion) pose.uEars.value.set((motion.earL + (g.earL || 0)) * strength,
+      (motion.earR + (g.earR || 0)) * strength);
+    pose.uEarFold.value = (g.fold || 0) * strength;
+    var a = g.standing, trot = (g.trot || 0)*strength;
+    var sway = a && a.target ? 1-a.stance : 1;
     pose.head.quaternion.premultiply(turn(
-      (g.pitch || 0)*strength, (.042*Math.sin(phase - .5) + (g.yaw || 0))*strength,
-      (-.024*Math.sin(phase + .3) - .055*bank)*strength));
+      (g.pitch || 0)*strength + .095*trot, (.042*Math.sin(phase - .5)*sway + (g.yaw || 0))*strength,
+      ((-.024*Math.sin(phase + .3) - .055*bank)*sway + (a ? a.roll : 0))*strength));
+    if (a) trunk(pose,a,strength);
+    if (trot) {
+      pose.head.position.y -= .019*trot;
+      pose.head.position.z += .018*trot;
+      pose.bones.Chest.quaternion.premultiply(turn(.048*trot,0,0));
+      pose.bones.Neck.position.y -= .009*trot;
+    }
     var mid = pose.tailMid, tip = pose.tailTip, base = pose.tailRoot;
     var tuck = pose.owner.catRoute && pose.owner.catRoute.tuck || 0;
     // Pull the head back over the chest as the tail rises on the narrow porch.
     pose.head.position.z -= .040 * tuck;
-    if (!mid || !tip || !(bank || tuck || g.rush)) return;
-    var rotation = turn(.43*tuck + .09*(g.rush || 0)*strength, .21*bank*strength, 0);
+    if (!mid || !tip || !(bank || tuck || g.rush || trot)) return;
+    var rotation = turn(.43*tuck + .09*(g.rush || 0)*strength + .16*trot, .21*bank*strength, 0);
     mid.position.sub(base.position).applyQuaternion(rotation).add(base.position);
     tip.position.sub(base.position).applyQuaternion(rotation).add(base.position);
     base.quaternion.premultiply(rotation);
@@ -290,6 +410,7 @@
   }
 
   window.GardenCatPose = {
+    skinShader: skinShader,
     sample: sample, pulse: pulse, smooth: smooth, weights: weights, standAt: standAt, vertexShader: vertexShader, seatPoint: seatPoint, seat: seat, gait: gait,
     create: function (owner) {
       if (owner.catPose) return owner.catPose;

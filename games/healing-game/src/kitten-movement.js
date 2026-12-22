@@ -28,7 +28,10 @@
     if (toy) watchToy(k, dt);
     if (aligned && (d < (toy ? .022 : .05) || (toy && k.timer <= 0))) return true;
     if (!toy) lookAt(k, .72*error, 0, dt);
-    var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(k.catStand || 0, .23, .94) : 1;
+    // A visual rise during a greeting or pounce gives no head start if a
+    // tap sends the kitten walking before the gesture has fully retracted.
+    var stand = k.catBaseStand === undefined ? k.catStand : k.catBaseStand;
+    var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(stand || 0, .23, .94) : 1;
     var steering = Math.max(-2.15, Math.min(2.15, error * 5.8));
     var yawStep = steering * ready * dt;
     k.catBank = (k.catBank || 0) + (steering/2.15 - (k.catBank || 0)) * (1-Math.exp(-dt*7));
