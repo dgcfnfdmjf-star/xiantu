@@ -90,13 +90,41 @@
 
   function view(THREE,renderer,model,overview,lose) {
     const {scene,focus,bridges,deckCoords,hill,onMap,scale,width,depth}=model;
+    // Only the generated sightline materials participate. Hoist their grain
+    // so the existing aperture and the distant cut share the same stipple.
+    const wrapped=new Set();
+    scene.traverse(obj=>{
+      const m=obj.material;
+      if(!m||wrapped.has(m)||m.onBeforeCompile?.name!=='sightline')return;
+      wrapped.add(m);
+      const base=m.onBeforeCompile;
+      m.onBeforeCompile=function(shader,r){
+        base.call(this,shader,r);
+        shader.fragmentShader=shader.fragmentShader.replace(
+          /if\(sight\.z>\.12\) \{(\s*float radius=[^;]+;)(\s*float grain=[^;]+;)/,
+          '$2\n      if(smoothstep(8.,8.5,sight.z)>grain) discard;\n    if(sight.z>.12) {$1'
+        );
+      };
+    });
+    const pavilion=model.paths[4].at(-1);
     const canvas=renderer.domElement;
     canvas.id='southHD2D';
     canvas.setAttribute('aria-hidden','true');
     canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    // On short screens the default interaction prompt covers the traveller.
+    // Use the gap between the HUD and minimap while this view is mounted.
+    const hints=document.createElement('style');
+    hints.textContent=`@media (orientation:landscape) and (max-height:540px){
+      html.xiantu-mobile-dedicated #southHD2D:not([hidden]) ~ #worldInteract {
+        top:calc(var(--mx-safe-t) + 8px)!important;bottom:auto!important;
+        left:calc(57% + (var(--mx-safe-l) - var(--mx-safe-r)) / 2)!important;
+        width:clamp(140px,26vw,240px)!important;min-width:0!important;
+      }
+    }`;
     const camera=new THREE.PerspectiveCamera(38,1,.4,54);
     const v=new THREE.Vector3(), ray=new THREE.Raycaster(), box=new THREE.Box3();
     const floor=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+    const depthReader=window.HD2DActors.depthTap(THREE,renderer,camera);
     const hits=[];
     let w=0,h=0,atX,atY,disposed=false,slow=0,lastRender=0;
     let previousPosition='';
@@ -105,19 +133,28 @@
         const {along,across}=deckCoords(b,x,z);
         if(Math.abs(along)<=b.half && Math.abs(across)<1.6) return hill(along,b.half)+.045;
       }
+      if(Math.hypot(x-pavilion.x,z-pavilion.z)<=3.15)return .07;
       return 0;
+    }
+    function cut(x,y,z) {
+      const m=camera.matrixWorldInverse.elements,f=focus.value;
+      return m[2]*(x-f.x)+m[6]*(y-f.y)+m[10]*(z-f.z)>8;
     }
     function project(o, lift=0) {
       const {x,z}=onMap(o.x,o.y);
-      v.set(x,level(x,z)+lift,z).project(camera);
+      const y=level(x,z)+lift;
+      v.set(x,y,z).applyMatrix4(camera.matrixWorldInverse);
+      const depth=-v.z;
+      v.applyMatrix4(camera.projectionMatrix);
       if (v.z>1 || v.z< -1) return null;
-      return {x:(1+v.x)*w*.5, y:(1-v.y)*h*.5};
+      return {x:(1+v.x)*w*.5,y:(1-v.y)*h*.5,depth,
+        ppm:h*camera.projectionMatrix.elements[5]/(2*depth),scene:[x,y,z]};
     }
     function pick(x,y) {
       if(!w || !h) return null;
       for(let i=hits.length-1;i>=0;i--){
         const q=hits[i];
-        if(Math.abs(x-q.x)<=q.rx && Math.abs(y-q.y)<=q.ry) return q.poi;
+        if(x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h) return q.poi;
       }
       ray.setFromCamera({x:x/w*2-1,y:1-y/h*2},camera);
       let poi=null,dist=Infinity;
@@ -127,7 +164,7 @@
         const p=onMap(o.x,o.y);
         box.min.set(p.x+body[0],0,p.z+body[1]);
         box.max.set(p.x+body[2],body[4],p.z+body[3]);
-        if(ray.ray.intersectBox(box,v) && v.distanceToSquared(camera.position)<dist){
+        if(ray.ray.intersectBox(box,v) && !cut(v.x,v.y,v.z) && v.distanceToSquared(camera.position)<dist){
           poi=o;dist=v.distanceToSquared(camera.position);
         }
       }
@@ -186,10 +223,16 @@
       focus.value.set(x,y+1.1,z);
       camera.position.set(x,10.4+y*.48,z+15.4);
       camera.lookAt(x,1.65+y*.48,z-2.94);
+      if(depthReader){
+        depthReader.size(canvas.width,canvas.height);
+        renderer.setRenderTarget(depthReader.target);
+      }
       renderer.render(scene,camera);
+      if(depthReader){depthReader.blit();depthReader.capture();}
       if(!canvas.parentNode){
         previousPosition=world.style.position;
         world.style.position='relative';
+        document.head.appendChild(hints);
         world.before(canvas);
       }
     }
@@ -222,53 +265,25 @@
         for(const m of world.monsters)if(m.alive&&!m.inCombat&&exploredPointV2828(m.x,m.y))items.push(m);
         if(typeof appendWarUnitsV2840==='function')appendWarUnitsV2840(items,dt,{minX:0,minY:0,maxX:world.width,maxY:world.height});
         items.sort((a,b)=>a.y-b.y);
-        const labels=[];
+        const actors=window.HD2DActors,labels=[];
+        actors.begin(ctx,{region:'south',w,h,dpr:ctx.canvas.width/w,frame:depthReader?.poll(),t});
         for(const o of items){
           const q=project(o);
           if(!q||q.x< -90||q.x>w+90||q.y< -50||q.y>h+160)continue;
-          const near=world.nearby===o;
-          const actor=o===p||o.enemy||o._warUnitV2840;
-          const npc=o.id==='mentor_npc',explore=o.action==='explore_v2828';
-          const distance=Math.hypot(o.x-p.x,o.y-p.y);
-          if(!actor && (near||distance<400||o===fieldHerbFocus()) &&
-              (o===fieldHerbFocus()||ensureMapLabelStateV211()&&(!explore||near))) {
-            labels.push({o,q,near,npc,explore});
+          const kind=o===p?'hero':o.enemy?'monster':o._warUnitV2840?'war':
+            o.id==='mentor_npc'?'npc':o.action==='explore_v2828'?'pickup':o.action==='war_map_v2840'?'post':null;
+          if(!kind){
+            if(!cut(...q.scene)&&(o===world.nearby||Math.hypot(o.x-p.x,o.y-p.y)<400))
+              labels.push({poi:o,x:q.x,y:q.y+18});
+            continue;
           }
-          if(!actor&&!npc&&!explore&&o.action!=='war_map_v2840')continue;
           const top=project(o,2.1);
           if(!top)continue;
-          const size=Math.max(.48,Math.min(1.8,(q.y-top.y)/72));
-          const k=npc?size*.73:explore?Math.max(.86,size):size;
-          if(!actor)hits.push({poi:o,x:q.x,y:q.y-(npc?46:16)*k,rx:30*k,ry:(npc?54:25)*k});
-          ctx.save();
-          try{
-            ctx.translate(q.x,q.y);ctx.scale(k,k);
-            if(npc){ctx.translate(0,-24);drawMapNpcPresenceV286889(ctx,o,true);}
-            else if(explore){ctx.translate(0,-12);drawExplorationPresenceV286889(ctx,o);}
-            else{
-              ctx.translate(-o.x,-o.y-17);
-              if(o===p)drawWorldPlayer(ctx,p);
-              else if(o.enemy)drawWorldMonster(ctx,o);
-              else if(o._warUnitV2840)drawWarUnitV2840(ctx,o);
-              else drawWarPostV2840(ctx,o);
-            }
-          }finally{ctx.restore();}
+          q.size=(q.y-top.y)/72;
+          const {box}=actors.actor(kind,o,q);
+          if(box&&(kind==='npc'||kind==='pickup'||kind==='post'))hits.push({poi:o,...box});
         }
-        const hero=project(p),head=project(p,2.1);
-        if(!hero||!head)return;
-        for(const {o,q,near,npc,explore} of labels){
-          const x=q.x,y=npc?q.y-118:explore?q.y-54:q.y+18;
-          if(Math.abs(x-hero.x)<60 && y>head.y-26 && y<hero.y+16 && o!==fieldHerbFocus())continue;
-          ctx.font='600 13px serif';ctx.textAlign='center';ctx.textBaseline='middle';
-          const claimed=explore&&explorationV2828().claimed[o.id];
-          const title=claimed?(o.exploreTypeV2828===0?'已采过':'已领取'):o.name;
-          const r=Math.ceil(ctx.measureText(title).width/2)+12;
-          ctx.beginPath();roundedRectPathV211(ctx,x-r,y-12,2*r,24,7);
-          ctx.fillStyle='rgba(12,36,32,.88)';ctx.fill();ctx.lineWidth=1;
-          ctx.strokeStyle=near?'#f9d684':'#baae80';ctx.stroke();
-          ctx.fillStyle='#fff3cb';ctx.fillText(title,x,y+1);
-          hits.push({poi:o,x,y,rx:r,ry:13});
-        }
+        hits.push(...actors.end({labels}));
       }finally{ctx.restore();}
     }
     function drawViewport(ctx,mx,my) {
@@ -291,10 +306,14 @@
       if(disposed)return;
       disposed=true;
       canvas.removeEventListener('webglcontextlost',lost);
+      hints.remove();
       if(canvas.parentNode){
         document.getElementById('worldCanvas').style.position=previousPosition;
         canvas.remove();
       }
+      depthReader?.dispose();
+      window.HD2DActors.release('south');
+      hits.length=0;
       const resources=new Set();
       scene.traverse(obj=>{
         for(const res of [obj.geometry,obj.material,obj.material?.map,obj.customDepthMaterial,obj.shadow])

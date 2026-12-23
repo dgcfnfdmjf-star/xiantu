@@ -1971,6 +1971,8 @@
       minFilter: THREE.LinearMipmapLinearFilter,
       generateMipmaps: true
     });
+    const tap = window.HD2DActors.depthTap(THREE, renderer, camera);
+    tap?.attach(negative);
     const cell = EXPLORATION_CELL_V2900 / scale;
     const cols = Math.ceil(w / cell),
       rows = Math.ceil(d / cell);
@@ -2129,6 +2131,8 @@
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       renderer.render(film, screenCamera);
+      // The picture's fence must follow the asynchronous depth transfer.
+      const depthId = tap?.capture(negative);
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!fence) throw Error('WebGL fence unavailable');
       gl.flush();
@@ -2143,6 +2147,7 @@
         pad,
         f,
         origin: camera.position.clone(),
+        depthId,
         fence,
         started: performance.now()
       };
@@ -2152,7 +2157,11 @@
       const status = gl.clientWaitSync(pending.fence, 0, 0);
       if (status === gl.TIMEOUT_EXPIRED) return;
       if (status === gl.WAIT_FAILED) throw Error('WebGL frame unavailable');
+      // Keep drawing the previous pair until both parts of this exposure are ready.
+      const depth = tap?.poll();
+      if (tap && depth?.id !== pending.depthId) return;
       gl.deleteSync(pending.fence);
+      pending.depth = depth;
       frame = pending;
       pending = null;
       const { rw, rh, vw, vh, f, origin } = frame;
@@ -2217,6 +2226,9 @@
       ['travel_gate', exit, 3.8, 4.46, 6.76]
     ];
     const hitAreas = [];
+    function addHit(poi, { x, y, w, h }) {
+      hitAreas.push({ poi, left: x, top: y, right: x + w, bottom: y + h });
+    }
     function pickAt(u, v) {
       const x = u * width,
         y = v * height;
@@ -2278,11 +2290,18 @@
       }
       ctx.restore();
     }
+    function actorKind(o) {
+      if (o === FLAT_WORLD.player) return 'hero';
+      if (o._warUnitV2840) return 'war';
+      if (o.action === 'war_map_v2840') return 'post';
+      if (o.id === 'beast_npc') return 'npc';
+      if (o.action === 'explore_v2828') return 'pickup';
+      return 'monster';
+    }
     function actors(ctx, dt, t) {
       hitAreas.length = 0;
       const p = FLAT_WORLD.player;
-      const list = [p],
-        facades = [];
+      const list = [p];
       for (const [id, site, back, half, tall] of sites) {
         const poi = FLAT_WORLD.pois.find((o) => o.id === id);
         if (!poi) continue;
@@ -2291,16 +2310,14 @@
         const door = foot(wildSceneDoorV286898(poi) || poi);
         if (base.depth < 5 || base.depth > 43) continue;
         const r = half * base.k;
-        const facade = {
+        // These rectangles are for building taps only. Depth clips the actors.
+        hitAreas.push({
           poi,
           left: base.x - r,
           right: base.x + r,
           top: head.y,
-          bottom: base.y + 4,
-          depth: base.depth
-        };
-        hitAreas.push(facade);
-        if (id !== 'travel_gate') facades.push(facade);
+          bottom: base.y + 4
+        });
         const a = clamp(door.k * 1.36, 22, 93);
         hitAreas.push({
           poi,
@@ -2363,11 +2380,12 @@
         ctx.stroke();
         ctx.restore();
       }
+      const layer = window.HD2DActors;
+      layer.begin(ctx, { region: 'east', w: width, h: height, dpr: ctx.canvas.width / width, frame: frame.depth, t });
       for (const o of list) {
-        const q = foot(o),
-          post = o.action === 'war_map_v2840',
-          npc = o.id === 'beast_npc',
-          pickup = o.action === 'explore_v2828';
+        const { x, z } = position(o);
+        const y = elevation(x, z);
+        const q = project(x, z, y);
         if (
           q.depth <= 4 ||
           q.depth >= 43 ||
@@ -2377,71 +2395,12 @@
           q.x > width + 2 * q.k
         )
           continue;
-        if (
-          o !== p &&
-          q.depth > hero.depth + 6 &&
-          facades.some(
-            (b) => b.depth < q.depth - 1 && q.x > b.left && q.x < b.right && q.y > b.top && q.y < b.bottom
-          )
-        )
-          continue;
-        const size = q.k * (npc ? 0.022 : pickup ? 0.021 : 0.0275);
-        if (post || npc || pickup) {
-          const half = max(20, size * (npc || post ? 31 : 23));
-          hitAreas.push({
-            poi: o,
-            left: q.x - half,
-            right: q.x + half,
-            top: q.y - max(38, size * (npc || post ? 120 : 51)),
-            bottom: q.y + 12
-          });
-        }
-        ctx.save();
-        try {
-          ctx.translate(q.x, q.y);
-          ctx.scale(size, size);
-          if (o !== p) {
-            ctx.globalAlpha = clamp((44 - q.depth) / 12, 0.18, 1);
-            if (o.y > p.y && abs(q.x - hero.x) < 1.16 * hero.k && q.y - hero.y < 2.1 * q.k) ctx.globalAlpha *= 0.43;
-          }
-          if (o._warUnitV2840 || post) {
-            ctx.translate(-o.x, -o.y);
-            if (post) drawWarPostV2840(ctx, o);
-            else drawWarUnitV2840(ctx, o);
-          } else if (npc || pickup) {
-            ctx.translate(0, npc ? -24 : -17);
-            if (npc) drawMapNpcPresenceV286889(ctx, o, true);
-            else drawExplorationPresenceV286889(ctx, o);
-          } else {
-            ctx.translate(-o.x, -o.y - (o === p ? 17 : 18));
-            if (o === p) drawWorldPlayer(ctx, p);
-            else drawWorldMonster(ctx, o);
-          }
-        } finally {
-          ctx.restore();
-        }
-        if (
-          (npc || pickup) &&
-          ensureMapLabelStateV211() &&
-          (npc || o === fieldHerbFocus() || o === FLAT_WORLD.nearby)
-        ) {
-          const y = q.y + 11;
-          ctx.font = 'bold 13px "Noto Serif CJK SC",serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          const r = ctx.measureText(o.name).width * 0.5 + 11;
-          roundedRectPathV211(ctx, q.x - r, y, r * 2, 24, 5);
-          ctx.fillStyle = '#142d2bed';
-          ctx.fill();
-          ctx.strokeStyle = '#d2b774';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-          ctx.fillStyle = '#ffeab8';
-          ctx.fillText(o.name, q.x, y + 12);
-          hitAreas.push({ poi: o, left: q.x - r, right: q.x + r, top: y, bottom: y + 24 });
-        }
+        const kind = actorKind(o);
+        const { box } = layer.actor(kind, o, { x: q.x, y: q.y, depth: q.depth, ppm: q.k, scene: [x, y, z] });
+        if (box && (kind === 'npc' || kind === 'pickup' || kind === 'post')) addHit(o, box);
       }
       if (war?.local) warLayer(drawWarEffectsV2840);
+      for (const label of layer.end()) addHit(label.poi, label);
     }
     function fireflies(ctx, t) {
       if (mapFxPreferenceV2868104() === 'off' || mapFxReducedV2868104() || mapAliveQualityV2893() === 'off') return;
@@ -2555,6 +2514,8 @@
         mat.dispose();
       }
       fog.dispose();
+      tap?.dispose();
+      window.HD2DActors.release('east');
       negative.dispose();
       cache.width = cache.height = 1;
     }

@@ -1802,7 +1802,8 @@ function createModel({ layout, pois, scale, compact }) {
       float id=texture2D(colorTex,center,-12.).a;
       float d=texture2D(depthTex,st).x;
       float distance=nearPlane*farPlane/(farPlane-d*(farPlane-nearPlane));
-      gl_FragColor=vec4(id,distance/farPlane,0.,1.);
+      float v=floor(clamp(distance/farPlane,0.,1.)*65535.+.5);
+      gl_FragColor=vec4(id,floor(v/256.)/255.,mod(v,256.)/255.,1.);
     }`,
     defines: { nearPlane: camera.near.toFixed(2), farPlane: camera.far.toFixed(2) },
     depthTest: false,

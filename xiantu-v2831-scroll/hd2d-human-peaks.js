@@ -17,6 +17,8 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
     height = 0,
     frame = null,
     next = null,
+    depthFrame = null,
+    exposureId = 0,
     atlas = null,
     atlasLayer = null,
     ox = 0,
@@ -35,7 +37,9 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
     next?.image.close();
     atlas?.close();
     atlasLayer?.remove();
-    frame = next = atlas = atlasLayer = null;
+    frame = next = depthFrame = atlas = atlasLayer = null;
+    labels.length = 0;
+    window.HD2DActors?.release('human_peaks');
   }
   // Keep the last displayed image pickable until draw() switches both the view
   // and the input transform to the painted scene in a single frame.
@@ -128,7 +132,14 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
   function pickWorld(u, v) {
     const x = u * width,
       y = v * height;
-    const label = labels.find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+    let label = null;
+    for (let i = labels.length - 1; i >= 0; i--) {
+      const b = labels[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        label = b;
+        break;
+      }
+    }
     const point = pointOnGround(u, v);
     const id = frame.pixels[sample(x, y)];
     // Preserve a door-sized target even when another roof projects over the
@@ -178,47 +189,10 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
     }
   }
 
-  function marks(ctx, points, hero) {
-    if (!ensureMapLabelStateV211()) return;
-    const body = {
-      x: hero.x - 27 * hero.size,
-      y: hero.y - 76 * hero.size,
-      w: 54 * hero.size,
-      h: 86 * hero.size
-    };
-    const mobile = width < 700 || height < 500;
-    ctx.font = 'bold ' + (mobile ? 13 : 16) + 'px "Noto Serif CJK SC", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const { poi, screen: q } of points) {
-      if (!byId[poi.id] || q.depth > 39) continue;
-      const near = FLAT_WORLD.nearby === poi;
-      const marked = markedExplorationV2829()?.id === poi.id;
-      const text = (marked ? '◆ ' : '') + poi.name;
-      const w = Math.ceil(ctx.measureText(text).width) + 24,
-        h = mobile ? 25 : 30;
-      const box = { x: q.x - w / 2, y: q.y + 7, w, h, poi };
-      if (labelOverlapV2836(box, body)) {
-        box.y = body.y + body.h + 6;
-        if (box.y + h > height) continue;
-      }
-      if (labels.some((b) => labelOverlapV2836(box, b))) continue;
-      labels.push(box);
-      ctx.fillStyle = near ? '#693920ed' : '#122f2ce6';
-      ctx.strokeStyle = near || marked ? '#ffe29b' : '#ddc796cc';
-      ctx.lineWidth = 1;
-      roundedRectPathV211(ctx, box.x, box.y, w, h, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#fff0c7';
-      ctx.fillText(text, q.x, box.y + h * 0.52);
-    }
-  }
-
   function paintActors(ctx, t, dt) {
     const hero = FLAT_WORLD.player;
     const items = [hero],
-      points = [];
+      buildingLabels = [];
     const view = { minX: 0, minY: 0, maxX: FLAT_WORLD.width, maxY: FLAT_WORLD.height };
     const visible = (q) =>
       q.depth > 1 && q.depth < 44 && q.x >= -95 && q.x <= width + 95 && q.y >= -30 && q.y <= height + 200;
@@ -227,8 +201,12 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
       if (poi.action === 'explore_v2828' && !exploredPointV2828(poi.x, poi.y)) continue;
       const screen = project(poi);
       if (!visible(screen)) continue;
-      if (byId[poi.id]) points.push({ poi, screen });
-      else items.push(poi);
+      if (byId[poi.id]) {
+        if (screen.depth <= 39) {
+          const marked = markedExplorationV2829()?.id === poi.id;
+          buildingLabels.push({ poi, x: screen.x, y: screen.y + 19, text: (marked ? '◆ ' : '') + poi.name });
+        }
+      } else items.push(poi);
     }
     for (const m of FLAT_WORLD.monsters) {
       if (m.alive && !m.inCombat && exploredPointV2828(m.x, m.y)) items.push(m);
@@ -236,39 +214,45 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
     if (typeof appendWarUnitsV2840 === 'function') appendWarUnitsV2840(items, dt, view);
     routeOverlay(ctx, t);
     items.sort((a, b) => a.y - b.y);
-    FLAT_WORLD.deferLabelsV2836 = true;
-    try {
-      for (const p of items) {
-        const q = project(p);
-        if (!visible(q)) continue;
-        const factor = q.size;
-        const depth = (frame.pixels[sample(q.x, q.y - 27 * factor) + 1] * frame.far) / 255;
-        ctx.save();
-        try {
-          ctx.translate(q.x, q.y);
-          if (p !== hero && depth < q.depth - 1.9) {
-            if (p.enemy && hypot(p.x - hero.x, p.y - hero.y) > 165) continue;
-            ctx.globalAlpha *= 0.36;
-          }
-          ctx.scale(factor, factor);
-          ctx.translate(-p.x, -p.y - 17);
-          if (p === hero) drawWorldPlayer(ctx, p);
-          else if (p.enemy) drawWorldMonster(ctx, p);
-          else if (p._warUnitV2840) drawWarUnitV2840(ctx, p);
-          else {
-            if (p.action === 'war_map_v2840') drawWarPostV2840(ctx, p);
-            else drawWorldPoi(ctx, p);
-            const span = max(22, 30 * factor);
-            labels.push({ x: q.x - span, y: q.y - span * 2, w: 2 * span, h: 2 * span + 12, poi: p });
-          }
-        } finally {
-          ctx.restore();
-        }
+    const actors = window.HD2DActors;
+    actors.begin(ctx, {
+      region: 'human_peaks',
+      w: width,
+      h: height,
+      dpr: ctx.canvas.width / width,
+      frame: depthFrame,
+      t
+    });
+    for (const p of items) {
+      const q = project(p);
+      if (!visible(q)) continue;
+      const kind =
+        p === hero
+          ? 'hero'
+          : p.enemy
+            ? 'monster'
+            : p._warUnitV2840
+              ? 'war'
+              : p.action === 'war_map_v2840'
+                ? 'post'
+                : p.action === 'explore_v2828'
+                  ? 'pickup'
+                  : String(p.action || '').startsWith('npc_')
+                    ? 'npc'
+                    : null;
+      if (!kind) continue;
+      const { box } = actors.actor(kind, p, {
+        x: q.x,
+        y: q.y,
+        depth: q.depth,
+        ppm: q.size * scale,
+        scene: [p.x / scale - 40, 0, p.y / scale - 30]
+      });
+      if (box && (kind === 'npc' || kind === 'pickup' || kind === 'post')) {
+        labels.push({ poi: p, ...box });
       }
-    } finally {
-      FLAT_WORLD.deferLabelsV2836 = false;
     }
-    marks(ctx, points, project(hero));
+    labels.push(...actors.end({ labels: buildingLabels }));
   }
 
   function draw(ctx, w, h, t, dt) {
@@ -277,6 +261,18 @@ window.createPeaksScene = function createPeaksScene(layout, compact) {
       frame?.image.close();
       frame = next;
       next = null;
+      const m = frame.matrix;
+      depthFrame = {
+        px: frame.pixels,
+        pw: frame.pw,
+        ph: frame.ph,
+        far: frame.far,
+        vp: m,
+        p5: hypot(m[5], m[9]),
+        asp: frame.w / frame.h,
+        tan: Math.abs(m[7] / m[11]),
+        id: ++exposureId
+      };
     }
     request(w, h, t);
     if (!frame || frame.w !== w || frame.h !== h) return false;

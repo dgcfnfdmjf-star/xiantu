@@ -24,6 +24,8 @@ async function boot(page, resume = false) {
     await page.getByRole('button', { name: '开始修仙', exact: true }).click();
   }
   await page.evaluate((resume) => {
+    mapDayPhaseV2893 = () => 'day';
+    mapWeatherV2893 = () => 'clear';
     if (!resume) {
       player.tutorial.skipped = true;
       player.firstJourneyV28687 = { step: 5 };
@@ -124,7 +126,7 @@ async function journey(page, requests) {
       const door = wildSceneDoorV286898(poi);
       Object.assign(FLAT_WORLD.player, { x: door.x, y: door.y + 193 });
     }, id);
-    const hit = await page.waitForFunction((id) => {
+    const findHit = () => page.waitForFunction((id) => {
       if (!window.EastHD2D?.active) return false;
       const canvas = document.getElementById('worldCanvas'),
         rect = canvas.getBoundingClientRect();
@@ -136,10 +138,11 @@ async function journey(page, requests) {
       }
       return false;
     }, id);
-    // Let the full detail pass replace the moving camera before capture.
+    // Rotation and the full-detail pass can both move a previously valid tap.
+    await findHit();
     await page.waitForTimeout(1600);
     await shot(id);
-    const { x, y } = await hit.jsonValue();
+    const { x, y } = await (await findHit()).jsonValue();
     if (touch) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
     await page.locator('#storyPanel:not(.hidden)').waitFor({ timeout: 15000 });
@@ -203,7 +206,7 @@ async function fallback(page) {
   console.log('PASS unavailable WebGL retains the playable painted map');
 }
 
-async function lifecycle(page, requests) {
+async function observeEastContext(page) {
   await page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (type, options) {
@@ -212,6 +215,132 @@ async function lifecycle(page, requests) {
       return ctx;
     };
   });
+}
+
+async function mountain(page) {
+  await observeEastContext(page);
+  await page.addInitScript(() => localStorage.setItem('xiantu_gfx_quality_v2876', 'high'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await boot(page);
+  await enter(page);
+  await page.waitForFunction(() => window.EastHD2D?.active, null, { timeout: 45000 });
+  await page.evaluate(() => {
+    resetWorldMovementV28686();
+    updateMapNpcWalkV1 = () => {};
+    resetMapNpcWalkV1();
+    Object.assign(FLAT_WORLD.player, { x: 509, y: 362 });
+    revealExplorationV2828();
+    FLAT_WORLD.monsters = [{
+      id: 'cliff-tiger', regionId: 'east', x: 545, y: 340, alive: true, radius: 18,
+      dir: { x: 0, y: 0 }, dirTimer: 5, battleCooldown: 0,
+      enemy: { name: '灵兽', hp: 120, maxHp: 160, atk: 20, def: 10, level: 3 }
+    }];
+    const api = window.HD2DActors;
+    const sample = {};
+    window.eastSample = sample;
+    window.HD2DActors = {
+      ...api,
+      begin(ctx, options) {
+        sample.frame = options.frame;
+        api.begin(ctx, sample.full ? { ...options, frame: null } : options);
+      },
+      actor(kind, o, q) {
+        const result = api.actor(kind, o, q);
+        if (kind === 'hero') {
+          const f = sample.frame;
+          // The settled 40-degree lens has no overscan. Check both camera axes.
+          const [x, y, z] = q.scene, m = f?.vp;
+          sample.ready = f?.p5 > 2.7 && Math.abs(m[0] * x + m[12]) < .01 &&
+            Math.abs(m[7] * y + m[11] * z + m[15] - q.depth) < .01;
+        }
+        sample[kind] = result;
+        return result;
+      },
+      end(options) {
+        sample.labels = api.end(options);
+        return sample.labels;
+      }
+    };
+  });
+  await page.waitForFunction(() => eastSample.ready && !!monsterWalkImageV1('tiger'));
+  const pixels = await page.evaluate(() => {
+    const c = document.querySelector('#worldCanvas'), ctx = c.getContext('2d');
+    const tiger = FLAT_WORLD.monsters[0], t = performance.now();
+    const box = eastSample.monster.box, d = c.width / c.clientWidth;
+    const w = Math.round(box.w * d), h = Math.round(box.h * d);
+    function crop(alive, full) {
+      tiger.alive = alive;
+      eastSample.full = full;
+      drawFlatWorld(t, 0);
+      return ctx.getImageData(Math.round(box.x * d), Math.round(box.y * d), w, h).data;
+    }
+    // East includes its cached colour photo in worldCanvas. Compare RGB at
+    // identical times, excluding any texels indistinguishable from the rock.
+    const empty = crop(false, false), full = crop(true, true), masked = crop(true, false);
+    function diff(a, b, i) {
+      return Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    }
+    let clear = 0, hidden = 0, hiddenRow = -1, reopens = 0;
+    for (let i = 0; i < full.length; i += 4) {
+      if (diff(full, empty, i) < 45) continue;
+      const left = (i >> 2) % w < w / 2;
+      const shown = diff(masked, full, i), covered = diff(masked, empty, i);
+      if (left && shown < 8) clear++;
+      if (!left && covered < 8) hidden++;
+      // The cliff covers the right side. Ignore blended edge pixels and count
+      // returns to clear tiger pixels after rock on the same scanline.
+      const row = Math.floor((i >> 2) / w);
+      if (covered < 12) hiddenRow = row;
+      if (shown < 12 && hiddenRow === row) {
+        reopens++;
+        hiddenRow = -1;
+      }
+    }
+    const hit = b => b && EastHD2D.pick((b.x + b.w / 2) / c.clientWidth, (b.y + b.h / 2) / c.clientHeight)?.poi?.id;
+    const npc = eastSample.npc.box;
+    const name = eastSample.labels.find(b => b.poi.id === 'beast_npc' && b.y >= npc.y + npc.h);
+    return { visible: eastSample.monster.visible, clear, hidden, reopens, height: h, body: hit(npc), name: hit(name) };
+  });
+  assert.ok(pixels.visible > .2 && pixels.visible < .8 && pixels.clear > 200 && pixels.hidden > 200, JSON.stringify(pixels));
+  assert.ok(pixels.reopens < pixels.height * .15, 'fragmented cliff edge: ' + JSON.stringify(pixels));
+  assert.deepEqual([pixels.body, pixels.name], ['beast_npc', 'beast_npc']);
+  await page.screenshot({ path: out + '/mountain.png' });
+  console.log('PASS mountain clips the tiger, child body and name agree', pixels);
+
+  // Hold only the colour fence while the earlier depth transfer can finish.
+  // Moving one step must keep the displayed pair until the next delivery.
+  const pair = await page.evaluate(async () => {
+    const gl = window.eastContext, before = eastSample.frame;
+    const fence = gl.fenceSync, wait = gl.clientWaitSync;
+    let last, polls = 0, blocked = false;
+    gl.fenceSync = function (...args) {
+      last = fence.apply(this, args);
+      return last;
+    };
+    gl.clientWaitSync = function (sync, flags, timeout) {
+      if (timeout !== 0) blocked = true;
+      if (sync !== last) return wait.call(this, sync, flags, timeout);
+      polls++;
+      return gl.TIMEOUT_EXPIRED;
+    };
+    try {
+      FLAT_WORLD.player.x += 20;
+      drawFlatWorld(performance.now(), 0);
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      drawFlatWorld(performance.now(), 0);
+      return { same: before === eastSample.frame, id: before.id, polls, blocked };
+    } finally {
+      gl.fenceSync = fence;
+      gl.clientWaitSync = wait;
+    }
+  });
+  assert.ok(pair.same && pair.polls > 0 && !pair.blocked, JSON.stringify(pair));
+  await page.waitForFunction(id => eastSample.ready && eastSample.frame.id > id, pair.id);
+  console.log('PASS zero-wait fence keeps the displayed depth until the next photo', pair);
+}
+
+async function lifecycle(page, requests) {
+  await observeEastContext(page);
   await boot(page);
   await enter(page);
   const active = () => page.waitForFunction(() => window.EastHD2D?.active, null, { timeout: 45000 });
@@ -302,7 +431,7 @@ async function missingScript(page) {
     args: ['--enable-unsafe-swiftshader']
   });
   try {
-    for (const probe of [journey, lifecycle, fallback, missingScript]) {
+    for (const probe of [journey, mountain, lifecycle, fallback, missingScript]) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true });
       const errors = [],
         requests = [];
