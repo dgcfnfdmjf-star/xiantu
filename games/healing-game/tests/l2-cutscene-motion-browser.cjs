@@ -16,8 +16,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.mp3': 'audio/mpeg', '.glb'
 const angle = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])));
 const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-// Compare runtime batches with the shipped triangle counts, including toes.
-// Only the catchlight mesh is hidden, because the stage shader paints it.
+// The stage keeps the GLB's skinned coat (including toes and whiskers) and
+// one rigid eye pair. Catchlights are painted by the stage iris shader.
 function expectedStage(kind) {
   const bytes = fs.readFileSync(path.join(SITE, 'cats', kind + '-cat.glb'));
   const gltf = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
@@ -29,28 +29,43 @@ function expectedStage(kind) {
     counts[name] = (counts[name] || 0) + triangles;
     total += triangles;
   }
-  assert(total <= 5500 && counts['Soft eye catchlight'] > 0, kind + ' standing mesh budget');
-  return {
-    coat: counts['Watercolor fur · runtime atlas'], detail: counts['Sepia facial detail'],
-    visible: total - counts['Soft eye catchlight']
-  };
+  const coat = counts['Watercolor fur · runtime atlas'], eyes = counts['Cat eyes · runtime'];
+  assert(total >= 2400 && total <= 3000 && coat > 0 && eyes > 0 && coat + eyes === total, kind + ' standing mesh budget');
+  // scripts/cat-stand/face.py sizes the round irises from each coat's withers height.
+  const height = gltf.nodes.find(n => n.name === 'FrontUpper.L').translation[1] / .74;
+  return { coat, eyes, total, eyeDiameter: .24 * .96 * height };
 }
 const stageCounts = Object.fromEntries(['orange', 'calico', 'black', 'tabby'].map(kind => [kind, expectedStage(kind)]));
 
 function inspectCoat(pose) {
   const coats = pose.parts.filter(p => p.visible && p.material.name.startsWith('Watercolor fur'));
-  const detail = pose.parts.find(p => p.visible && p.material.name === 'Sepia facial detail');
-  const shell = pose.shellFur, layers = window.GardenCatFur.getLayers();
-  const mesh = shell && shell.mesh;
+  const eyes = pose.face.find(p => p.visible && p.l2eye === 'iris');
   return {
     skinParts: pose.parts.length, coats: coats.length, coatTriangles: coats[0]?.geometry.index.count / 3,
-    detailTriangles: detail?.geometry.index.count / 3,
-    shellOK: !!shell && shell.baseMesh === coats[0] && (layers === 0
-      ? !mesh || (!mesh.visible && mesh.geometry.drawRange.count === 0)
-      : !!mesh && mesh.visible && mesh.userData.isCatShellFur && !pose.parts.includes(mesh) &&
-        mesh.skeleton === coats[0].skeleton && shell.indicesPerLayer > 0 &&
-        mesh.geometry.drawRange.count === layers * shell.indicesPerLayer)
+    eyeTriangles: eyes?.geometry.index.count / 3, hasShell: !!pose.shellFur
   };
+}
+
+// At 3,000 triangles the nearest torso vertex can be over .03 from a
+// walking tail socket that's only .008 from the actual skinned surface.
+function torsoDistance(mesh, pose, root, draw) {
+  const [start, count] = mesh.userData.charts.Torso;
+  const points = [], seat = new THREE.Vector3();
+  for (let i = start; i < start + count; i++) {
+    const p = new THREE.Vector3();
+    draw(mesh, pose, i, p, seat);
+    points[i] = p.applyMatrix4(mesh.matrixWorld);
+  }
+  const tri = new THREE.Triangle(), nearest = new THREE.Vector3(), ids = mesh.geometry.index.array;
+  let distance = Infinity;
+  for (let i = 0; i < ids.length; i += 3) {
+    const a = points[ids[i]], b = points[ids[i + 1]], c = points[ids[i + 2]];
+    if (a && b && c) {
+      tri.set(a, b, c).closestPointToPoint(root, nearest);
+      distance = Math.min(distance, nearest.distanceTo(root));
+    }
+  }
+  return distance;
 }
 
 // A single Blender primitive spans both eyes. Check each aperture and the lens
@@ -82,7 +97,10 @@ function inspectIris(mesh) {
       assert(source.includes(marker), 'missing L2 pose inspection point');
       const eyes = 'o.meshes.push({ name: m.name';
       assert(source.includes(eyes), 'missing L2 eye inspection point');
+      const tail = 'o.skinned = skinned;';
+      assert(source.includes(tail), 'missing L2 tail inspection point');
       res.end(source.replace(marker, 'Object.assign(o, (' + inspectCoat.toString() + ')(r.pose)); ' + marker)
+        .replace(tail, tail + ' if (o.walking) o.torsoDistance = r3((' + torsoDistance.toString() + ')(m, rig.pose, a, drawnVertex));')
         .replace(eyes, 'o.meshes.push({ lens: (' + inspectIris.toString() + ')(m), name: m.name'));
       return;
     }
@@ -224,7 +242,8 @@ function inspectIris(mesh) {
     const checkTails = (list, t, label) => list.forEach((o, i) => {
       const id = label + ' cat ' + i + ' @' + t + ': ' + JSON.stringify(o);
       assert(o.visible, 'tail measured, ' + id);
-      if (!o.blender || o.walking) assert(o.dist <= 0.03 && Math.abs(o.lat) <= 0.02 && o.surf <= 0.03, 'tail root on the rump midline, ' + id);
+      const surface = o.blender && o.walking ? o.torsoDistance : o.surf;
+      if (!o.blender || o.walking) assert(o.dist <= 0.03 && Math.abs(o.lat) <= 0.02 && surface <= 0.03, 'tail root on the rump midline, ' + id);
       else assert(o.surf <= 0.05 && o.dist <= 0.2, 'seated tail rooted in the haunch, ' + id);
     });
     const tailGaps = {};
@@ -239,7 +258,7 @@ function inspectIris(mesh) {
     const tw = async t => { await at(t); return page.evaluate(() => window.__l2Cutscene.tails()); };
     const w1 = await tw(42), w2 = await tw(42.6), w3 = await tw(26), w4 = await tw(42);
     assert(w1.filter(o => o.blender && o.walking).length >= 3, 'stroll tails measured while walking');
-    const rel = list => list.map(o => [o.blender, o.walking, o.dist, o.lat, o.surf]); // world positions ride the island's idle bob
+    const rel = list => list.map(o => [o.blender, o.walking, o.dist, o.lat, o.surf, o.torsoDistance]); // world positions ride the island's idle bob
     assert.deepEqual(rel(w4), rel(w1), 'seek(42) repeats the tails');
     assert(angle((await at(42)).rig[0].tail, (await at(42.6)).rig[0].tail) > 0.02, 'walking tail sways');
     assert(w2.length === 7 && w3.length === 7);
@@ -262,17 +281,17 @@ function inspectIris(mesh) {
         assert(m.role !== 'catchlight', 'the sculpted catchlight blob is not drawn on stage, ' + id);
       }
       assert.equal(o.meshes.length, o.blender ? 1 : 2, 'one pair of eyes, ' + id);
-      // A .300-wide pair at the largest cast size (1.32), .708/.879 asset scale
-      // and 1.05 curl stretch fits within .336 m. No actor may grow a thick lens.
+      // Measure the projected span as well as checking the local iris dimensions.
       assert(o.w < (o.blender ? .336 : .30), 'eye pair fits the face, ' + id);
       for (const m of o.meshes) {
         const lens = m.lens;
         assert(m.role === 'iris' && m.type === 'ShaderMaterial' && !m.lit && lens, 'unlit stage iris, ' + id);
         assert(lens.depth > 0 && lens.depth < .1 && lens.width >= .72 && lens.width <= .78, 'thin lenses and round pupils, ' + id);
         assert(lens.iris === palette[o.kind] && lens.light >= .65 && lens.light <= 1, 'coat iris and night dimming, ' + id);
-        assert(Math.abs(lens.spacing - (o.blender ? .190 : 0)) < .002, 'paired eye shader centres, ' + id);
+        const diameter = o.blender ? stageCounts[o.kind].eyeDiameter : 0;
+        assert(Math.abs(lens.spacing - 1.85 * diameter) < .002, 'paired eye shader centres, ' + id);
         for (const [x, y] of lens.radii) {
-          assert(Math.abs(x - (o.blender ? .055 : .046)) < .001 && Math.abs(y - (o.blender ? .049 : .044)) < .001,
+          assert(Math.abs(x - (o.blender ? diameter / 2 : .046)) < .001 && Math.abs(y - (o.blender ? diameter / 2 : .044)) < .001,
             'round aperture follows the new eye geometry, ' + id);
         }
       }
@@ -324,12 +343,12 @@ function inspectIris(mesh) {
           if (s.blender) {
             assert(Math.abs(s.stand - c.stand) < 3e-3 && Math.abs(s.surface - c.stand) < 3e-3, 'stage shows the model stand amount, ' + at);
             const expected = stageCounts[c.kind];
-            assert(s.opaque && s.coats === 1 && s.skinParts === 2 &&
+            assert(s.opaque && s.coats === 1 && s.skinParts === 1 &&
               s.coatTriangles === expected.coat, 'single continuous fur surface, ' + at);
-            assert(s.shellOK, 'shell draw range follows the active tier independently of the coat, ' + at);
-            assert.equal(s.face, 3, 'one set of eyes, nose and whiskers, ' + at);
-            assert.equal(s.detailTriangles, expected.detail, 'one batched set of paw pads and facial details, ' + at);
-            assert.equal(s.triangles, expected.visible, 'transition draws each surface exactly once, ' + at);
+            assert.equal(s.hasShell, false, 'cutscene actors omit gameplay fur shells, ' + at);
+            assert.equal(s.face, 1, 'one rigid eye pair, ' + at);
+            assert.equal(s.eyeTriangles, expected.eyes, 'complete iris geometry, ' + at);
+            assert.equal(s.triangles, expected.total, 'transition draws each surface exactly once, ' + at);
           } else assert(s.legs <= 0.65 * c.stand + 0.3 * c.bat + 1e-3 || c.bat > 0.5, 'procedural stride follows the stand ramp, ' + at);
           if (!n) continue;
           const p = rows[n - 1].f[i], q = rows[n - 1].s[i], a = rows[n - 1].b[i];

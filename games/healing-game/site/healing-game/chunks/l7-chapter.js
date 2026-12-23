@@ -289,7 +289,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
   'use strict';
   window.SpringIsland = function (H, reduced) {
     var T = H.THREE, camera = H.camera, group = new T.Group(), tmp = new T.Vector3(), rotation = new T.Quaternion();
-    var warm = new T.Color(0xffd48a), saved = [], hidden = [], baseZoom, fog = new T.Color(0xd8a8bc);
+    var warm = new T.Color(0xffd48a), saved = [], hidden = [], baseZoom, fog = new T.Color(0xd8a8bc), catShade = null;
     group.name = 'spring-meadow'; group.visible = false; H.island.add(group);
     function mesh(parent, geo, material, x, y, z) {
       var m = new T.Mesh(geo, material);
@@ -352,6 +352,11 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
     }
     function hide() {
       if (!group.visible) return;
+      if (catShade) catShade.hide();
+      cats.forEach(function (c) {
+        c.lastTime = null; c.wasHelping = false; c.playCues = null; c.cueBase = null; c.cueCarry = null;
+        if (c.owner) delete c.owner.catAction;
+      });
       group.visible = false; restoreCamera();
       saved.forEach(function (p) { p[0].copy(p[1]); }); saved = []; window.GardenFlora.season('');
       hidden.forEach(function (o) { o.visible = true; }); hidden = [];
@@ -365,7 +370,7 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
       var root = new T.Group(), fallback = new T.Group(), cm = window.GardenCatModels;
       var c = { root: root, owner: null, kind: kind };
       root.name = 'spring-' + kind; root.position.set(i ? .9 : -.9, H.TOP_Y, 2.25);
-      root.rotation.y = i ? -.48 : .48; group.add(root); shadow(root, 1.25);
+      root.rotation.y = i ? -.48 : .48; group.add(root);
       root.add(fallback);
       var fur = lit(i ? 0xffead2 : 0xf39b52, 0x381f16);
       mesh(fallback, new T.SphereGeometry(.24, 10, 8), fur, 0, .27).scale.set(1, 1.2, 1.25);
@@ -429,6 +434,36 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
     var seeds = new T.Points(seedGeo, new T.PointsMaterial({ color: 0xfff3c0, map: H.glowTex, size: .19,
       transparent: true, opacity: .88, depthWrite: false, blending: T.AdditiveBlending }));
     seeds.frustumCulled = false; group.add(seeds);
+    // Sitting-only L7 choreography: gaze first, ears follow, single paw last.
+    // Orange leads around the 16 s handoff with a tail-tip flick; calico relays at 21 s.
+    var FILM_CUES = [
+      [
+        { kind: 'A1', startTime: 14.6, duration: 1.8, side: 1, seed: .6 },
+        { kind: 'A5', startTime: 18.4, duration: 1.2, side: -1, seed: .6 },
+        { kind: 'A2', startTime: 26.6, duration: 2.1, side: 1, seed: .6 }
+      ],
+      [
+        { kind: 'A1', startTime: 19.5, duration: 1.45, side: -1, seed: 3.6 },
+        { kind: 'A1', startTime: 26.5, duration: 1.6, side: -1, seed: 3.6 }
+      ]
+    ];
+    function playCueAt(c, i, t, isHelping) {
+      if (reduced || t <= 0) return null;
+      if (isHelping && !c.wasHelping) {
+        c.playCues = i === 0
+          ? [{ kind: 'A1', startTime: t, duration: 1.4, side: 1, seed: .6 },
+             { kind: 'A5', startTime: t + 1.6, duration: 1.2, side: -1, seed: .6 }]
+          : [{ kind: 'A1', startTime: t, duration: 1.4, side: -1, seed: 3.6 }];
+      }
+      c.wasHelping = isHelping;
+      if (c.playCues && t < c.playCues[c.playCues.length - 1].startTime + c.playCues[c.playCues.length - 1].duration) {
+        return c.playCues;
+      }
+      var slot = Math.floor(t / 10), start = slot * 10 + 1.5;
+      if (slot % 2 !== i) return null;
+      if (i === 0) return [{ kind: slot % 4 === 0 ? 'A1' : 'A5', startTime: start, duration: slot % 4 === 0 ? 1.6 : 1.1, side: slot % 4 === 0 ? 1 : -1, seed: .6 }];
+      return [{ kind: 'A1', startTime: start, duration: 1.5, side: -1, seed: 3.6 }];
+    }
     function breeze(t, wind, helping, film) {
       // Both kittens follow the kite. Use their local right vector for
       // azimuth, so crossing behind them never flips a neck by 180 degrees.
@@ -453,9 +488,33 @@ if (window.__gardenChunks) window.__gardenChunks.injectCss("l7-chapter", "/* Spr
         o.catLookYaw = T.MathUtils.lerp(o.catLookYaw || 0, yaw, follow);
         o.catLookPitch = T.MathUtils.lerp(o.catLookPitch || 0, pitch, follow);
         o.catInterest = T.MathUtils.lerp(o.catInterest || 0, interest, follow);
+        var cues = film ? FILM_CUES[i] : playCueAt(c, i, t, i === helping);
+        if (film) c.cueCarry = null;
+        else {
+          // Gameplay: when the cue list changes or ends mid-cue, retract the outgoing cue over .12 s
+          // instead of snapping the pose in one frame.
+          var prev = c.cueBase || null, same = prev === cues;
+          if (!same && prev && cues && prev.length === cues.length) same = prev.every(function (a, j) { return a.kind === cues[j].kind && a.startTime === cues[j].startTime; });
+          var carry = (c.cueCarry || []).filter(function (a) { return t < a.end; });
+          if (!same) (prev || []).forEach(function (a) {
+            var dur = a.duration === undefined ? 2 : a.duration;
+            if (t >= a.startTime && t < a.startTime + dur) carry.push(Object.assign({}, a, { cut: t, end: t + .12 }));
+          });
+          c.cueCarry = carry.length ? carry : null;
+          c.cueBase = cues;
+          if (c.cueCarry) cues = c.cueCarry.concat(cues || []);
+        }
+        if (cues) o.catAction = cues;
+        else delete o.catAction;
         o.state = 'idle';
         window.GardenCatMotion.step(o, false, 0, 0, t);
       });
+      if (!catShade && window.GardenCatShade) catShade = window.GardenCatShade.create(group, 0x412d50, { tag: 'l7-play' });
+      if (catShade) {
+        catShade.begin();
+        cats.forEach(function (c) { catShade.addCat(c.root, c.owner || c, H.TOP_Y, { scale: 0.92 }); });
+        catShade.end();
+      }
       seeds.visible = !reduced;
       if (reduced) return;
       for (var i = 0; i < offsets.length; i++) {

@@ -394,6 +394,7 @@
         if (b.y < -.66 || y < .08 || rnd() > (bush ? .34 : .8)) return;
         if (all.some(function (q) { return q !== c && Math.hypot(x - q[0], y - q[1], z - q[2]) < q[3]; })) return;
         var size = Math.min(c[3], .56) * (.10 + .075 * rnd());
+        if (o.blossoms) o.blossoms.push({ x:x, y:y, z:z });
         flower(s, x, y, z, s.nor[p], s.nor[p + 1], s.nor[p + 2], size, rnd() * TAU, bush);
       });
     });
@@ -423,11 +424,13 @@
   function bushes() {
     var out = [];
     [[[0, .27, 0, .29], [.23, .19, .1, .24], [-.2, .2, .16, .23], [-.03, .19, -.24, .23]], [[-.06, .25, .04, .27], [.2, .24, -.1, .25], [.08, .17, .25, .2], [-.24, .17, -.13, .21]]].forEach(function (clumps, k) {
+      var blossoms = [];
       function build(hull) {
         var set = clumps.map(function (c) { return [c[0], c[1], c[2], c[3] * (hull ? 1.13 : 1)]; });
-        return foliage(new Soup(), set, set, { seed: 401 + k * 7, low: -.05, high: .5, squash: .92, bush: true, hull: hull }).geometry();
+        return foliage(new Soup(), set, set, { seed: 401 + k * 7, low: -.05, high: .5, squash: .92, bush: true, hull: hull, blossoms:blossoms }).geometry();
       }
       var g = build(false);
+      g.userData.blossoms = blossoms;
       g.userData.hull = build(true); // only the silhouette needs ink in the film
       out.push(g);
     });
@@ -522,6 +525,7 @@
 
   window.GardenFlora = {
     slab: slab, pine: pine, bushes: bushes, contacts: contacts,
+    rim: Object.freeze(RIM.map(Object.freeze)),
     // True where no rim boulder stands within pad of (x, z).
     open: function (x, z, pad) { return !RIM.some(function (q) { return Math.hypot(x - q[0], z - q[1]) < Math.max(q[2], q[4]) + pad; }); },
     // The island body. Same outline, depth and flat top as the cylinders and cone it replaces.

@@ -342,22 +342,13 @@
       shader.uniforms.uGravityDroop = globalU.uGravityDroop;
       shader.uniforms.uFurDensity = globalU.uFurDensity;
       shader.uniforms.uRimStrength = globalU.uRimStrength;
-      shader.uniforms.catStand = pose.stand;
-      shader.uniforms.catHead = pose.uHeadMatrix;
-      shader.uniforms.catMotion = pose.uMotion;
-      shader.uniforms.catEars = pose.uEars;
-      shader.uniforms.catPaws = pose.uPaws;
-      shader.uniforms.catTorso = pose.uTorso;
-
-      var poseHeader = 'uniform float catStand;\nattribute vec3 l2SeatPosition;\nattribute vec3 l2SeatNormal;\n' +
-        (window.GardenCatPose ? window.GardenCatPose.vertexShader : '');
+      window.GardenCatPose.skinShader(shader, pose);
 
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           [
             '#include <common>',
-            poseHeader,
             'attribute vec3 aShellFur;',
             'uniform float uShellCount;',
             'uniform float uFurLength;',
@@ -369,14 +360,6 @@
             'varying float vShellRim;',
             'varying float vShellValid;'
           ].join('\n')
-        )
-        .replace(
-          '#include <skinnormal_vertex>',
-          '#include <skinnormal_vertex>\nif (catStand < 1.) objectNormal = mix(catSeatNormal(l2SeatPosition, l2SeatNormal), objectNormal, catStandAt(l2SeatPosition));'
-        )
-        .replace(
-          '#include <skinning_vertex>',
-          '#include <skinning_vertex>\nif (catStand < 1.) transformed = mix(catSeatPoint(l2SeatPosition), transformed, catStandAt(l2SeatPosition));'
         )
         .replace(
           '#include <project_vertex>',
@@ -673,7 +656,7 @@
           '  vec3 softN = normalize( mat3( modelMatrix ) * normalize( objectNormal ) );',
           '  vec3 softW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
           '  float ndv = clamp( abs( dot( softN, normalize( cameraPosition - softW ) ) ), 0.0, 1.0 );',
-          '  vCatSoftRim = pow( 1.0 - ndv, 2.2 );',
+          '  vCatSoftRim = pow( 1.0 - ndv, 2.2 ) * smoothstep( 0.03, 0.16, transformed.y );',
           '}'
         ].join('\n')
       );

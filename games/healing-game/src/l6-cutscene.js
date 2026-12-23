@@ -402,7 +402,7 @@
     }
     // The window's light pooled on the snow where the kittens curl up.
     st.pool = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: st.tex, color: 0xffa040, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    st.pool.rotation.x = -Math.PI / 2; st.pool.name = 'l6cs-window-pool'; st.pool.renderOrder = 1; g.add(st.pool);
+    st.pool.rotation.x = -Math.PI / 2; st.pool.name = 'l6cs-window-pool'; st.pool.renderOrder = -2; g.add(st.pool);
     st.kits = [];
     return true;
   }
@@ -411,14 +411,14 @@
    * rounded path: the last stretch from each kitten's waiting spot to the door, then under the
    * window. Home spots are offsets from the cabin (the window is at +0.28 on the cabin's front face). */
   var KIT_COL = { orange: 0xf2a65a, calico: 0xe8c9a0, black: 0x4a4658, tabby: 0xb98a5e };
-  var KIT_HOME = [[0.10, 0.87], [-1.02, 1.00], [-0.48, 0.90], [-0.48, 1.50]], KIT_D1 = [0.92, 0.84, 0.85, 0.80], KIT_H = 0.62;
+  var KIT_HOME = [[0.15, 0.88], [-1.06, 0.96], [-0.43, 0.94], [-0.48, 1.50]], KIT_D1 = [0.92, 0.84, 0.85, 0.80], KIT_H = 0.62;
   // Approach offsets relative to the fixed sleep spots. The later arrivals
   // need room to pass the first two kittens before they cross the porch.
   var KIT_APPROACH = [
     { entry: [-.35, .24], bend: [-.24, -.06], lead: .09, yaw: 1.10 },
     { entry: [.46, -.15], bend: [.322, -.19], lead: .16, yaw: -.32 },
     { entry: [.06, .27], bend: [.11, .06], lead: .04, yaw: -1.40 },
-    { entry: [.36, .12], bend: [.22, .01], lead: .11, yaw: -.99 }
+    { entry: [.36, -.02], bend: [.22, -.02], lead: .11, yaw: -.99 }
   ];
   function standIn(parent, color) {
     var g = new T.Group(), m = new T.MeshLambertMaterial({ color: color }), ink = new T.MeshBasicMaterial({ color: 0x2a2230 });
@@ -439,9 +439,9 @@
     function minLanternDist(p) { var best = 9, li; for (li = 0; li < lants.length; li++) { var lp = lants[li].position, dd = Math.hypot(p[0] - lp.x, p[1] - lp.z); if (dd < best) best = dd; } return best; }
     KITS.forEach(function (id, i) {
       var home = [set.cabinAt.x + KIT_HOME[i][0], set.cabinAt.z + KIT_HOME[i][1]], d0 = KIT_U0[i] * total, d1 = KIT_D1[i] * total;
-      // waiting spot beside the path on the side with lantern clearance
+      // waiting spot beside the path on the stepping-stone top with lantern clearance
       var a = at(d0), b = at(lerp(d0, d1, 1 / 18)), dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1;
-      var pPos = [a[0] - dz / dl * 0.2, a[1] + dx / dl * 0.2], pNeg = [a[0] + dz / dl * 0.2, a[1] - dx / dl * 0.2];
+      var pPos = [a[0] - dz / dl * 0.08, a[1] + dx / dl * 0.08], pNeg = [a[0] + dz / dl * 0.08, a[1] - dx / dl * 0.08];
       var pref = i % 2 ? pPos : pNeg, alt = i % 2 ? pNeg : pPos;
       var start = minLanternDist(pref) >= 0.72 || minLanternDist(pref) >= minLanternDist(alt) ? pref : alt;
       // Leave the waiting spot on a diagonal instead of stepping directly
@@ -456,11 +456,45 @@
       var r = new T.Group(); r.name = 'l6cs-kitten-' + id; r.position.set(route[0][0], set.groundY ? set.groundY(route[0][0], route[0][1]) : top, route[0][1]); st.g.add(r);
       var inner = new T.Group(); r.add(inner);
       var path = set.walkPath(route);
-      var K = { id: id, i: i, root: r, inner: inner, path: path, lookSide: Math.sign(path.at(.7).yaw - path.at(0).yaw),
+      function sideOf(px, pz, yaw, tx, tz) { return ((tx - px) * Math.cos(yaw) - (tz - pz) * Math.sin(yaw)) < 0 ? -1 : 1; }
+      var startYaw = path.at(0).yaw, winX = set.cabinAt.x + 0.28, winZ = set.cabinAt.z + 0.5;
+      var nearL = lants[Math.min(lants.length - 1, [5, 4, 4, 3][i])];
+      var lSide = nearL ? sideOf(start[0], start[1], startYaw, nearL.position.x, nearL.position.z) : 1;
+      var cSide = sideOf(start[0], start[1], startYaw, winX, winZ);
+      var wSide = sideOf(home[0], home[1], turn.yaw, winX, winZ);
+      // Pure per-cat choreography timeline (灯亮听声 -> 回望小屋 -> 到家甩头/踩奶 -> 打盹).
+      var cues;
+      if (id === 'orange') cues = [
+        { kind: 'A1', startTime: 18.0, duration: 1.7, side: lSide, seed: 0.4 },
+        { kind: 'A4', startTime: 24.55, duration: 2.0, side: 1, seed: 0.2 },
+        { kind: 'A6', startTime: 26.8, duration: 28, side: 1, seed: 0.2 }
+      ];
+      else if (id === 'calico') cues = [
+        { kind: 'A7', startTime: 18.2, duration: 0.6, side: lSide, seed: 1.3 },
+        { kind: 'A1', startTime: 18.9, duration: 2.0, side: cSide, seed: 1.3 },
+        { kind: 'B1', startTime: 23.2, duration: 1.25, side: cSide, seed: 1.4, startled: false },
+        { kind: 'A7', startTime: 26.55, duration: 0.6, side: 1, seed: 1.1 },
+        { kind: 'A1', startTime: 27.25, duration: 1.6, side: wSide, seed: 1.1 },
+        { kind: 'A6', startTime: 29.0, duration: 26, side: -1, seed: 1.1 }
+      ];
+      else if (id === 'black') cues = [
+        { kind: 'A1', startTime: 16.7, duration: 1.8, side: lSide, seed: 2.1 },
+        { kind: 'A1', startTime: 20.2, duration: 2.2, side: cSide, seed: 2.2 },
+        { kind: 'B1', startTime: 25.0, duration: 1.25, side: cSide, seed: 2.4, startled: false },
+        { kind: 'A1', startTime: 28.55, duration: 1.5, side: wSide, seed: 2.3 },
+        { kind: 'A6', startTime: 30.2, duration: 25, side: -1, seed: 2.3 }
+      ];
+      else cues = [
+        { kind: 'A1', startTime: 18.2, duration: 1.8, side: lSide, seed: 3.4 },
+        { kind: 'B2', startTime: 28.6, duration: 1.1, side: -1, seed: 3.3 },
+        { kind: 'A7', startTime: 30.55, duration: 0.6, side: -1, seed: 3.1 },
+        { kind: 'A6', startTime: 31.3, duration: 24, side: 1, seed: 3.1 }
+      ];
+      var K = { id: id, i: i, root: r, inner: inner, path: path, cues: cues, lookSide: Math.sign(path.at(.7).yaw - path.at(0).yaw),
         owner: null, stand: standIn(inner, KIT_COL[id]) };
       st.kits.push(K);
       // The longer standing cats pass side by side on the cabin apron.
-      if (CM && CM.snowCat) CM.snowCat(id, inner, .56, i * 2.39996).then(function (o) { if (o) { K.owner = o; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
+      if (CM && CM.snowCat) CM.snowCat(id, inner, .56, i * 2.39996).then(function (o) { if (o) { K.owner = o; o.catAction = K.cues; K.stand.visible = false; } }).catch(function () { /* keep the stand-in */ });
     });
   }
   // Sample by absolute score time. The head looks into the bend ahead of
@@ -473,7 +507,9 @@
     var curl = k.curl, br = o ? 1 : 1 + 0.018 * k.breath * soft;
     K.inner.scale.set(1 + 0.03 * curl, (1 - 0.05 * curl) * br, 1 + 0.03 * curl);
     if (o && root.GardenCatMotion) {
-      o.curl = curl;
+      o.catAction = soft < 1 ? K.cues.filter(function (a) { return a.kind !== 'A6'; }) : K.cues;
+      var activeCue = root.GardenCatActions && root.GardenCatActions.sampleAt(o.catAction, t, { reduced: soft < 1 });
+      o.curl = activeCue ? 0 : curl;
       var stride = o.catWalkStride * o.catWalkScale;
       var stand = ease(ramp(t, k.start - .44, k.start + .04)) * (1 - ease(ramp(t, k.arrive, k.arrive + .5)));
       var look = k.look * (1 - ease(ramp(t, k.start, k.start + .4)));
@@ -501,7 +537,7 @@
       // amber washes in normal blending (additive light turns white over the pale snow), plus a small additive core
       var halo = sprite(st.tex, 0xffa63c, false); halo.position.set(0, 0.2, 0.2); L.add(halo);
       var core = sprite(st.tex, WARM, true); core.position.set(0, 0.2, 0.22); L.add(core);
-      var pool = sprite(st.tex, 0xff9a36, false); pool.position.set(0, 0.03, 0); L.add(pool); // the light pooled on the snow
+      var pool = sprite(st.tex, 0xff9a36, false); pool.position.set(0, 0.03, 0); pool.renderOrder = -2; L.add(pool); // the light pooled on the snow
       st.lanterns.push({ g: L, hole: hm, halo: halo, core: core, pool: pool });
     }
   }
@@ -549,13 +585,16 @@
       if (set.patch && set.patch.instanceColor) { kept.patch = set.patch.instanceColor.array.slice(); st.patchN = set.patch.count; }
     }
     st.sky.visible = true; st.g.visible = true; st.tick = 0; paint();
+    if (root.GardenCatShade) root.GardenCatShade.hide('l6-play');
     if (doc.body) doc.body.classList.add('l6cs-on');
     staged = true;
   }
   function exitStage() {
     if (!staged) return;
     for (var i = 0; i < kept.hidden.length; i++) kept.hidden[i].visible = true;
+    for (i = 0; i < st.kits.length; i++) if (st.kits[i].owner) delete st.kits[i].owner.catAction;
     st.g.visible = false; st.sky.visible = false;
+    if (st.shade) st.shade.hide();
     unpaint();
     if (st.set && st.set.patch && kept.patch) { st.set.patch.instanceColor.array.set(kept.patch); st.set.patch.instanceColor.needsUpdate = true; }
     if (st.sun) { st.sun.color.setHex(kept.sun); st.sun.intensity = kept.sunI; }
@@ -691,6 +730,13 @@
     // the window's light on the snow, and the kittens curled up in it
     if (cab) { st.pool.position.set(cab.x - 0.25, top + 0.03, cab.z + 1.05); st.pool.scale.set(2.4, 1.5, 1); st.pool.material.opacity = f.cabin.pool; }
     for (i = 0; i < st.kits.length; i++) poseKitten(st.kits[i], f.kittens[i], top, t);
+    if (!st.shade && root.GardenCatShade) st.shade = root.GardenCatShade.create(st.g, 0x101836, { tag: 'l6-cutscene' });
+    if (st.shade) {
+      var gy = set && set.groundY ? set.groundY : top;
+      st.shade.begin();
+      for (i = 0; i < st.kits.length; i++) st.shade.addCat(st.kits[i].root, st.kits[i].owner || st.kits[i], gy, { scale: 0.56 });
+      st.shade.end();
+    }
   }
   function isOpen() { return state === 'playing' || state === 'paused' || state === 'ended'; }
   function stageTick() {

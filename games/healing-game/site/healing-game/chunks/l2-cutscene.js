@@ -940,6 +940,7 @@
     for (i = 0; i < list.length; i++) { kept.cats.push([list[i].root, list[i].root.visible]); list[i].root.visible = false; }
     kit.group().visible = true; // the flower bushes live in the level-2 group
     st.g.visible = st.far.visible = true;
+    if (root.GardenCatShade) root.GardenCatShade.hide('l2-play');
     if (doc.body) doc.body.classList.add('l2cs-on');
     staged = true;
     root.GardenPlay.setAmbientLevel(kit.level());
@@ -952,6 +953,7 @@
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = 0;
     kit.group().visible = kit.level() === 2 ? true : kept.group;
     st.g.visible = st.far.visible = false; st.light.intensity = 0;
+    if (st.shade) st.shade.hide();
     unpaint(); st.sky.visible = false;
     if (sky) sky.visible = kept.sky;
     if (st.sun) st.sun.color.setHex(kept.sun);
@@ -1232,7 +1234,7 @@
       act.time = (cyc - Math.floor(cyc)) * dur;
       k.catMixer.update(0);
       rigKeep(rig);
-      catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft);
+      catPose.gait(rig.pose, cyc, 0.4 + 0.6 * soft, null, a === 1 ? m.motion : null);
       rigLayers(k, rig, m, t, 1);
       root.GardenCatMotion.track(k, rig.pose, cyc, {x:m.x, z:m.z, yaw:m.yaw, d:m.dist, stand:a},
         function (d) { return printAt(k.castIndex, t, d); });
@@ -1324,8 +1326,8 @@
     var sc = k.size * (k.catVisual ? 1 : PROC) * Math.max(0.01, m.fade);
     k.state = m.state; k.crouch = m.crouch; k.curl = c; k.moving = m.moving;
     k.root.visible = m.fade > 0.01;
-    // Curling tilts and squashes the mesh about its feet; `lift` (stage only, not in the model) keeps the low side on the grass.
-    k.root.position.set(m.x, H.TOP_Y + m.y + c * (k.catVisual ? 0.028 : 0.037 * k.size) + .19 * Math.abs(Math.sin(m.roll)), m.z);
+    var curlLift = c * k.size * (k.catVisual ? .0075 : .0405), rollRadius = k.catVisual ? .111 * k.size : .19;
+    k.root.position.set(m.x, H.TOP_Y + m.y + curlLift + rollRadius * Math.abs(Math.sin(m.roll)), m.z);
     k.root.rotation.set(0, m.yaw, m.roll);
     k.root.scale.set(sc, sc, sc);
     var lid = poseEyes(k, m);
@@ -1391,6 +1393,12 @@
     for (i = 0; i < wild.length; i++) if (wild[i].g && wild[i].g.visible) { wild[i].g.visible = false; kept.flies.push(wild[i].g); }
     eyeLight = 1 - 0.35 * f.night; eyePupil = 0.72 + 0.06 * f.night; // pupils open up as the light goes
     for (i = 0; i < st.cats.length; i++) poseCat(st.cats[i], cats[i], t);
+    if (!st.shade && root.GardenCatShade) st.shade = root.GardenCatShade.create(st.g, 0x2f3b52, { tag: 'l2-cutscene' });
+    if (st.shade) {
+      st.shade.begin();
+      for (i = 0; i < st.cats.length; i++) st.shade.addCat(st.cats[i].root, st.cats[i], H.TOP_Y, { fade: cats[i].fade, airY: cats[i].y });
+      st.shade.end();
+    }
     var bushes = kit.group().children;
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = 0;
     for (i = 0; i < BUSH.length && i < bushes.length; i++) bushes[i].rotation.z = -0.05 * soft * windAt(BUSH[i][0], BUSH[i][1], t);
@@ -1743,7 +1751,7 @@
             o.len = Math.max(o.len, Math.abs(dx * sy + dz * cy)); o.wid = Math.max(o.wid, Math.abs(dx * cy - dz * sy));
           }
         });
-        for (var key in o) if (typeof o[key] === 'number') o[key] = +o[key].toFixed(3);
+        for (var key in o) if (typeof o[key] === 'number') o[key] = +o[key].toFixed(key === 'lo' ? 6 : 3);
         return o;
       });
     },

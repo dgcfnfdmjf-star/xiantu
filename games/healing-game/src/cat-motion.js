@@ -12,11 +12,14 @@
     var pulse = P.pulse, p = k.phase || 0, alert = k.catInterest || 0;
     var g = { yaw: k.catLookYaw || 0, pitch: k.catLookPitch || 0,
       bank: k.catBank || 0, rush: k.state === 'lure' ? 1 : 0,
+      trot: k.moving ? P.smooth(.55,1.05,k.catDrive || 0) : 0,
       curl: k.curl || 0, play: alert, left: 0, right: 0, lid: 0 };
     var side = sample.paw < 0 ? 'L' : 'R';
     if (settling) g.sit = P.smooth(0, .72, stand);
     else g.load = pulse(stand, 0, .22, .28, 1);
-    if (k.state === 'idle' && !alert) {
+    // L2 kittens reserve their stretches at a transition. Other chapter
+    // actors keep the original timeline sampler.
+    if (k.state === 'idle' && !alert && !k.kind) {
       g.stretch = sample.stretch * (1-stand);
       g.lid = .97*P.smooth(.56,.76,g.stretch);
     } else if (k.state === 'play' && k.yarn) {
@@ -26,10 +29,9 @@
       g.wiggle = pulse(u, .35, .48, .68, .81)*Math.sin(29*u+p);
       g.play = 1;
       g.lift = spring;
-      g.reach = .024*spring;
       var first = 1.03*pulse(u, .71, .88, .95, 1.2);
-      var second = .51*pulse(u, .84, .97, 1, 1.19) + .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
-      var left = (Math.floor(age / period) % 2 === 0) === (side === 'L');
+      var second = .89*pulse(u, 1.42, 1.56, 1.64, 1.91);
+      var left = (k.catAlternateTaps || Math.floor(age / period) % 2 === 0) === (side === 'L');
       g.left = left ? first : second; g.right = left ? second : first;
       g.roll = (left ? 1 : -1)*.105*(first-second);
       g.lid = .22*pulse(u, 1.06, 1.12, 1.14, 1.27);
@@ -50,18 +52,19 @@
     } else if (alert) {
       g[side === 'L' ? 'left' : 'right'] = alert*(.32+.21*Math.sin(4.5*t+p));
     }
-    return g;
+    return window.GardenCatActions ? window.GardenCatActions.overlay(k, t, g) : g;
   }
 
   function motionOf(k) {
     if (k.catMotion !== undefined) return k.catMotion;
     var pose = P.create(k);
     if (!pose) return (k.catMotion = null);
-    // Only these bones receive offsets on top of the clip. The mixer skips
-    // unchanged tracks, so restore its previous output before sampling again.
+    // The mixer skips unchanged tracks. Snapshot the whole rig, including
+    // the four trunk joints, before any procedural offsets. Ears on these
+    // coats are vertices weighted to Head, not separate joints.
     var bones = [];
     k.catModel.traverse(function (b) {
-      if (!b.isBone || !/^(Body|Head|Haunch\.?[LR]|(Front|Rear)(Upper|Paw|Lower|Ankle)\.?[LR]|Tail(Root|Mid|Tip))$/.test(b.name)) return;
+      if (!b.isBone) return;
       bones.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone(),
         walkP: b.position.clone(), walkQ: b.quaternion.clone(), walkS: b.scale.clone() });
     });
@@ -256,23 +259,54 @@
     var action = k.catWalkAction, duration = action.getClip().duration;
     var sample = P.sample(t, k.phase);
     var g = expression(k, t, sample, stand, cycle === undefined ? m.settling : k.catSettling);
+    // A stationary action uses the four planted feet of the standing bind.
+    // Freezing Walk anywhere in its cycle would hold one paw in the air.
+    var planted = cycle === undefined && m.settling && g.standing && g.standing.stance > 0;
+    k.catBaseStand = planted ? stand : undefined;
     if (stand === 0 && m.running) {
       m.path = null;
       action.stop();
       m.running = false;
     }
+    if (planted) stand += (1-stand)*g.standing.stance*strength;
     if (stand < 1) {
       restoreSeat(m);
+      if (k.state === 'play' && k.yarn) {
+        // At mid-swat the pad reaches .316 in model space. Reach the near
+        // wrap of the ball with just that paw, keeping the other planted.
+        var distance = Math.hypot(k.yarn.position.x-k.x, k.yarn.position.z-k.z);
+        var lead = Math.max(0, (Math.min(distance, .54)-.12)/(k.size*k.catWalkScale) - .316);
+        var left = Math.max(0, -sample.paw), right = Math.max(0, sample.paw);
+        left += (lead-left)*P.smooth(0, .55, g.left)*strength;
+        right += (lead-right)*P.smooth(0, .55, g.right)*strength;
+        // The shader adds shared reach, then the signed lead on one side.
+        g.reach = Math.min(left, right);
+        sample.paw = right-left;
+      }
       var gaze = 1 - Math.max(.85*g.curl, g.hug || 0, .88*g.play);
       P.seat(m.pose, sample, strength * gaze, strength * (1 - .5*g.curl), g);
     }
-    if (stand > 0) {
+    if (planted) {
+      restore(m,false);
+      // An arrival or rain cue can catch a cat mid-step. Ease the final
+      // clip sample into four-point support instead of snapping to bind.
+      if (m.running) {
+        for (var j = 0; j < m.bones.length; j++) {
+          var saved = m.bones[j], remain = 1-g.standing.stance;
+          saved.bone.position.lerp(saved.walkP, remain);
+          saved.bone.quaternion.slerp(saved.walkQ, remain);
+          saved.bone.scale.lerp(saved.walkS, remain);
+        }
+      }
+      P.gait(m.pose, 0, strength, g, stand === 1 ? sample : null);
+    } else if (stand > 0) {
       // On the first step give the mixer the standing Head, even if the
       // preceding sample captured a seated head for this very frame.
       restore(m, m.running);
       if (!m.running) {
         action.reset().play();
-        action.time = (k.phase / (Math.PI * 2) % 1) * duration;
+        // Start with the planted forepaw under its seated position.
+        action.time = (sample.paw < 0 ? .25 : .75) * duration;
         m.running = true;
       }
       action.setEffectiveTimeScale(scale);
@@ -282,7 +316,7 @@
         var b = m.bones[i];
         b.walkP.copy(b.bone.position); b.walkQ.copy(b.bone.quaternion); b.walkS.copy(b.bone.scale);
       }
-      P.gait(m.pose, action.time / duration, strength, g);
+      P.gait(m.pose, action.time / duration, strength, g, stand === 1 ? sample : null);
       if (k.catRoute) track(k, m.pose, action.time/duration, k.catRoute, k.catRoute.atDistance);
       else {
         flex(m.pose.bones, action.time/duration, strength);
@@ -344,10 +378,10 @@
 
   // Cinematic seeks provide both endpoints and the distance absolutely. The
   // resulting gait, face and posture are independent of the previous frame.
-  function seek(k, t, stand, cycle, strength) {
+  function seek(k, t, stand, cycle, amount) {
     var m = motionOf(k);
     if (!m) return;
-    render(k, m, t, stand, 0, 0, cycle, strength);
+    render(k, m, t, stand, 0, 0, cycle, amount === undefined ? strength : amount);
     k.catWalkActive = m.running;
     k.catWalkWeight = stand;
   }
@@ -361,10 +395,11 @@
     var awake = Math.max(0, Math.min(1, cat.k || 0)), sleep = 1 - awake;
     var sample = P.sample(t, 1.7);
     restoreSeat(m);
-    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake),
-      { play: awake * .55, curl: sleep, stretch: 4*awake*sleep });
+    var g = { play: awake * .55, curl: sleep, lid: 0 };
+    if (window.GardenCatActions) window.GardenCatActions.overlay(cat, t, g);
+    P.seat(m.pose, sample, strength * (.15 + .85 * awake), strength * (.5 + .5 * awake), g);
     P.blend(m.pose, 0);
-    P.blink(m.pose, Math.max(sample.blink, P.smooth(.08, .9, sleep)));
+    P.blink(m.pose, Math.max(sample.blink, g.lid, P.smooth(.08, .9, sleep)));
     return true;
   }
 

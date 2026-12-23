@@ -396,7 +396,9 @@ if (require.main === module) (async()=>{
         for(let i=1;i<rows.length;i++) {
           const a=rows[i-1],b=rows[i];if(!a.moving || !b.moving)continue;
           const advance=(b.phase-a.phase+1)%1, traveled=Math.hypot(b.x-a.x,b.z-a.z);
-          cadence.push(Math.abs(advance*b.stride-traveled));hz.push(b.hz);
+          // The first positive stand sample initializes Walk at the seated paw's phase.
+          if (a.stand > 0) cadence.push(Math.abs(advance*b.stride-traveled));
+          hz.push(b.hz);
           if(b.stand === 1 && b.joints) {
             for(const gk of GAP_KEYS) {
               const val = b.joints[gk];

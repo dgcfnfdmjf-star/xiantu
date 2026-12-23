@@ -28,7 +28,10 @@
     if (toy) watchToy(k, dt);
     if (aligned && (d < (toy ? .022 : .05) || (toy && k.timer <= 0))) return true;
     if (!toy) lookAt(k, .72*error, 0, dt);
-    var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(k.catStand || 0, .23, .94) : 1;
+    // A visual rise during a greeting or pounce gives no head start if a
+    // tap sends the kitten walking before the gesture has fully retracted.
+    var stand = k.catBaseStand === undefined ? k.catStand : k.catBaseStand;
+    var ready = window.GardenCatMotion ? T.MathUtils.smoothstep(stand || 0, .23, .94) : 1;
     var steering = Math.max(-2.15, Math.min(2.15, error * 5.8));
     var yawStep = steering * ready * dt;
     k.catBank = (k.catBank || 0) + (steering/2.15 - (k.catBank || 0)) * (1-Math.exp(-dt*7));
@@ -52,8 +55,8 @@
     var wx = k.x + Math.sin(heading)*m, wz = k.z + Math.cos(heading)*m;
     k.x = wx; k.z = wz;
     if (window.GardenCatModels) window.GardenCatModels.prepareWalk(k, dt);
-    resolve(k);
     k.moving = true;
+    resolve(k, dt);
     k.catWalkSpeed = speed;
     k.catStarting = ready < 1 || !aligned;
     // The target is inside an obstacle. Allow a moment to get around it,
@@ -77,9 +80,10 @@
 
   function beginPlay(k) {
     k.state = 'play'; k.playT = 0; k.timer = Infinity; k.y = 0; k.moving = false;
+    k.catAlternateTaps = window.GardenCatActions && window.GardenCatActions.alternateTaps(k, now);
     if (!k.yarn) return;
     var p = k.yarn.position, gap = Math.hypot(p.x-k.x, p.z-k.z);
-    if (gap < .53 || gap > .61) k.yarn.rollFrom = {x:p.x, z:p.z};
+    if (gap < .49 || gap > .54) k.yarn.rollFrom = {x:p.x, z:p.z};
   }
   function playWithYarn(k, dt) {
     k.playT = (k.playT || 0) + dt;
@@ -87,8 +91,8 @@
     if (k.yarn.rollFrom) {
       var p = k.yarn.position, start = k.yarn.rollFrom;
       var roll = T.MathUtils.smoothstep(k.playT, 0, .52);
-      p.x = start.x + (k.x + .57*Math.sin(k.yaw) - start.x)*roll;
-      p.z = start.z + (k.z + .57*Math.cos(k.yaw) - start.z)*roll;
+      p.x = start.x + (k.x + .51*Math.sin(k.yaw) - start.x)*roll;
+      p.z = start.z + (k.z + .51*Math.cos(k.yaw) - start.z)*roll;
       if (roll === 1) k.yarn.rollFrom = null;
     }
     watchToy(k, dt);
@@ -123,7 +127,7 @@
     var step = v-last;
     if (step > 0) {
       k.x += k.hopDX*step; k.z += k.hopDZ*step;
-      resolve(k);
+      resolve(k, dt);
     }
     k.y = .98*v*(1-v) * (window.GardenCatMotion ? window.GardenCatMotion.strength : 1);
   }
