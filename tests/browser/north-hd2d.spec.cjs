@@ -18,6 +18,10 @@ async function boot(page) {
   await page.locator('#introSkipChoiceV2898').check();
   await page.locator('#xiantuSafeBootButton').tap();
   await expect(page.locator('html')).toHaveClass(/xiantu-v2762-ready/);
+  await page.evaluate(() => {
+    mapDayPhaseV2893 = () => 'day';
+    mapWeatherV2893 = () => 'clear';
+  });
 }
 
 async function createPlayer(page) {
@@ -114,6 +118,143 @@ test('north touch picks the elder, keeps his quest through reload and takes the 
     await page.evaluate(() => [currentRegion, player.worldMapId, player.mapNpc.quests.elder.status])
   ).toEqual(['south', 'south', 'accepted']);
   expect(errors).toEqual([]);
+});
+
+test('the snow rock masks part of the golem at both resolutions and the elder has a tappable name', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('xiantu_gfx_quality_v2876', 'high'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enterNorth(page);
+  await page.evaluate(() => {
+    resetWorldMovementV28686();
+    updateWorldMonsters = () => {};
+    updateMapNpcWalkV1 = () => {};
+    resetMapNpcWalkV1();
+    Object.assign(FLAT_WORLD.player, { x: 741, y: 1348 });
+    revealExplorationV2828();
+    FLAT_WORLD.monsters = [{
+      id: 'snow-golem', regionId: 'north', x: 630, y: 1130, alive: true, radius: 18,
+      dir: { x: 0, y: 0 }, dirTimer: 5, battleCooldown: 0,
+      enemy: { name: '冰晶傀儡', hp: 120, maxHp: 160, atk: 20, def: 10, level: 3 }
+    }];
+    const api = window.HD2DActors;
+    const sample = {};
+    window.northSample = sample;
+    window.HD2DActors = {
+      ...api,
+      begin(ctx, options) {
+        sample.frame = options.frame;
+        api.begin(ctx, sample.full ? { ...options, frame: null } : options);
+      },
+      actor(kind, o, q) {
+        sample[kind] = api.actor(kind, o, q);
+        return sample[kind];
+      },
+      end(options) {
+        sample.labels = api.end(options);
+        return sample.labels;
+      }
+    };
+  });
+  await page.waitForFunction(() => {
+    const m = northSample.frame?.vp;
+    const [x, y, z] = northView.project(FLAT_WORLD.player).scene;
+    return m && Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]) < .01 && !!monsterWalkImageV1('golem');
+  });
+  const taps = await page.evaluate(() => {
+    const { labels, npc, hero } = northSample;
+    const c = document.querySelector('#worldCanvas');
+    const hit = b => b && northView.pick((b.x + b.w / 2) / c.clientWidth, (b.y + b.h / 2) / c.clientHeight)?.poi?.id;
+    const name = labels.find(b => b.poi.id === 'elder_npc' && b.y >= npc.box.y + npc.box.h);
+    const area = c.getBoundingClientRect();
+    const controls = ['xtQuestBar', 'touchAction', 'virtualJoystick'].map(id => {
+      const b = document.getElementById(id).getBoundingClientRect();
+      return { x: b.left - area.left, y: b.top - area.top, w: b.width, h: b.height };
+    });
+    const overlap = labels.some(b => [hero.box, ...controls].some(a =>
+      b.x < a.x + a.w && b.x + b.w > a.x && b.y < a.y + a.h && b.y + b.h > a.y
+    ));
+    return [hit(npc.box), hit(name), overlap, labels.every(b => hit(b) === b.poi.id)];
+  });
+  expect(taps).toEqual(['elder_npc', 'elder_npc', false, true]);
+  const bar = await page.evaluate(() => {
+    const c = document.querySelector('#worldCanvas'), ctx = c.getContext('2d');
+    const hud = document.querySelector('.world-hud').getBoundingClientRect();
+    const area = c.getBoundingClientRect();
+    const fill = ctx.fillRect;
+    let bounds;
+    ctx.fillRect = function (x, y, w, h) {
+      if (w === 44 && h === 5) bounds = { x, y, w, h };
+      return fill.apply(this, arguments);
+    };
+    try {
+      drawFlatWorld(performance.now(), 0);
+    } finally {
+      ctx.fillRect = fill;
+    }
+    return {
+      expanded: hud.width > 250,
+      visible: !!bounds && bounds.y >= 0 && bounds.x + bounds.w <= area.width &&
+        (bounds.x >= hud.right - area.left || bounds.y >= hud.bottom - area.top)
+    };
+  });
+  expect(bar).toEqual({ expanded: true, visible: true });
+  await page.screenshot({ path: info.outputPath('north-snow-rock.png') });
+
+  // Make the existing adaptive renderer see one slow step, then poll it while
+  // stationary at the same camera. A stale high-resolution readback must fail.
+  await page.evaluate(() => pauseVisualsV2767());
+  for (const reduced of [false, true]) {
+    if (reduced) await page.evaluate(() => {
+      FLAT_WORLD.moving = true;
+      const ctx = document.querySelector('#worldCanvas').getContext('2d');
+      try {
+        for (const t of [1000, 1300]) {
+          performance.now = () => t;
+          northView.draw(ctx, t);
+        }
+      } finally {
+        delete performance.now;
+      }
+    });
+    await page.waitForFunction(reduced => {
+      const terrain = document.querySelector('#northHD2D');
+      northView.draw(document.querySelector('#worldCanvas').getContext('2d'), performance.now());
+      return (reduced ? terrain.width === 448 : terrain.width > 896) &&
+        northSample.frame?.pw === Math.ceil(terrain.width / 4);
+    }, reduced);
+    const pixels = await page.evaluate(() => {
+      const c = document.querySelector('#worldCanvas'), ctx = c.getContext('2d');
+      const golem = FLAT_WORLD.monsters[0], t = performance.now();
+      const box = northSample.monster.box, d = c.width / c.clientWidth;
+      const w = Math.round(box.w * d), h = Math.round(box.h * d);
+      function crop(alive, full) {
+        golem.alive = alive;
+        northSample.full = full;
+        ctx.save();
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.restore();
+        northView.draw(ctx, t);
+        return ctx.getImageData(Math.round(box.x * d), Math.round(box.y * d), w, h).data;
+      }
+      // The terrain is a separate canvas. Opaque sprite pixels over the rock
+      // should return to transparent, while the other shoulder stays opaque.
+      const empty = crop(false, false), full = crop(true, true), masked = crop(true, false);
+      let clear = 0, hidden = 0;
+      for (let i = 3; i < full.length; i += 4) {
+        if (full[i] - empty[i] < 200) continue;
+        const left = (i >> 2) % w < w / 2;
+        if (left && Math.abs(masked[i] - empty[i]) < 20) hidden++;
+        if (!left && Math.abs(masked[i] - full[i]) < 12) clear++;
+      }
+      return { pw: northSample.frame.pw, visible: northSample.monster.visible, clear, hidden };
+    });
+    console.log('north snow rock', pixels);
+    expect(pixels.visible).toBeGreaterThan(.2);
+    expect(pixels.visible).toBeLessThan(.8);
+    expect(pixels.clear).toBeGreaterThan(100);
+    expect(pixels.hidden).toBeGreaterThan(100);
+  }
 });
 
 test('all 35 north doors and ground taps use the same projection as the scene', async ({ page }) => {

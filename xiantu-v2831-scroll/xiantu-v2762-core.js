@@ -13977,6 +13977,19 @@ function villageEnhanceV286897(){
       }
       return mapThreeLoading;
     }
+    // Ordinary map effects also use loadMapThree. Only HD-2D views need the
+    // shared actor layer, including peaks whose Three.js runs in a worker.
+    let hd2dActorsLoading=null;
+    function loadHd2dActors(){
+      if(window.HD2DActors)return Promise.resolve(window.HD2DActors);
+      if(!hd2dActorsLoading){
+        hd2dActorsLoading=loadOutdoorScript('./hd2d/actors.js').then(()=>{
+          if(!window.HD2DActors)throw new Error('HD-2D 角色层不可用');
+          return window.HD2DActors;
+        }).finally(()=>{hd2dActorsLoading=null;});
+      }
+      return hd2dActorsLoading;
+    }
 
     function releaseOutdoorViews(){
       leaveSouthHD2D();
@@ -13998,8 +14011,9 @@ function villageEnhanceV286897(){
       const current=()=>visit===southVisit&&owner===player&&currentRegion==='south';
       if(!southScript)southScript=loadOutdoorScript('./south-hd2d/view.js')
         .catch(err=>{southScript=null;throw err;});
-      southScript.then(()=>current()?window.loadSouthHD2D(current,()=>{if(current())fallbackSouthHD2D();}):null)
-        .then(mount=>{if(current())southPending=mount;})
+      const terrain=southScript.then(()=>current()?window.loadSouthHD2D(current,()=>{if(current())fallbackSouthHD2D();}):null);
+      Promise.all([terrain,loadHd2dActors()])
+        .then(([mount])=>{if(current())southPending=mount;})
         .catch(error=>{if(current())console.warn('南域保留原地图',error);});
     }
     function setLandmarkTarget(poi){
@@ -15087,11 +15101,12 @@ function villageEnhanceV286897(){
         !(typeof interiorV286886!=='undefined'&&interiorV286886)&&
         autoNavigationV2830?.poi!==s.poi&&autoNavigationV2830?.goal!==s.poi.id);
     }
-    function drawMapNpcWalkFrameV2(ctx,s,gait,moving){
+    function drawMapNpcWalkFrameV2(ctx,s,gait,moving,skipShadow=false){
       const frames=mapNpcWalkFramesV2(gait.key);if(!frames)return false;
       const row=s.dir===2||s.dir===6?1:s.dir>=3&&s.dir<=5?2:0;
       const frame=moving?MAP_NPC_WALK_CYCLE_V2[Math.floor(s.phase/(Math.PI/2))]:0;
-      ctx.save();ctx.fillStyle='rgba(22,37,31,.25)';ctx.beginPath();ctx.ellipse(0,23,gait.shadow,7,0,0,Math.PI*2);ctx.fill();
+      ctx.save();
+      if(!skipShadow){ctx.fillStyle='rgba(22,37,31,.25)';ctx.beginPath();ctx.ellipse(0,23,gait.shadow,7,0,0,Math.PI*2);ctx.fill();}
       if(s.dir>=5)ctx.scale(-1,1);
       // Packed feet are y=296. A fixed 80x100 draw keeps every pose on the original y=24 anchor.
       ctx.drawImage(frames[row*4+frame],-40,24-296*.3125+(moving?Math.sin(s.phase*2)*gait.bob:0),80,100);
@@ -15205,7 +15220,7 @@ function villageEnhanceV286897(){
       return box.right+pad>=cam.x&&box.left-pad<=cam.x+vw&&box.bottom+pad>=cam.y&&box.top-pad<=cam.y+vh;
     }
 
-    // Keep the normal panorama playable until both scripts and the original collision map
+    // Keep the normal panorama playable until the scripts and the original collision map
     // are ready. Loading never captures a player, moves an actor or starts another loop.
     let eastSceneLoading=false,eastSceneFailed=false;
     function drawEastScene(ctx,t,vw,vh,dt){
@@ -15213,12 +15228,12 @@ function villageEnhanceV286897(){
         if(window.EastHD2D?.busy)window.EastHD2D.leave();
         return false;
       }
-      if(!window.EastHD2D){
+      if(!window.EastHD2D||!window.HD2DActors){
         if(eastSceneLoading)return false;
         eastSceneLoading=true;
-        loadMapThree().then(async()=>{
+        Promise.all([loadMapThree(),loadHd2dActors()]).then(async()=>{
           if(currentRegion!=='east')return;
-          await loadOutdoorScript('./hd2d-east.js');
+          if(!window.EastHD2D)await loadOutdoorScript('./hd2d-east.js');
           if(!window.EastHD2D)throw new Error('东域场景不可用');
         }).catch(()=>{eastSceneFailed=true;}).finally(()=>{eastSceneLoading=false;});
         return false;
@@ -15252,8 +15267,9 @@ function villageEnhanceV286897(){
       if(!northFactory){
         if(!northLoading){
           northLoading=true;
-          import('./north-hd2d/view.js').then(m=>m.prepareNorth())
-            .then(factory=>{northFactory=factory;}).catch(failNorthView)
+          const terrain=import('./north-hd2d/view.js').then(m=>m.prepareNorth());
+          Promise.all([terrain,loadHd2dActors()])
+            .then(([factory])=>{northFactory=factory;}).catch(failNorthView)
             .finally(()=>{northLoading=false;});
         }
         return false;
@@ -15280,9 +15296,12 @@ function villageEnhanceV286897(){
       }
       if(peaksUnavailable||!window.Worker||!window.OffscreenCanvas)return false;
       try{
-        if(!window.createPeaksScene){
+        if(!window.createPeaksScene||!window.HD2DActors){
           if(!peaksScript){
-            peaksScript=loadOutdoorScript('./hd2d-human-peaks.js')
+            peaksScript=Promise.all([
+              window.createPeaksScene||loadOutdoorScript('./hd2d-human-peaks.js'),
+              loadHd2dActors()
+            ])
               .then(()=>{peaksUnavailable=!window.createPeaksScene;})
               .catch(()=>{peaksUnavailable=true;})
               .finally(()=>{peaksScript=null;});
@@ -15305,7 +15324,7 @@ function villageEnhanceV286897(){
     // cannot switch regions, restore an old player or start a second frame loop.
     let baihuaView=null,baihuaLoading=false,baihuaFailed=false;
     function baihuaAssetsReady(){
-      return window.THREE?.REVISION==='128'&&window.createBaihuaView&&window.buildBaihuaGarden;
+      return window.THREE?.REVISION==='128'&&window.HD2DActors&&window.createBaihuaView&&window.buildBaihuaGarden;
     }
     function releaseBaihuaView(){
       const view=baihuaView;
@@ -15317,6 +15336,7 @@ function villageEnhanceV286897(){
       baihuaLoading=true;
       Promise.allSettled([
         loadMapThree(),
+        loadHd2dActors(),
         window.buildBaihuaGarden||loadOutdoorScript('./hd2d/baihua-garden.js'),
         window.createBaihuaView||loadOutdoorScript('./hd2d/baihua.js')
       ]).then(()=>{

@@ -20,6 +20,8 @@ async function field(page) {
     tutorialState.active = false;
     closeTutorialBubble();
     closeWorldOverlay();
+    mapDayPhaseV2893 = () => 'day';
+    mapWeatherV2893 = () => 'clear';
     // Isolate the visit from random combat. No changes to routes, speed,
     // collision constraints, interaction range, quest state or rewards.
     updateWorldMonsters = () => {};
@@ -175,6 +177,191 @@ async function run(browser) {
   await approach(page, 'human_peaks_rest');
   assert.ok((await approach(page, 'human_peaks_supply')).inside);
   await page.evaluate(() => {
+    clearInteriorV286886();
+    closeWorldOverlay();
+    resetWorldMovementV28686();
+    Object.assign(FLAT_WORLD.player, { x: 1160, y: 1015 });
+    const seen = explorationV2828().seen;
+    const cols = Math.ceil(FLAT_WORLD.width / EXPLORATION_CELL_V2900);
+    const rows = Math.ceil(FLAT_WORLD.height / EXPLORATION_CELL_V2900);
+    for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++) seen[x + ',' + y] = 1;
+    const guide = FLAT_WORLD.pois.find((p) => p.id === 'human_peaks_guide');
+    const scale = FLAT_WORLD.width / 80;
+    const hubX = guide.x / scale - 40;
+    const hubZ = guide.y / scale - 30;
+    const lanternX = (hubX - 3.65 + 40) * scale;
+    const lanternY = (hubZ + 2.6 + 30) * scale;
+    FLAT_WORLD.monsters = [
+      {
+        id: 'lantern-tiger',
+        regionId: 'human_peaks',
+        x: lanternX - 10,
+        y: lanternY - 36,
+        alive: true,
+        inCombat: false,
+        radius: 18,
+        dir: { x: 0, y: 0 },
+        dirTimer: 5,
+        battleCooldown: 0,
+        enemy: { name: '妖兽', hp: 120, maxHp: 160, atk: 20, def: 10, level: 3 }
+      },
+      {
+        id: 'behind-hall',
+        regionId: 'human_peaks',
+        x: guide.x - 105,
+        y: guide.y - 95,
+        alive: true,
+        inCombat: false,
+        radius: 18,
+        dir: { x: 0, y: 0 },
+        dirTimer: 5,
+        battleCooldown: 0,
+        enemy: { name: '山贼', hp: 120, maxHp: 160, atk: 20, def: 10, level: 3 }
+      }
+    ];
+    const api = (window.__origHD2DActors = window.HD2DActors);
+    const sample = (window.__peaksSample = { unmasked: false, byId: {}, current: false });
+    window.HD2DActors = {
+      ...api,
+      begin(ctx, opts) {
+        sample.frame = opts.frame;
+        sample.current = false;
+        return api.begin(ctx, sample.unmasked ? { ...opts, frame: null } : opts);
+      },
+      actor(kind, o, q) {
+        const r = api.actor(kind, o, q);
+        if (o.id) sample.byId[o.id] = { ...r, x: q.x, y: q.y };
+        if (kind === 'hero' && sample.frame) {
+          sample.hero = r.box;
+          const m = sample.frame.vp;
+          const [x, y, z] = q.scene;
+          const depth = m[3] * x + m[7] * y + m[11] * z + m[15];
+          sample.current =
+            Math.abs(depth - q.depth) < 0.05 && Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]) < 0.05;
+        }
+        return r;
+      },
+      end(opts) {
+        return (sample.labels = api.end(opts));
+      }
+    };
+  });
+  await page.waitForFunction(
+    () => window.__peaksSample?.current && (!!monsterWalkImageV1('tiger') || !!scrollMonsterTileV2853('tiger'))
+  );
+  await shot('lantern-occlusion');
+  const occ = await page.evaluate(() => {
+    const s = window.__peaksSample;
+    const c = document.getElementById('worldCanvas');
+    const ctx = c.getContext('2d');
+    const dpr = c._dpr || 1;
+    const vw = c.width / dpr;
+    const vh = c.height / dpr;
+    const tiger = FLAT_WORLD.monsters[0];
+    const box = s.byId['lantern-tiger'].box;
+    const x0 = Math.max(0, Math.floor((box.x - 8) * dpr));
+    const y0 = Math.max(0, Math.floor((box.y - 8) * dpr));
+    const rw = Math.min(c.width - x0, Math.ceil((box.w + 16) * dpr));
+    const rh = Math.min(c.height - y0, Math.ceil((box.h + 16) * dpr));
+    const t = performance.now();
+    function crop(alive, unmasked) {
+      tiger.alive = alive;
+      s.unmasked = unmasked;
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      peaksView.draw(ctx, vw, vh, t, 0);
+      ctx.restore();
+      return ctx.getImageData(x0, y0, rw, rh).data;
+    }
+    const empty = crop(false, false);
+    const full = crop(true, true);
+    const masked = crop(true, false);
+    let clear = 0;
+    let hidden = 0;
+    for (let i = 0; i < full.length; i += 4) {
+      const diffFull =
+        Math.abs(full[i] - empty[i]) + Math.abs(full[i + 1] - empty[i + 1]) + Math.abs(full[i + 2] - empty[i + 2]);
+      if (diffFull < 60) continue;
+      const diffMaskedToFull =
+        Math.abs(masked[i] - full[i]) + Math.abs(masked[i + 1] - full[i + 1]) + Math.abs(masked[i + 2] - full[i + 2]);
+      const diffMaskedToEmpty =
+        Math.abs(masked[i] - empty[i]) +
+        Math.abs(masked[i + 1] - empty[i + 1]) +
+        Math.abs(masked[i + 2] - empty[i + 2]);
+      if (diffMaskedToFull < 24) clear++;
+      else if (diffMaskedToEmpty < 24) hidden++;
+    }
+    let bNonZero = 0;
+    for (let i = 2; i < s.frame.px.length; i += 4) if (s.frame.px[i] > 0) bNonZero++;
+    FLAT_WORLD.monsters = [];
+    return {
+      bNonZero,
+      tigerVisible: s.byId['lantern-tiger'].visible,
+      behindVisible: s.byId['behind-hall'].visible,
+      behindBox: s.byId['behind-hall'].box,
+      clear,
+      hidden
+    };
+  });
+  assert.ok(occ.bNonZero > 1000, '16-bit depth B channel active: ' + occ.bNonZero);
+  assert.ok(occ.tigerVisible > 0.04 && occ.tigerVisible < 0.95, 'tiger partially occluded: ' + occ.tigerVisible);
+  assert.ok(occ.clear > 200, 'exposed tiger pixels clear: ' + occ.clear);
+  assert.ok(occ.hidden > 60, 'lantern-occluded tiger pixels hidden: ' + occ.hidden);
+  assert.ok(occ.behindVisible < 0.04 && occ.behindBox === null, 'no .36 ghost behind hall: ' + JSON.stringify(occ));
+  console.log('PASS 16-bit depth, lantern partial occlusion and no roof ghost', JSON.stringify(occ));
+
+  for (const [id, x, y] of [['human_peaks_guide', 1160, 1015], ['faction_qingluan', 1015, 480]]) {
+    await page.evaluate(([x, y]) => {
+      Object.assign(FLAT_WORLD.player, { x, y });
+      window.__peaksSample.current = false;
+    }, [x, y]);
+    await page.waitForFunction(() => window.__peaksSample.current);
+    const hit = await page.evaluate(id => {
+      const { labels, hero: a } = window.__peaksSample;
+      const b = labels.find(b => b.poi.id === id);
+      if (!b || (b.x < a.x + a.w && b.x + b.w > a.x && b.y < a.y + a.h && b.y + b.h > a.y)) return null;
+      const c = document.getElementById('worldCanvas');
+      return peaksView.pickWorld((b.x + b.w / 2) / c.clientWidth, (b.y + b.h / 2) / c.clientHeight)?.poi?.id;
+    }, id);
+    assert.equal(hit, id);
+    console.log('PASS nameplate clears hero and selects', id);
+  }
+
+  // Both steles are behind foliage. Only the one in interaction range
+  // should be fully visible and have a dashed ring at its projected feet.
+  await page.evaluate(() => {
+    Object.assign(FLAT_WORLD.player, { x: 1227, y: 570 });
+    window.__peaksSample.current = false;
+  });
+  await page.waitForFunction(() => window.__peaksSample.current && FLAT_WORLD.nearby?.id === 'explore_v2828_2');
+  const steles = await page.evaluate(() => {
+    const sample = window.__peaksSample;
+    const ctx = document.getElementById('worldCanvas').getContext('2d');
+    const stroke = ctx.stroke, rings = [];
+    ctx.stroke = function (...args) {
+      if (this.getLineDash().join() === '8,8') {
+        const { e, f } = this.getTransform();
+        rings.push([e, f]);
+      }
+      return stroke.apply(this, args);
+    };
+    try {
+      sample.byId = {};
+      drawFlatWorld(performance.now(), 0);
+    } finally {
+      ctx.stroke = stroke;
+    }
+    return ['explore_v2828_2', 'explore_v2828_5'].map(id => {
+      const { visible, x, y } = sample.byId[id];
+      return { visible, rings: rings.filter(([a, b]) => Math.hypot(a - x, b - y) < 1).length };
+    });
+  });
+  assert.deepEqual(steles[0], { visible: 1, rings: 1 });
+  assert.ok(steles[1].visible > 0 && steles[1].visible < 1 && steles[1].rings === 0, JSON.stringify(steles));
+  console.log('PASS nearby stele and ground ring, distant stele still occluded', steles);
+
+  await page.evaluate(() => {
+    window.HD2DActors = window.__origHD2DActors;
     clearInteriorV286886();
     closeWorldOverlay();
     Object.assign(FLAT_WORLD.player, getWorldMapConfig().spawn);

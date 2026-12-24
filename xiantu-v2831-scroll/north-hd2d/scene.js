@@ -50,6 +50,7 @@ export function createScene(THREE, canvas, layout, world, cell) {
       });
     for (const r of resources) r.dispose();
     resources.clear();
+    tap?.dispose();
     negative?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
@@ -113,13 +114,17 @@ export function createScene(THREE, canvas, layout, world, cell) {
   }
   const film = new THREE.Scene();
   const screenCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  let negative, grade;
+  let negative, grade, tap;
   function lens() {
     const mip = renderer.capabilities.isWebGL2;
     negative = new THREE.WebGLRenderTarget(1, 1, {
       minFilter: mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
       generateMipmaps: mip
     });
+    tap = window.HD2DActors.depthTap(THREE, renderer, camera);
+    tap?.attach(negative);
+    // The reduced pass copies one texel to each drawing-buffer pixel.
+    if (tap) tap.target.texture.minFilter = tap.target.texture.magFilter = THREE.NearestFilter;
     grade = new THREE.ShaderMaterial({
       uniforms: {
         picture: { value: negative.texture },
@@ -175,11 +180,13 @@ export function createScene(THREE, canvas, layout, world, cell) {
   const { pickable, worldX, worldZ, unit, floorAt } = model;
   grid.set(unit / (cols * cell), unit / (rows * cell), width / (2 * cols * cell), height / (2 * rows * cell));
   const visibleMeshes = [];
+  const doorHits = [];
   const ray = new THREE.Raycaster();
   const aim = new THREE.Vector2();
   const projected = vec();
   let w = 0,
     h = 0,
+    minDepthId = 0,
     prevX,
     prevY,
     prevLimit;
@@ -191,6 +198,10 @@ export function createScene(THREE, canvas, layout, world, cell) {
     quick = 0,
     motionLimit = full;
   function render(p, newWidth, newHeight, dpr, seen) {
+    // Collect a completed PBO before submitting more GPU work. Poll even
+    // when the terrain is cached, so the last step can finish after stopping.
+    const depth = tap?.poll();
+    const frame = depth && depth.id >= minDepthId ? depth : null;
     const portrait = newWidth / newHeight < 0.8;
     // Only reduce the moving background on a measured slow device. The native
     // sprite layer, idle scene, camera, input and simulation keep their settings.
@@ -223,8 +234,12 @@ export function createScene(THREE, canvas, layout, world, cell) {
       prevY === p.y &&
       prevLimit === limit
     )
-      return false;
-    if (w !== newWidth || h !== newHeight || rw !== canvas.width || rh !== canvas.height) {
+      return { changed: false, frame };
+    // A jump beyond the sightline opening or a rotation invalidates the old
+    // foreground. Normal walking can still sample the last frame in its own VP.
+    const resized = w !== newWidth || h !== newHeight;
+    const cut = resized || Math.hypot(p.x - prevX, p.y - prevY) > 1.8 * unit;
+    if (resized || rw !== canvas.width || rh !== canvas.height) {
       w = newWidth;
       h = newHeight;
       camera.aspect = w / h;
@@ -246,31 +261,47 @@ export function createScene(THREE, canvas, layout, world, cell) {
     model.frame(x, z);
     visibleMeshes.length = 0;
     for (const m of pickable) if (m.visible) visibleMeshes.push(m);
-    if (limit < full) {
-      renderer.render(scene, camera);
-      return true;
-    }
-    if (negative.width !== rw || negative.height !== rh) {
+    const reducedPass = limit < full;
+    if (reducedPass) tap?.size(rw, rh);
+    else if (negative.width !== rw || negative.height !== rh) {
       negative.setSize(rw, rh);
       grade.uniforms.pixel.value.set(1 / rw, 1 / rh);
     }
-    renderer.setRenderTarget(negative);
+    const target = reducedPass ? tap?.target ?? null : negative;
+    renderer.setRenderTarget(target);
     renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-    renderer.render(film, screenCamera);
-    return true;
+    if (reducedPass && tap) {
+      // blit overwrites every pixel with depth testing off.
+      const clear = renderer.autoClear;
+      renderer.autoClear = false;
+      try {
+        tap.blit();
+      } finally {
+        renderer.autoClear = clear;
+      }
+    } else if (!reducedPass) {
+      renderer.setRenderTarget(null);
+      renderer.render(film, screenCamera);
+    }
+    const depthId = tap?.capture(target);
+    if (cut && tap) minDepthId = depthId;
+    return { changed: true, frame: cut ? null : frame };
   }
   function project(p, above = 0) {
     const x = worldX(p.x),
-      z = worldZ(p.y);
-    projected.set(x, floorAt(x, z) + above, z).applyMatrix4(camera.matrixWorldInverse);
+      z = worldZ(p.y),
+      y = floorAt(x, z) + above;
+    projected.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
     const depth = -projected.z;
     if (depth < 0.6) return null;
     projected.applyMatrix4(camera.projectionMatrix);
+    const ppm = (h * camera.projectionMatrix.elements[5]) / (2 * depth);
     return {
       x: w * (0.5 + 0.5 * projected.x),
       y: h * (0.5 - 0.5 * projected.y),
-      scale: (h * camera.projectionMatrix.elements[5]) / (2 * depth * unit),
+      scale: ppm / unit,
+      ppm,
+      scene: [x, y, z],
       depth
     };
   }
@@ -311,7 +342,17 @@ export function createScene(THREE, canvas, layout, world, cell) {
     const delta = target.sub(camera.position);
     ray.far = delta.length() - 0.08;
     ray.set(camera.position, delta.normalize());
-    return ray.intersectObjects(visibleMeshes, false).some((hit) => hit.object.userData.site !== ownSite);
+    // A door cannot occlude itself. Skip its (often detailed) facade before
+    // testing triangles, and stop at the first foreign obstruction. Picking
+    // still needs the complete sorted intersections above.
+    for (const mesh of visibleMeshes) {
+      if (mesh.userData.site === ownSite) continue;
+      if (ray.intersectObject(mesh, false, doorHits).length) {
+        doorHits.length = 0;
+        return true;
+      }
+    }
+    return false;
   }
   return { render, project, pick, occluded, dispose };
 }

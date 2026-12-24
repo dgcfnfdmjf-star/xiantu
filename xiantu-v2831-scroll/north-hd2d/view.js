@@ -50,6 +50,7 @@ function mount(canvas, layout, onLoss) {
     hints.remove();
     layer.remove();
     canvas.style.position = position;
+    window.HD2DActors.release('north');
     scene.dispose();
   }
   function pick(u, v) {
@@ -97,7 +98,7 @@ function mount(canvas, layout, onLoss) {
     ctx.ellipse(q.x, q.y, r, r * 0.61, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  function actors(ctx) {
+  function drawActors(actors) {
     const playerPos = FLAT_WORLD.player;
     const items = [playerPos];
     for (const o of FLAT_WORLD.pois) {
@@ -110,44 +111,15 @@ function mount(canvas, layout, onLoss) {
     for (const o of items) {
       const q = project(o);
       if (!onScreen(q, 210)) continue;
-      const hero = o === playerPos,
-        explore = o.action === 'explore_v2828',
-        npc = !hero && !o.enemy && !explore;
-      if (
-        !hero &&
-        Math.hypot(playerPos.x - o.x, playerPos.y - o.y) > 86 &&
-        scene.occluded(o, explore ? 0.33 : 1.25)
-      )
-        continue;
-      const scale = q.scale * (hero ? 0.85 : npc ? 0.56 : explore ? 0.72 : 0.76);
-      const feet = hero ? 17 : npc ? 24 : explore ? 0 : 18;
-      ctx.save();
-      try {
-        ctx.translate(q.x, q.y);
-        ctx.scale(scale, scale);
-        ctx.translate(-o.x, -o.y - feet);
-        // The existing sheet owns direction, walk phase, weapon and aura. Its
-        // 2.5D scaling wrapper is unnecessary after perspective projection.
-        if (hero) (drawWorldPlayer._baseV2888 || drawWorldPlayer)(ctx, o);
-        else if (o.enemy) (drawWorldMonster._baseV2888 || drawWorldMonster)(ctx, o);
-        else {
-          ctx.translate(o.x, o.y);
-          if (explore) drawExplorationPresenceV286889(ctx, o);
-          else drawMapNpcPresenceV286889(ctx, o, true);
-          const dx = Math.max(22, (npc ? 38 : 30) * scale),
-            dy = npc ? 146 * scale : 45 * scale;
-          hits.unshift({ id: o.id, x: q.x - dx, y: q.y - dy, w: 2 * dx, h: dy + 22 });
-        }
-      } finally {
-        ctx.restore();
-      }
+      const kind = o === playerPos ? 'hero' : o.enemy ? 'monster' : o.action === 'explore_v2828' ? 'pickup' : 'npc';
+      const { box } = actors.actor(kind, o, q);
+      if (box && (kind === 'npc' || kind === 'pickup')) hits.unshift({ id: o.id, ...box });
     }
   }
-  function landmarks(ctx, changed) {
+  function landmarks(changed) {
     if (changed) covered.clear();
-    const p = FLAT_WORLD.player,
-      hero = project(p);
-    const labels = player.mapBuildingLabelsV211 !== false;
+    const p = FLAT_WORLD.player;
+    const labels = [];
     const doors = [];
     for (const o of FLAT_WORLD.pois) {
       const door = wildSceneDoorV286898(o);
@@ -164,38 +136,14 @@ function mount(canvas, layout, onLoss) {
       doors.push({ o, q, distance, near });
     }
     doors.sort((a, b) => Number(b.near) - Number(a.near) || a.distance - b.distance);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const boxes = [
-      ...hits,
-      { x: hero.x - 30 * hero.scale, y: hero.y - 80 * hero.scale, w: 60 * hero.scale, h: 94 * hero.scale }
-    ];
     for (const { o, q, distance, near } of doors) {
       hits.push({ x: q.x - 23, y: q.y - 21, w: 46, h: 44, id: o.id });
-      if (!labels || (!near && distance > (w < 650 ? 225 : 350))) continue;
+      if (player.mapBuildingLabelsV211 === false || (!near && distance > (w < 650 ? 225 : 350))) continue;
       const allowed = !o.buildingId || canAccessBuilding(o.buildingId).allowed;
       const text = o.name + (allowed ? '' : ' · 未解锁');
-      ctx.font = '600 ' + (w < 650 ? 12 : 14) + 'px "Noto Serif CJK SC",serif';
-      const width = ctx.measureText(text).width + 24;
-      const box = { id: o.id, x: q.x - width / 2, y: q.y + 7, w: width, h: 27 };
-      if (
-        box.x < 3 ||
-        box.x + width > w - 3 ||
-        box.y + 27 > h - 4 ||
-        boxes.some((b) => labelOverlapV2836(b, box))
-      )
-        continue;
-      boxes.push(box);
-      hits.push(box);
-      roundedRectPathV211(ctx, box.x, box.y, width, 27, 4);
-      ctx.fillStyle = near ? 'rgba(64,40,25,.91)' : 'rgba(16,39,53,.84)';
-      ctx.fill();
-      ctx.strokeStyle = near ? '#ffe1a0' : '#d7c49c';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = allowed ? '#fff0cc' : '#d4dce6';
-      ctx.fillText(text, q.x, box.y + 13);
+      labels.push({ poi: o, x: q.x, y: q.y + 20, text });
     }
+    return labels;
   }
   function snowfall(ctx, time) {
     if (mapAliveCalmV2893() || mapAliveQualityV2893() === 'off' || mapFxPreferenceV2868104() === 'off')
@@ -217,7 +165,7 @@ function mount(canvas, layout, onLoss) {
     w = canvas.clientWidth;
     h = canvas.clientHeight;
     if (!w || !h) return false;
-    const changed = scene.render(
+    const { changed, frame } = scene.render(
       FLAT_WORLD.player,
       w,
       h,
@@ -229,8 +177,11 @@ function mount(canvas, layout, onLoss) {
     try {
       ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
       path(ctx, t);
-      actors(ctx);
-      landmarks(ctx, changed);
+      const actors = window.HD2DActors;
+      actors.begin(ctx, { region: 'north', w, h, dpr: canvas.width / w, frame, t });
+      drawActors(actors);
+      const labels = landmarks(changed);
+      for (const { poi, ...box } of actors.end({ labels })) hits.unshift({ id: poi.id, ...box });
       snowfall(ctx, t);
     } finally {
       ctx.restore();
